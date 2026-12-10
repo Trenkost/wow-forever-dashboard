@@ -1241,6 +1241,8 @@ const tabButtons = document.querySelectorAll('.tabs [role="tab"]');
 function showView(btn) {
   tabButtons.forEach(x => x.setAttribute("aria-selected", x === btn));
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== `view-${btn.dataset.view}`);
+  // The side panels (flips, movers, heat, gold traded, watchlist) belong to Prices; other tabs get the full width.
+  document.querySelector(".col-side").hidden = btn.dataset.view !== "prices";
   if (btn.dataset.view === "watch") renderWatch();
   if (btn.dataset.view === "invest") renderInvest();
   if (btn.dataset.view === "craft") renderCraft();
