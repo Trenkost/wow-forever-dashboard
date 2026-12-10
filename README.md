@@ -28,6 +28,16 @@ History starts building from the first run. Hourly points are kept for 14 days, 
 
 The dashboard's own history starts from its first run. To fill in the time before that, go to *Actions → Update prices and deploy → Run workflow*, tick **backfill**, and run it once. It pulls [Umbral Market](https://umbralmarket.com/forever)'s daily history for each house (up to 90 days, so back to Forever's launch) and adds it as daily points, only for days before the dashboard's own data. Running it again does no harm.
 
+## Retail prices around expansion launches (optional)
+
+The Invest tab's "Same point after launch" lines show what comparable retail items did after the Dragonflight, The War Within and Midnight launches, lined up by days since launch, using real daily prices from [Undermine Exchange](https://undermine.exchange/)'s API. The items are named per group under `retail_analogs` in `collector/invest_notes.json`.
+
+1. Sign in with Patreon at https://undermine.exchange/api.html (free; no paid membership needed) and reveal your API key.
+2. Add it as the repo secret `UNDERMINE_API_KEY` (same place as the Blizzard secrets).
+3. Run *Actions → Update prices and deploy → Run workflow* once. The data is written to `site/data/retail_launches.json` and carried forward from the live site after that. It is fetched again only when you add names to the notes, or when you tick **refresh_retail**.
+
+Classic has no equivalent: no source this project can reach keeps Classic (2019) or Anniversary (2024) prices from the weeks after launch, so Classic stays on the hand-kept figures from write-ups, labelled as such.
+
 ## How it works
 
 ```

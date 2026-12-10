@@ -9,6 +9,10 @@ on:
         description: "Seed price history from Umbral Market's 90-day daily history (one-off)"
         type: boolean
         default: false
+      refresh_retail:
+        description: "Fetch retail prices around expansion launches from Undermine Exchange again"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -52,6 +56,8 @@ jobs:
           RULESET: "2"                                    # 2 = Normal
           HOUSES: "114:Horde,111:Alliance,117:Blackwater"  # Normal-ruleset houses
           BACKFILL: ${{ inputs.backfill == true && 'true' || 'false' }}
+          UNDERMINE_API_KEY: ${{ secrets.UNDERMINE_API_KEY }}
+          REFRESH_RETAIL: ${{ inputs.refresh_retail == true && 'true' || 'false' }}
           LISTINGS_CACHE: .cache/listings.json.gz
         run: python collector/collect.py --site site
 

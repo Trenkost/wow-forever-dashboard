@@ -232,3 +232,9 @@ kbd { color: var(--amber); font-family: inherit; }
 .book .grid th, .book .grid td { padding: 4px 6px; }
 .craft-profs { gap: 6px; }
 .mats { font-size: 11px; color: var(--text-secondary); white-space: normal; margin-top: 2px; max-width: 520px; }
+.retail-launch { margin-top: 6px; font-size: 12px; }
+.retail-launch caption { text-align: left; color: var(--text-secondary); font-size: 11px; padding-bottom: 4px; }
+.retail-launch td { vertical-align: top; }
+.retail-spark path { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.retail-spark circle { fill: var(--accent); stroke: var(--surface-1); stroke-width: 1.5; }
+.retail-spark .today { stroke: var(--text-secondary); stroke-dasharray: 2 2; }

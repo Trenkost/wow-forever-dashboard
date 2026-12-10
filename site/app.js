@@ -22,12 +22,14 @@ async function getJSON(path) {
 async function load() {
   const status = document.getElementById("status");
   try {
-    const [meta, latest, items, trends, invest] = await Promise.all([
+    const [meta, latest, items, trends, invest, retailLaunches] = await Promise.all([
       getJSON("data/meta.json"), getJSON("data/latest.json"), getJSON("data/items.json"),
       getJSON("data/trends.json").catch(() => null), // optional: written by newer collector runs
       getJSON("data/invest.json").catch(() => null),  // optional: investment signals
+      getJSON("data/retail_launches.json").catch(() => null),  // optional: retail prices around expansion launches
     ]);
     state.meta = meta; state.latest = latest; state.items = items; state.trends = trends; state.invest = invest;
+    state.retailLaunches = retailLaunches;
   } catch (e) {
     status.textContent = "No price data yet. The first hourly update hasn't run.";
     return;
@@ -508,7 +510,51 @@ function samePeriod(it) {
   return `<dl class="same-period">
     <dt>Forever</dt><dd>day ${day ?? "?"} since launch (${esc(state.invest.launches?.forever || "")})</dd>
     <dt>Classic</dt><dd>${classic}</dd>
-    <dt>Retail</dt><dd><span class="dim">Same kind of item, not this item:</span> ${retail}</dd></dl>`;
+    <dt>Retail</dt><dd><span class="dim">Same kind of item, not this item:</span> ${retail}${retailTable(it.group, day)}</dd></dl>`;
+}
+// Real retail prices for this item's group around each expansion launch (Undermine Exchange).
+// Retail gold isn't Forever gold, so each row compares an item with its own launch week.
+function retailAt(pts, day, tol = 3) {
+  let best = null;
+  for (const p of pts) if (Math.abs(p[0] - day) <= tol && (!best || Math.abs(p[0] - day) < Math.abs(best[0] - day))) best = p;
+  return best;
+}
+function retailTable(group, day) {
+  const data = state.retailLaunches, rows = (data?.series || []).filter(s => s.group === group && s.pts.length);
+  if (!rows.length || day == null) return "";
+  const pct = v => v == null ? "–" : `${v >= 0 ? "+" : ""}${Math.round(v * 100)}%`;
+  const body = rows.map(s => {
+    const week = s.pts.filter(p => p[0] >= 0 && p[0] <= 6);
+    const base = week.length ? week.reduce((a, p) => a + p[1], 0) / week.length : null;
+    const at = retailAt(s.pts, day);
+    const after = s.pts.filter(p => p[0] >= 0);
+    const low = after.reduce((m, p) => !m || p[1] < m[1] ? p : m, null);
+    const high = after.reduce((m, p) => !m || p[1] > m[1] ? p : m, null);
+    const chg = base && at ? at[1] / base - 1 : null;
+    return `<tr><td>${esc(s.name)}<div class="dim">${esc(s.expansion)}, launched ${esc(s.launch)}</div></td>
+      <td class="num">${base ? money(Math.round(base)) : "–"}</td>
+      <td class="num">${at ? money(at[1]) : "–"}</td>
+      <td class="num"><b>${pct(chg)}</b></td>
+      <td class="num">${low && base ? `${pct(low[1] / base - 1)} <span class="dim">day ${low[0]}</span>` : "–"}</td>
+      <td class="num">${high && base ? `${pct(high[1] / base - 1)} <span class="dim">day ${high[0]}</span>` : "–"}</td>
+      <td>${retailSpark(s.pts, day)}</td></tr>`;
+  }).join("");
+  return `<table class="grid retail-launch"><caption>Retail prices from launch, real daily data (US region average) ${data.url ? `<a href="${esc(data.url)}" target="_blank" rel="noopener">Undermine Exchange</a>` : ""}</caption>
+    <thead><tr><th>Retail item</th><th class="num">Launch week</th><th class="num">Day ${day}</th><th class="num">Change</th><th class="num">Low, 6 mo</th><th class="num">High, 6 mo</th><th>Day 0 to ${Math.max(60, Math.min(180, day + 30))}</th></tr></thead>
+    <tbody>${body}</tbody></table>`;
+}
+// One-series sparkline of price by day since launch, with a marker at Forever's current day.
+function retailSpark(pts, day) {
+  const end = Math.max(60, Math.min(180, day + 30));
+  const p = pts.filter(q => q[0] >= 0 && q[0] <= end);
+  if (p.length < 2) return "";
+  const W = 140, H = 32, lo = Math.min(...p.map(q => q[1])), hi = Math.max(...p.map(q => q[1]));
+  const x = d => (d / end) * (W - 4) + 2, y = v => H - 3 - (hi > lo ? (v - lo) / (hi - lo) : 0.5) * (H - 6);
+  const d = p.map((q, i) => `${i ? "L" : "M"}${x(q[0]).toFixed(1)},${y(q[1]).toFixed(1)}`).join("");
+  const at = retailAt(pts, day);
+  return `<svg class="retail-spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Price from launch to day ${end}">
+    <line x1="${x(day)}" x2="${x(day)}" y1="0" y2="${H}" class="today"/><path d="${d}"/>
+    ${at ? `<circle cx="${x(at[0])}" cy="${y(at[1])}" r="3"/>` : ""}</svg>`;
 }
 function investNote(id) {
   const it = state.invest?.items?.[id];
