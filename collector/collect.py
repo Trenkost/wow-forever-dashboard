@@ -504,6 +504,8 @@ def main() -> int:
     ap.add_argument("--listings-cache", default=os.environ.get("LISTINGS_CACHE"),
                     help="file holding last hour's listings between runs (enables velocity)")
     ap.add_argument("--max-recipe-calls", type=int, default=int(os.environ.get("MAX_RECIPE_CALLS", "1500")))
+    ap.add_argument("--wait-for-fresh", type=float, default=float(os.environ.get("WAIT_FOR_FRESH_MINUTES", "0")),
+                    help="minutes to keep re-checking a house that Blizzard hasn't republished yet")
     args = ap.parse_args()
 
     out = Path(args.site) / "data"
@@ -554,10 +556,19 @@ def main() -> int:
         api = Blizzard(client_id, client_secret, args.region)
         stats_by_house = {}
         house_meta = {h["id"]: h for h in meta.get("houses", [])}
+        # Scheduled runs start just after Blizzard's usual publish time (~:30).
+        # If a house hasn't been republished yet, check again every minute
+        # until it has, or until the wait runs out.
+        deadline = time.monotonic() + args.wait_for_fresh * 60
         for hid, name in houses:
             prev = house_meta.get(hid, {})
             try:
                 auctions, last_mod = scan_house(api, args.ruleset, hid)
+                while (prev.get("lastModified") and last_mod == prev["lastModified"]
+                       and time.monotonic() + 60 < deadline):
+                    print(f"House {hid} {name} not republished yet (still {last_mod}); checking again in 60 s.")
+                    time.sleep(60)
+                    auctions, last_mod = scan_house(api, args.ruleset, hid)
             except HTTPError as e:
                 print(f"House {hid} ({name}) failed: {e}", file=sys.stderr)
                 stats_by_house[hid] = None
