@@ -16,12 +16,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  update:
+  collect:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -42,10 +39,19 @@ jobs:
           HOUSES: "114:Horde,111:Alliance,117:Blackwater"  # Normal-ruleset houses
         run: python collector/collect.py --site site
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
+  # Deploying in its own job (GitHub's recommended layout) lets the uploaded
+  # artifact finish registering first, and a re-run of a failed deploy reuses it.
+  deploy:
+    needs: collect
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v4
 
