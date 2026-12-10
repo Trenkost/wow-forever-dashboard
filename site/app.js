@@ -349,7 +349,9 @@ function renderInvest() {
   tbody.innerHTML = rows.map(({ id, it, s }) => {
     const r = investItem(id, it.name);
     const call = s ? CALLS[s.label] : null;
-    const vsc = s?.vsc == null ? `<span class="dim">–</span>` : `${s.vsc.toFixed(2)}×`;
+    const cp = (it.cp || [])[0];
+    const vsc = s?.vsc == null ? `<span class="dim">–</span>`
+      : `<span title="Classic on day ${cp ? cp[0] : "?"} after launch: ${cp ? moneyText(cp[1]) : "?"}${cp && cp[2] === "write-up" ? " (from write-ups)" : ""}">${s.vsc.toFixed(2)}×${cp && cp[2] === "write-up" ? "<sup>*</sup>" : ""}</span>`;
     const cells = s ? `<td class="num">${money(s.now)}</td><td class="num">${pct(s.c7)}</td><td class="num hide-sm">${pct(s.c30)}</td>
       <td class="num hide-sm">${pct(s.peak)}</td><td class="num hide-sm">${pct(s.slope, 1)}</td><td class="num hide-sm">${pct(s.supply)}</td><td class="num hide-sm">${vsc}</td>
       <td><span class="call ${call.cls}" title="${esc(call.tip)}">${call.text}</span> <span class="dim conf" title="Confidence">${esc(s.conf[0].toUpperCase())}</span></td>`
@@ -377,7 +379,8 @@ function renderInvest() {
   document.getElementById("invest-about").innerHTML = `
     <ul class="note">${Object.entries(CALLS).map(([, c]) => `<li><b>${c.text}:</b> ${esc(c.tip)}.</li>`).join("")}
       <li><b>Confidence</b> (H, M, L) rises with 21+ days of history, 50+ units listed, a Classic reference price, and a call that matches the research.</li>
-      <li><b>vs Classic:</b> this price divided by Classic's price at the same point after launch (EU, published estimates). Under 1 means cheaper than Classic was.</li>
+      <li><b>vs Classic:</b> this price divided by Classic's price at the same point after launch (EU, published estimates). Under 1 means cheaper than Classic was. * = from write-ups, not a scraped price series.</li>
+      <li><b>Same point after launch</b> (item detail): Classic's price on the same day after its launch, drawn as ◆ on the chart, and what the same kind of item did after retail launches.</li>
       <li><b>Groups:</b> ${Object.entries(inv.groups || {}).map(([g, t]) => `${esc(GROUP_NAMES[g] || g)}: ${esc(t)}`).join(" ")}</li></ul>
     <p class="note">Sources: ${(inv.sources || []).map(x => `<a href="${esc(x.url)}" rel="noopener" target="_blank">${esc(x.name)}</a>`).join(" · ")}</p>`;
 }
@@ -424,6 +427,7 @@ async function history(id) {
   return (await state.shards[shard])[id] || {};
 }
 async function openDetail(id) {
+  state.detailId = id;
   const r = state.rows.find(x => x.id === id);
   if (!r) return;
   const info = state.items[id];
@@ -481,6 +485,31 @@ async function openDetail(id) {
   draw("7d");
 }
 
+// Classic reference points for an item, as chart points on Forever's timeline.
+function classicRef(id) {
+  const it = state.invest?.items?.[id], launch = state.invest?.launches?.forever;
+  if (!it || !launch || !it.cp) return [];
+  const t0 = Date.parse(launch + "T12:00:00Z") / 1000;
+  return it.cp.map(([day, mkt, source]) => ({ t: t0 + day * 86400, day, mkt, source })).sort((a, b) => a.t - b.t);
+}
+function foreverDay() {
+  const launch = state.invest?.launches?.forever;
+  return launch ? Math.floor((Date.now() - Date.parse(launch + "T00:00:00Z")) / 86400000) : null;
+}
+// "Same point after launch": Classic and Retail lines for the item detail.
+function samePeriod(it) {
+  const day = foreverDay();
+  const tag = src => `<span class="src ${src === "write-up" ? "wu" : ""}">${src === "write-up" ? "from write-ups" : esc(src)}</span>`;
+  const classic = (it.cp || []).length
+    ? it.cp.map(([d, p, src]) => `day ${d}: ${money(p)} ${tag(src)}`).join(" · ")
+    : `no same-day Classic price found yet ${tag("write-up")}`;
+  const r = state.invest.retail?.[it.group];
+  const retail = r ? `${esc(r.text)} ${tag(r.source)}${r.url ? ` <a href="${esc(r.url)}" target="_blank" rel="noopener">source</a>` : ""}` : "–";
+  return `<dl class="same-period">
+    <dt>Forever</dt><dd>day ${day ?? "?"} since launch (${esc(state.invest.launches?.forever || "")})</dd>
+    <dt>Classic</dt><dd>${classic}</dd>
+    <dt>Retail</dt><dd><span class="dim">Same kind of item, not this item:</span> ${retail}</dd></dl>`;
+}
 function investNote(id) {
   const it = state.invest?.items?.[id];
   if (!it) return "";
@@ -488,7 +517,8 @@ function investNote(id) {
     const s = it.s[i], h = state.houses.find(x => x.id === hid);
     return s ? `${esc(h ? h.name : hid)}: <span class="call ${CALLS[s.label].cls}">${CALLS[s.label].text}</span>` : "";
   }).filter(Boolean).join(" · ");
-  return `<p class="note invest-note"><b>${esc(GROUP_NAMES[it.group] || it.group)}.</b> ${esc(it.note)} ${calls}</p>`;
+  return `<p class="note invest-note"><b>${esc(GROUP_NAMES[it.group] || it.group)}.</b> ${esc(it.note)} ${calls}</p>
+    <div class="note"><b>Same point after launch</b>${samePeriod(it)}</div>`;
 }
 
 // Best route for this item across every house pair, plus the best Horde-only one if different.
@@ -546,7 +576,10 @@ function drawChart(hist, range) {
   const t1 = Math.max(...withLead.map(p => p.t), span ? Date.now() / 1000 : -Infinity);
   const t0 = span ? t1 - span : Math.min(...all.map(p => p.t));
   // Prices sit far from zero, so the axis spans the data (padded) with round steps instead of starting at 0.
-  const vMin = Math.min(...withLead.map(p => p.mkt)), vMax = Math.max(...withLead.map(p => p.mkt));
+  // Classic on the same day after its own launch, placed on Forever's timeline.
+  const ref = classicRef(state.detailId).filter(p => p.t >= t0 - 86400 && p.t <= t1 + 86400);
+  const vals = withLead.map(p => p.mkt).concat(ref.map(p => p.mkt));
+  const vMin = Math.min(...vals), vMax = Math.max(...vals);
   const step = niceStep(((vMax - vMin) || vMax || 1) * 1.2 / 4);
   const yMin = Math.max(0, Math.floor((vMin - step * 0.3) / step) * step);
   const yMax = Math.ceil((vMax + step * 0.3) / step) * step;
@@ -585,6 +618,14 @@ function drawChart(hist, range) {
     const last = s.pts[s.pts.length - 1];
     if (s.pts.length === 1 || s.pts.every(p => p === last)) svg += `<circle cx="${x(last.t)}" cy="${y(last.mkt)}" r="4" fill="${st.color}"/>`;
     ends.push({ y: y(last.mkt), x: x(last.t), name: s.house.name });
+  }
+  if (ref.length) {
+    const cx = p => x(Math.min(Math.max(p.t, t0), t1));
+    if (ref.length > 1) svg += `<path class="classic-line" d="${ref.map((p, i) => `${i ? "L" : "M"}${cx(p).toFixed(1)},${y(p.mkt).toFixed(1)}`).join("")}"/>`;
+    svg += ref.map(p => `<g class="classic-pt"><rect x="${cx(p) - 4}" y="${y(p.mkt) - 4}" width="8" height="8" transform="rotate(45 ${cx(p)} ${y(p.mkt)})"/>
+      <title>Classic, day ${p.day} after launch: ${moneyText(p.mkt)} (${p.source})</title></g>`).join("");
+    const last = ref[ref.length - 1];
+    ends.push({ y: y(last.mkt), x: cx(last), name: last.source === "write-up" ? "Classic*" : "Classic" });
   }
   // Direct labels at line ends, nudged apart so they never overlap.
   ends.sort((a, b) => a.y - b.y);

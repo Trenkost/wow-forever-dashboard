@@ -1,5 +1,5 @@
 {
-  "about": "Hand-kept research for the Investment considerations tab. classic = Classic price on the same day after launch (copper, EU, from Warcraft Maps' price outlook, researched 22 Nov 2026); null when unknown. Edit freely: the collector copies this into site/data/invest.json every run.",
+  "about": "Hand-kept research for the Investment considerations tab. classic = Classic price on the same day after launch (copper, EU, from Warcraft Maps' price outlook, which compares Forever day 34 with the same day in Classic; researched 22 Nov 2026), null when unknown. classic_points = [days after launch, copper, source] for the Classic line on item charts; source is 'write-up' or 'scraped'. retail = what the same kind of item did after retail launches, by group. Edit freely: the collector copies this into site/data/invest.json every run.",
   "updated": "2026-12-10",
   "groups": {
     "cooldown": "Cooldown-gated craft: supply is capped by a daily cooldown, so price tends to climb as more players reach endgame.",
@@ -19,12 +19,12 @@
     {"name": "WoWGold: retail patch and raid timing", "url": "https://wowgold.hk/guides/market-timing-patch-days"}
   ],
   "items": [
-    {"id": 12360, "name": "Arcanite Bar", "group": "cooldown", "classic": 424955, "note": "Rose from about 30g to 57g in Forever's first two weeks. Needed for late-tier gear in Classic."},
+    {"id": 12360, "name": "Arcanite Bar", "group": "cooldown", "classic": 424955, "note": "Rose from about 30g to 57g in Forever's first two weeks. Needed for late-tier gear in Classic.", "classic_points": [[34, 424955, "write-up"]]},
     {"id": 15407, "name": "Cured Rugged Hide", "group": "cooldown", "classic": null, "note": "Rose from about 16g to 31g. Needed in bulk for late-tier set turn-ins in Classic."},
-    {"id": 14342, "name": "Mooncloth", "group": "cooldown", "classic": 330000, "note": "Rose from 14g to 36g, but already pricier than Classic was at the same point."},
-    {"id": 7068, "name": "Elemental Fire", "group": "raid", "classic": 7000, "note": "Fire resistance potions for early raids. Rose in Forever, peaked before raids."},
-    {"id": 13468, "name": "Black Lotus", "group": "raid", "classic": 304435, "note": "Flask reagent. Crashed from about 40g after launch; Classic was near 30g at this point. A black-market vendor sells it at 50g, a ceiling."},
-    {"id": 13467, "name": "Mountain Silversage", "group": "raid", "classic": 4878, "note": "Flask reagent, well below Classic's price at the same point."},
+    {"id": 14342, "name": "Mooncloth", "group": "cooldown", "classic": 330000, "note": "Rose from 14g to 36g, but already pricier than Classic was at the same point.", "classic_points": [[34, 330000, "write-up"]]},
+    {"id": 7068, "name": "Elemental Fire", "group": "raid", "classic": 7000, "note": "Fire resistance potions for early raids. Rose in Forever, peaked before raids.", "classic_points": [[34, 7000, "write-up"]]},
+    {"id": 13468, "name": "Black Lotus", "group": "raid", "classic": 304435, "note": "Flask reagent. Crashed from about 40g after launch; Classic was near 30g at this point. A black-market vendor sells it at 50g, a ceiling.", "classic_points": [[34, 304435, "write-up"]]},
+    {"id": 13467, "name": "Mountain Silversage", "group": "raid", "classic": 4878, "note": "Flask reagent, well below Classic's price at the same point.", "classic_points": [[34, 4878, "write-up"]]},
     {"id": 13510, "name": "Flask of the Titans", "group": "raid", "classic": null, "note": "Raid flask. Demand grows with each raid tier."},
     {"id": 13512, "name": "Flask of Supreme Power", "group": "raid", "classic": null, "note": "Raid flask. Demand grows with each raid tier."},
     {"id": 5634, "name": "Free Action Potion", "group": "raid", "classic": null, "note": "Raid utility potion, far cheaper than mature Classic."},
@@ -35,21 +35,32 @@
     {"id": 12808, "name": "Essence of Undeath", "group": "raid", "classic": null, "note": "Raid consumables and later-tier crafts."},
     {"id": 7078, "name": "Essence of Fire", "group": "raid", "classic": null, "note": "Crashed from 7.5g; far below mature Classic."},
     {"id": 13466, "name": "Plaguebloom", "group": "raid", "classic": null, "note": "Flask and elixir reagent."},
-    {"id": 14344, "name": "Large Brilliant Shard", "group": "raid", "classic": 40000, "note": "Enchants and mana oils; gained uses in later Classic phases."},
+    {"id": 14344, "name": "Large Brilliant Shard", "group": "raid", "classic": 40000, "note": "Enchants and mana oils; gained uses in later Classic phases.", "classic_points": [[34, 40000, "write-up"]]},
     {"id": 7191, "name": "Fused Wiring", "group": "raid", "classic": null, "note": "Repair bots for harder raids in Classic."},
     {"id": 4625, "name": "Firebloom", "group": "raid", "classic": null, "note": "Fire power elixirs for raiding mages."},
-    {"id": 15417, "name": "Devilsaur Leather", "group": "endgame", "classic": 79946, "note": "Fell from 12g to under 1g; Classic was about 8g at this point. Rebound candidate, lower confidence."},
-    {"id": 12363, "name": "Arcane Crystal", "group": "endgame", "classic": 465873, "note": "About a third of Classic's price at the same point. Arcanite input."},
-    {"id": 12359, "name": "Thorium Bar", "group": "endgame", "classic": 4250, "note": "Fell from 1g to under 20s; below Classic."},
+    {"id": 15417, "name": "Devilsaur Leather", "group": "endgame", "classic": 79946, "note": "Fell from 12g to under 1g; Classic was about 8g at this point. Rebound candidate, lower confidence.", "classic_points": [[34, 79946, "write-up"]]},
+    {"id": 12363, "name": "Arcane Crystal", "group": "endgame", "classic": 465873, "note": "About a third of Classic's price at the same point. Arcanite input.", "classic_points": [[34, 465873, "write-up"]]},
+    {"id": 12359, "name": "Thorium Bar", "group": "endgame", "classic": 4250, "note": "Fell from 1g to under 20s; below Classic.", "classic_points": [[34, 4250, "write-up"]]},
     {"id": 14227, "name": "Ironweb Spider Silk", "group": "endgame", "classic": null, "note": "Tailoring sets and soul bags in later Classic phases."},
     {"id": 14256, "name": "Felcloth", "group": "endgame", "classic": null, "note": "Endgame tailoring material."},
-    {"id": 14047, "name": "Runecloth", "group": "avoid", "classic": 505, "note": "Fell about 70% in week 2 as listings jumped thirtyfold."},
+    {"id": 14047, "name": "Runecloth", "group": "avoid", "classic": 505, "note": "Fell about 70% in week 2 as listings jumped thirtyfold.", "classic_points": [[34, 505, "write-up"]]},
     {"id": 4338, "name": "Mageweave Cloth", "group": "avoid", "classic": null, "note": "Fell 64% in week 1."},
     {"id": 4306, "name": "Silk Cloth", "group": "avoid", "classic": null, "note": "Leveling cloth; above mature Classic."},
-    {"id": 2589, "name": "Linen Cloth", "group": "avoid", "classic": 50, "note": "Flat to falling."},
+    {"id": 2589, "name": "Linen Cloth", "group": "avoid", "classic": 50, "note": "Flat to falling.", "classic_points": [[34, 50, "write-up"]]},
     {"id": 2447, "name": "Peacebloom", "group": "avoid", "classic": null, "note": "Briefly rose in week 2, still far above mature Classic."},
     {"id": 765, "name": "Silverleaf", "group": "avoid", "classic": null, "note": "Leveling herb, far above mature Classic."},
     {"id": 13446, "name": "Major Healing Potion", "group": "avoid", "classic": null, "note": "Fell from 1g to about 25s and stays above mature Classic."},
-    {"id": 15416, "name": "Black Dragonscale", "group": "avoid", "classic": 2000, "note": "About twice Classic's price at the same point and drifting down."}
-  ]
+    {"id": 15416, "name": "Black Dragonscale", "group": "avoid", "classic": 2000, "note": "About twice Classic's price at the same point and drifting down.", "classic_points": [[34, 2000, "write-up"]]}
+  ],
+  "launches": {
+    "forever": "2026-11-04",
+    "classic": "2019-08-26",
+    "anniversary": "2024-11-22"
+  },
+  "retail": {
+    "cooldown": {"text": "Retail cooldown-gated reagents dip before a patch, then climb into it (Primal Infusion went from about 1,200g to 3,800g by patch day).", "source": "write-up", "url": "https://wowgold.hk/guides/market-timing-patch-days"},
+    "raid": {"text": "Retail raid consumables rise 50 to 100% in the days before a raid opens, peak 2 to 4x on opening day, drop 20 to 30% at the first reset, then settle 50 to 80% above where they started.", "source": "write-up", "url": "https://wowgold.hk/guides/market-timing-patch-days"},
+    "endgame": {"text": "Retail expansion materials spike for 2 to 3 days after launch, fall 40 to 60% in week 1 and settle around week 3.", "source": "write-up", "url": "https://www.uwire.com/2026/06/24/what-changes-in-wows-economy-when-midnight-launches/"},
+    "avoid": {"text": "Retail leveling materials peak within about 72 hours of launch and fall 60 to 80% within two weeks.", "source": "write-up", "url": "https://www.uwire.com/2026/06/24/what-changes-in-wows-economy-when-midnight-launches/"}
+  }
 }

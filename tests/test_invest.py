@@ -75,6 +75,12 @@ class Build(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         for n in notes["items"]:
             self.assertIn(n["group"], notes["groups"])
+            for day, price, source in n.get("classic_points", []):
+                self.assertGreaterEqual(day, 0)
+                self.assertGreater(price, 0)
+                self.assertIn(source, ("write-up", "scraped"))
+        self.assertEqual(set(notes["retail"]), set(notes["groups"]))
+        self.assertIn("forever", notes["launches"])
 
 
 if __name__ == "__main__":
