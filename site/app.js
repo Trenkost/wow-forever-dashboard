@@ -508,7 +508,11 @@ async function openDetail(id) {
         <div id="heat"><p class="note">Loading…</p></div>
       </section>`;
   document.getElementById("detail").showModal();
+  // Opening another item while this one's history loads must not wire this item's chart to that window.
+  const token = state.detailToken = (state.detailToken || 0) + 1;
+  state.redrawDetail = null;
   const hist = await history(id);
+  if (token !== state.detailToken) return;
   drawLaunchChart(hist, id);
   document.getElementById("velocity").innerHTML = velocityPanel(hist);
   document.getElementById("listings").innerHTML = listingsPanel(hist, r);
@@ -520,14 +524,7 @@ async function openDetail(id) {
     range = b.dataset.range;
     draw();
   });
-  // House (and Classic) toggles: hidden series leave the chart, tooltip and table, and the axis rescales.
-  body.querySelectorAll("[data-series]").forEach(b => b.onclick = () => {
-    const k = b.dataset.series, on = state.chartHidden.has(k);
-    on ? state.chartHidden.delete(k) : state.chartHidden.add(k);
-    b.setAttribute("aria-pressed", on);
-    localStorage.setItem("chartHidden", JSON.stringify([...state.chartHidden]));
-    draw();
-  });
+  state.redrawDetail = draw;  // used by the house toggles (handled in the document click listener)
   draw();
 }
 
@@ -1252,6 +1249,67 @@ document.addEventListener("keydown", e => {
   }
 });
 document.getElementById("search").addEventListener("input", () => { state.shown = 100; renderPrices(); });
+
+// ---------- search dropdown ----------
+// Up to 10 matches as you type: names starting with the text first, then by units listed.
+// Arrow keys move, Enter opens the item window, Esc closes the list. Typing still filters the table.
+const acInput = document.getElementById("search"), acList = document.getElementById("search-list");
+let acItems = [], acActive = -1;
+function acMatches(q) {
+  q = q.trim().toLowerCase();
+  if (!q) return [];
+  const scored = [];
+  for (const r of state.rows) {
+    const n = r.name.toLowerCase(), id = String(r.id);
+    const rank = id === q ? 0 : n.startsWith(q) ? 1 : n.split(/[\s'-]+/).some(w => w.startsWith(q)) ? 2 : n.includes(q) || id.startsWith(q) ? 3 : -1;
+    if (rank >= 0) scored.push([rank, r]);
+  }
+  return scored.sort((a, b) => a[0] - b[0] || b[1].units - a[1].units).slice(0, 10).map(x => x[1]);
+}
+function acRender() {
+  acItems = acMatches(acInput.value);
+  acActive = acItems.length ? 0 : -1;
+  if (!acItems.length) return acClose(acInput.value.trim() ? `<li class="ac-empty" role="presentation">No items match.</li>` : "");
+  acList.innerHTML = acItems.map((r, i) => {
+    const listed = r.per.map((p, k) => p ? [p[1], state.houses[k]] : null).filter(Boolean).sort((a, b) => a[0] - b[0]);
+    const icon = r.icon ? `<img src="${esc(r.icon)}" alt="" loading="lazy">` : `<span class="noicon"></span>`;
+    return `<li id="ac-${i}" role="option" data-ac="${r.id}" aria-selected="${i === acActive}">
+      ${icon}<span class="ac-name q-${esc(r.quality)}">${esc(r.name)}</span><span class="dim">${r.id}</span>
+      <span class="ac-price">${listed.length ? `${money(listed[0][0])} <span class="dim">${esc(listed[0][1].name[0])}</span>` : "–"}</span>
+      <span class="dim ac-qty">${r.units.toLocaleString()}</span></li>`;
+  }).join("");
+  acList.hidden = false;
+  acInput.setAttribute("aria-expanded", "true");
+  acInput.setAttribute("aria-activedescendant", "ac-0");
+}
+function acClose(msg = "") {
+  acList.innerHTML = msg;
+  acList.hidden = !msg;
+  acInput.setAttribute("aria-expanded", msg ? "true" : "false");
+  acInput.removeAttribute("aria-activedescendant");
+}
+function acMove(d) {
+  if (!acItems.length) return;
+  acActive = (acActive + d + acItems.length) % acItems.length;
+  acList.querySelectorAll("[role=option]").forEach((li, i) => li.setAttribute("aria-selected", i === acActive));
+  acList.children[acActive].scrollIntoView({ block: "nearest" });
+  acInput.setAttribute("aria-activedescendant", `ac-${acActive}`);
+}
+function acPick(id) { acClose(); acInput.blur(); openDetail(id); }
+acInput.addEventListener("input", acRender);
+acInput.addEventListener("focus", () => { if (acInput.value.trim()) acRender(); });
+acInput.addEventListener("blur", () => setTimeout(() => acClose(), 120));
+acInput.addEventListener("keydown", e => {
+  if (e.key === "ArrowDown") { e.preventDefault(); acList.hidden ? acRender() : acMove(1); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); acMove(-1); }
+  else if (e.key === "Enter" && acActive >= 0 && !acList.hidden) { e.preventDefault(); acPick(acItems[acActive].id); }
+  else if (e.key === "Escape" && !acList.hidden) { e.preventDefault(); e.stopPropagation(); acClose(); }
+});
+// mousedown, not click: picking must happen before the input's blur closes the list.
+acList.addEventListener("mousedown", e => {
+  const li = e.target.closest("[data-ac]");
+  if (li) { e.preventDefault(); acPick(+li.dataset.ac); }
+});
 document.getElementById("metric").addEventListener("change", e => { state.metric = +e.target.value; renderPrices(); renderWatch(); });
 document.getElementById("more").onclick = () => { state.shown += 200; renderPrices(); };
 document.getElementById("gap-route").onchange = renderGaps;
@@ -1285,6 +1343,17 @@ document.addEventListener("click", e => {
     localStorage.setItem("watch", JSON.stringify([...state.watch]));
     document.querySelectorAll(`[data-star="${id}"]`).forEach(s => s.outerHTML = starBtn(id));
     renderWatch();
+    return;
+  }
+  // House (and Classic) toggles in the item chart: hidden series leave the chart, tooltip and table,
+  // and the axis rescales. Delegated, so the buttons work however the detail window was rendered.
+  const ser = e.target.closest("#detail [data-series]");
+  if (ser) {
+    const k = ser.dataset.series, on = state.chartHidden.has(k);
+    on ? state.chartHidden.delete(k) : state.chartHidden.add(k);
+    ser.setAttribute("aria-pressed", on);
+    localStorage.setItem("chartHidden", JSON.stringify([...state.chartHidden]));
+    state.redrawDetail?.();
     return;
   }
   const prof = e.target.closest("[data-prof]");
