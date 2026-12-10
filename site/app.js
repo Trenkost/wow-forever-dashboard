@@ -45,6 +45,7 @@ async function load() {
     const sparkHouse = t ? state.houses.find((h, i) => tIdx[i] === t[1]) : null;
     return {
       id: +id, per, units, name: info ? info[0] : `Item ${id}`, quality: info ? info[1] : "COMMON", icon: info ? info[4] : "",
+      cls: info ? info[2] || "" : "", sub: info ? info[3] || "" : "",
       chg, spark: t && t[2].length ? t[2] : null, sparkHouse,
     };
   });
@@ -57,7 +58,7 @@ async function load() {
     const n = state.rows.reduce((c, r) => c + (r.per[h.idx] ? 1 : 0), 0);
     return `<span class="h">${swatch(h)}${esc(h.name)} ${h.id} <span class="dim">${n.toLocaleString()} items</span></span>`;
   }).join("") + `<span class="dim">US · NORMAL · UPDATED ${t ? timeAgo(t).toUpperCase() : "UNKNOWN"}</span>`;
-  renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers(); renderInvest();
+  initFilters(); renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers(); renderInvest();
 }
 
 // ---------- formatting ----------
@@ -171,8 +172,108 @@ function sortRows(rows, sort) {
 }
 function filteredRows() {
   const q = document.getElementById("search").value.trim().toLowerCase();
-  if (!q) return state.rows;
-  return state.rows.filter(r => r.name.toLowerCase().includes(q) || String(r.id) === q);
+  const tests = filterTests();
+  return state.rows.filter(r =>
+    (!q || r.name.toLowerCase().includes(q) || String(r.id) === q) && tests.every(t => t(r)));
+}
+
+// ---------- research filters ----------
+const QUALITY_RANK = { POOR: 0, COMMON: 1, UNCOMMON: 2, RARE: 3, EPIC: 4, LEGENDARY: 5, ARTIFACT: 6, HEIRLOOM: 6 };
+const FILTER_IDS = ["f-house", "f-class", "f-sub", "f-quality", "f-all", "f-pmin", "f-pmax", "f-qmin", "f-qmax", "f-lmin", "f-cmin", "f-cmax", "f-spread"];
+const PRESETS = {
+  flip: { "f-spread": 15, "f-qmin": 5 },
+  rising: { "f-cmin": 5, "f-qmin": 3 },
+  falling: { "f-cmax": -5, "f-qmin": 3 },
+  thin: { "f-qmax": 3 },
+  big: { "f-pmin": "50g" },
+};
+const fEl = id => document.getElementById(id);
+function fVal(id) { const el = fEl(id); return el.type === "checkbox" ? el.checked : el.value.trim(); }
+function fNum(id) { const v = fVal(id); return v === "" || isNaN(+v) ? null : +v; }
+
+// "1g 50s 20c", "1.5g", "150s", "75c"; a bare number means gold.
+function parseMoney(text) {
+  const t = String(text).toLowerCase().replace(/,/g, "").trim();
+  if (!t) return null;
+  if (/^\d+(\.\d+)?$/.test(t)) return Math.round(+t * 10000);
+  let total = 0, found = false;
+  for (const [, n, u] of t.matchAll(/(\d+(?:\.\d+)?)\s*([gsc])/g)) {
+    total += +n * { g: 10000, s: 100, c: 1 }[u]; found = true;
+  }
+  return found ? Math.round(total) : null;
+}
+
+// Each active filter becomes one test on a row. Add new filters (velocity, say) here and in FILTER_IDS.
+function filterTests() {
+  const tests = [];
+  const house = fVal("f-house"), hi = house === "any" ? null : +house;
+  const listed = r => r.per.map((p, i) => p ? i : -1).filter(i => i >= 0);
+  const price = r => hi != null ? r.per[hi]?.[state.metric] : Math.min(...listed(r).map(i => r.per[i][state.metric]));
+  const qty = r => hi != null ? r.per[hi]?.[3] : r.units;
+  const lists = r => hi != null ? r.per[hi]?.[4] : r.per.reduce((s, p) => s + (p ? p[4] : 0), 0);
+  if (hi != null) tests.push(r => !!r.per[hi]);
+  if (fVal("f-all")) tests.push(r => r.per.every(Boolean));
+  const cls = fVal("f-class"), sub = fVal("f-sub"), qual = fNum("f-quality");
+  if (cls) tests.push(r => r.cls === cls);
+  if (sub) tests.push(r => r.sub === sub);
+  if (qual != null) tests.push(r => (QUALITY_RANK[r.quality] ?? 1) >= qual);
+  const pmin = parseMoney(fVal("f-pmin")), pmax = parseMoney(fVal("f-pmax"));
+  if (pmin != null) tests.push(r => price(r) >= pmin);
+  if (pmax != null) tests.push(r => price(r) <= pmax);
+  const qmin = fNum("f-qmin"), qmax = fNum("f-qmax"), lmin = fNum("f-lmin");
+  if (qmin != null) tests.push(r => (qty(r) ?? -1) >= qmin);
+  if (qmax != null) tests.push(r => qty(r) != null && qty(r) <= qmax);
+  if (lmin != null) tests.push(r => (lists(r) ?? -1) >= lmin);
+  const cmin = fNum("f-cmin"), cmax = fNum("f-cmax");
+  if (cmin != null || cmax != null) {
+    const ok = c => c != null && (cmin == null || c >= cmin) && (cmax == null || c <= cmax);
+    tests.push(r => hi != null ? ok(r.chg[hi]) : r.chg.some(ok));
+  }
+  const spread = fNum("f-spread");
+  if (spread != null) tests.push(r => {
+    const m = listed(r).map(i => r.per[i][1]).filter(v => v > 0);
+    return m.length >= 2 && (Math.max(...m) / Math.min(...m) - 1) * 100 >= spread;
+  });
+  return tests;
+}
+function fillSubtypes() {
+  const cls = fVal("f-class"), sel = fEl("f-sub"), keep = sel.value;
+  const subs = [...new Set(state.rows.filter(r => !cls || r.cls === cls).map(r => r.sub).filter(Boolean))].sort();
+  sel.innerHTML = `<option value="">All</option>` + subs.map(s => `<option>${esc(s)}</option>`).join("");
+  sel.value = subs.includes(keep) ? keep : "";
+}
+function onFiltersChanged() {
+  const saved = {};
+  for (const id of FILTER_IDS) { const v = fVal(id); if (v !== "" && v !== false && !(id === "f-house" && v === "any")) saved[id] = v; }
+  localStorage.setItem("filters", JSON.stringify(saved));
+  const n = Object.keys(saved).length;
+  fEl("f-active").textContent = n ? `· ${n} active` : "";
+  state.shown = 100;
+  renderPrices();
+}
+function setFilters(values) {
+  for (const id of FILTER_IDS) {
+    const el = fEl(id), v = values[id];
+    if (el.type === "checkbox") el.checked = !!v;
+    else el.value = v ?? (id === "f-house" ? "any" : "");
+    if (id === "f-class") fillSubtypes();
+  }
+  onFiltersChanged();
+}
+function initFilters() {
+  fEl("f-house").innerHTML = `<option value="any">Any (cheapest)</option>` +
+    state.houses.map(h => `<option value="${h.idx}">${esc(h.name)}</option>`).join("");
+  const classes = [...new Set(state.rows.map(r => r.cls).filter(Boolean))].sort();
+  fEl("f-class").innerHTML = `<option value="">All</option>` + classes.map(c => `<option>${esc(c)}</option>`).join("");
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem("filters") || "{}"); } catch { saved = {}; }
+  setFilters(saved);
+  for (const id of FILTER_IDS) fEl(id).addEventListener(fEl(id).tagName === "SELECT" || fEl(id).type === "checkbox" ? "change" : "input", () => {
+    if (id === "f-class") fillSubtypes();
+    onFiltersChanged();
+  });
+  fEl("f-reset").onclick = () => setFilters({});
+  document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => setFilters(PRESETS[b.dataset.preset]));
 }
 function renderPrices() {
   const table = document.getElementById("price-table");
