@@ -560,6 +560,14 @@ def main() -> int:
         if t:
             trends[item_id] = t
 
+    # Investment considerations: signals from this history plus the research notes.
+    # Optional extra: a failure here must never stop the price update.
+    try:
+        import invest
+        write_json(out / "invest.json", invest.build(history, SHARDS, house_ids, hour // 24, invest.load_notes()))
+    except Exception as e:
+        print(f"Investment signals failed: {e}", file=sys.stderr)
+
     write_json(out / "meta.json", meta)
     write_json(out / "trends.json", {"houses": house_ids, "hour": hour, "items": trends})
     write_json(out / "latest.json", latest)

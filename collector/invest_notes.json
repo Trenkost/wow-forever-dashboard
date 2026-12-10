@@ -1,0 +1,55 @@
+{
+  "about": "Hand-kept research for the Investment considerations tab. classic = Classic price on the same day after launch (copper, EU, from Warcraft Maps' price outlook, researched 22 Nov 2026); null when unknown. Edit freely: the collector copies this into site/data/invest.json every run.",
+  "updated": "2026-12-10",
+  "groups": {
+    "cooldown": "Cooldown-gated craft: supply is capped by a daily cooldown, so price tends to climb as more players reach endgame.",
+    "raid": "Raid consumable material: demand grows with each raid tier and jumps in the days before content opens.",
+    "endgame": "Endgame material: crashed after launch as gatherers flooded in; in Classic it held its value through later phases.",
+    "avoid": "Leveling material: fell in every Classic and retail launch once the leveling wave passed. Don't hold."
+  },
+  "events": [
+    {"date": "2026-11-04", "name": "Forever launch"},
+    {"date": "2026-12-09", "name": "First raids open"}
+  ],
+  "sources": [
+    {"name": "Twisted Voxel: Forever's first month", "url": "https://twistedvoxel.com/gold-in-wow-forevers-first-month-what-the-auction-house-pays-before-the-first-raids/"},
+    {"name": "Timesaver: Forever weeks 1 and 2", "url": "https://timesaver.gg/blog/wow-forever-auction-house-prices-week-1"},
+    {"name": "Warcraft Maps: Forever vs Classic price outlook", "url": "https://warcraftmaps.com/auction-house/price-outlook"},
+    {"name": "TheGamer: Classic items that rise in later phases", "url": "https://www.thegamer.com/classic-wow-ten-items-increase-value-later-phases/"},
+    {"name": "WoWGold: retail patch and raid timing", "url": "https://wowgold.hk/guides/market-timing-patch-days"}
+  ],
+  "items": [
+    {"id": 12360, "name": "Arcanite Bar", "group": "cooldown", "classic": 424955, "note": "Rose from about 30g to 57g in Forever's first two weeks. Needed for late-tier gear in Classic."},
+    {"id": 15407, "name": "Cured Rugged Hide", "group": "cooldown", "classic": null, "note": "Rose from about 16g to 31g. Needed in bulk for late-tier set turn-ins in Classic."},
+    {"id": 14342, "name": "Mooncloth", "group": "cooldown", "classic": 330000, "note": "Rose from 14g to 36g, but already pricier than Classic was at the same point."},
+    {"id": 7068, "name": "Elemental Fire", "group": "raid", "classic": 7000, "note": "Fire resistance potions for early raids. Rose in Forever, peaked before raids."},
+    {"id": 13468, "name": "Black Lotus", "group": "raid", "classic": 304435, "note": "Flask reagent. Crashed from about 40g after launch; Classic was near 30g at this point. A black-market vendor sells it at 50g, a ceiling."},
+    {"id": 13467, "name": "Mountain Silversage", "group": "raid", "classic": 4878, "note": "Flask reagent, well below Classic's price at the same point."},
+    {"id": 13510, "name": "Flask of the Titans", "group": "raid", "classic": null, "note": "Raid flask. Demand grows with each raid tier."},
+    {"id": 13512, "name": "Flask of Supreme Power", "group": "raid", "classic": null, "note": "Raid flask. Demand grows with each raid tier."},
+    {"id": 5634, "name": "Free Action Potion", "group": "raid", "classic": null, "note": "Raid utility potion, far cheaper than mature Classic."},
+    {"id": 13457, "name": "Greater Fire Protection Potion", "group": "raid", "classic": null, "note": "Needed weekly for fire raids such as Onyxia."},
+    {"id": 13452, "name": "Elixir of the Mongoose", "group": "raid", "classic": null, "note": "Raid elixir. Crashed from about 6g at launch."},
+    {"id": 7067, "name": "Elemental Earth", "group": "raid", "classic": null, "note": "Nature protection potions for later raids in Classic."},
+    {"id": 7070, "name": "Elemental Water", "group": "raid", "classic": null, "note": "Frost protection potions for later raids in Classic."},
+    {"id": 12808, "name": "Essence of Undeath", "group": "raid", "classic": null, "note": "Raid consumables and later-tier crafts."},
+    {"id": 7078, "name": "Essence of Fire", "group": "raid", "classic": null, "note": "Crashed from 7.5g; far below mature Classic."},
+    {"id": 13466, "name": "Plaguebloom", "group": "raid", "classic": null, "note": "Flask and elixir reagent."},
+    {"id": 14344, "name": "Large Brilliant Shard", "group": "raid", "classic": 40000, "note": "Enchants and mana oils; gained uses in later Classic phases."},
+    {"id": 7191, "name": "Fused Wiring", "group": "raid", "classic": null, "note": "Repair bots for harder raids in Classic."},
+    {"id": 4625, "name": "Firebloom", "group": "raid", "classic": null, "note": "Fire power elixirs for raiding mages."},
+    {"id": 15417, "name": "Devilsaur Leather", "group": "endgame", "classic": 79946, "note": "Fell from 12g to under 1g; Classic was about 8g at this point. Rebound candidate, lower confidence."},
+    {"id": 12363, "name": "Arcane Crystal", "group": "endgame", "classic": 465873, "note": "About a third of Classic's price at the same point. Arcanite input."},
+    {"id": 12359, "name": "Thorium Bar", "group": "endgame", "classic": 4250, "note": "Fell from 1g to under 20s; below Classic."},
+    {"id": 14227, "name": "Ironweb Spider Silk", "group": "endgame", "classic": null, "note": "Tailoring sets and soul bags in later Classic phases."},
+    {"id": 14256, "name": "Felcloth", "group": "endgame", "classic": null, "note": "Endgame tailoring material."},
+    {"id": 14047, "name": "Runecloth", "group": "avoid", "classic": 505, "note": "Fell about 70% in week 2 as listings jumped thirtyfold."},
+    {"id": 4338, "name": "Mageweave Cloth", "group": "avoid", "classic": null, "note": "Fell 64% in week 1."},
+    {"id": 4306, "name": "Silk Cloth", "group": "avoid", "classic": null, "note": "Leveling cloth; above mature Classic."},
+    {"id": 2589, "name": "Linen Cloth", "group": "avoid", "classic": 50, "note": "Flat to falling."},
+    {"id": 2447, "name": "Peacebloom", "group": "avoid", "classic": null, "note": "Briefly rose in week 2, still far above mature Classic."},
+    {"id": 765, "name": "Silverleaf", "group": "avoid", "classic": null, "note": "Leveling herb, far above mature Classic."},
+    {"id": 13446, "name": "Major Healing Potion", "group": "avoid", "classic": null, "note": "Fell from 1g to about 25s and stays above mature Classic."},
+    {"id": 15416, "name": "Black Dragonscale", "group": "avoid", "classic": 2000, "note": "About twice Classic's price at the same point and drifting down."}
+  ]
+}

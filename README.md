@@ -12,6 +12,7 @@ Costs nothing: the repo is public, so Actions minutes and Pages hosting are free
 - **Item detail:** click an item for current stats per house and a market-value chart (1 day, 7 days, 14 days, or all history), with a table view.
 - **Faction gaps:** items you can buy cheap in one house and sell higher in another after the house's cut (5% faction, 15% Blackwater). "Horde only" limits it to houses a Horde character can use.
 - **Watchlist:** star items to pin them. Saved in your browser.
+- **Invest:** research-backed calls (Accumulate, Hold, Take profit, Avoid, Watch) for about 30 items whose prices rose over time in Classic, early retail and Forever's first weeks, plus items that have risen steadily in Forever on their own. The research lives in `collector/invest_notes.json` (edit it to add items or content dates); the signals are computed from this site's own history in `collector/invest.py`. Not financial advice.
 
 ## One-time setup
 
