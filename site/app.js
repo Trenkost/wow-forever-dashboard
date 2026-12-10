@@ -306,16 +306,25 @@ function renderMovers() {
 }
 
 // ---------- prices table ----------
+// Each house is a column group: price, 24h change, quantity, then units sold an hour and a day
+// (liquidity.json, last 7 days). A coloured rule and tint mark where each house starts.
+const PRICE_COLS = 5;
+const hg = (h, first, cls = "num") => `class="${cls} hg${first ? " hg0" : ""}" style="--hc:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"`;
+const velText = v => v >= 100 ? Math.round(v).toLocaleString() : v >= 1 ? v.toFixed(1) : v > 0 ? v.toFixed(2) : "0";
+function soldPerDay(r, h) { return (r.base ? null : liqOf(r, h)?.[0]) ?? null; }
 function priceHeader() {
+  const vt = h => ` title="Units sold in ${esc(h.name)}, average over the last 7 days"`;
   const cols = priceHouses().map(h =>
-    `<th class="num" data-sort="p${h.idx}" title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)}</th><th class="num hide-sm" data-sort="c${h.idx}">24h</th><th class="num hide-sm" data-sort="q${h.idx}">Qty</th>`).join("");
+    `<th ${hg(h, 1)} data-sort="p${h.idx}" title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)}</th><th ${hg(h)} data-sort="c${h.idx}" title="Change in the last 24 hours">24h <span class="delta">Δ</span></th><th ${hg(h)} data-sort="q${h.idx}">Qty</th><th ${hg(h)} data-sort="v${h.idx}"${vt(h)}>Sold/h</th><th ${hg(h)} data-sort="d${h.idx}"${vt(h)}>Sold/day</th>`).join("");
   return `<tr><th></th><th data-sort="name">Item</th>${cols}<th class="hide-sm">7d</th></tr>`;
 }
 function priceRow(r) {
   const cells = priceHouses().map(h => {
-    const p = r.per[h.idx];
-    return p ? `<td class="num">${money(p[state.metric])}</td><td class="num hide-sm">${chgText(r.chg[h.idx])}</td><td class="num dim hide-sm">${p[3].toLocaleString()}</td>`
-             : `<td class="num dim">–</td><td class="num hide-sm"></td><td class="num dim hide-sm">–</td>`;
+    const p = r.per[h.idx], d = soldPerDay(r, h);
+    const vel = d == null ? `<td ${hg(h, 0, "num dim")}>–</td><td ${hg(h, 0, "num dim")}>–</td>`
+      : `<td ${hg(h)}>${velText(d / 24)}</td><td ${hg(h)}>${velText(d)}</td>`;
+    return (p ? `<td ${hg(h, 1)}>${money(p[state.metric])}</td><td ${hg(h)}>${chgText(r.chg[h.idx])}</td><td ${hg(h, 0, "num dim")}>${p[3].toLocaleString()}</td>`
+             : `<td ${hg(h, 1, "num dim")}>–</td><td ${hg(h)}></td><td ${hg(h, 0, "num dim")}>–</td>`) + vel;
   }).join("");
   return `<tr data-id="${r.id}"><td>${starBtn(r.id)}</td><td>${itemCell(r)}</td>${cells}<td class="hide-sm">${sparkSvg(r)}</td></tr>`;
 }
@@ -328,6 +337,7 @@ function sortRows(rows, sort) {
     const p = r.per[idx];
     if (!p) return null;
     if (key[0] === "c") return r.chg[idx];
+    if (key[0] === "v" || key[0] === "d") return soldPerDay(r, state.allHouses[idx]);
     return key[0] === "p" ? p[state.metric] : p[3];
   };
   return rows.slice().sort((a, b) => {
@@ -463,7 +473,7 @@ function renderPrices() {
   table.tHead.innerHTML = priceHeader();
   const rows = sortRows(filteredRows(), state.sort);
   table.tBodies[0].innerHTML = rows.slice(0, state.shown).map(priceRow).join("") ||
-    `<tr><td colspan="${3 + priceHouses().length * 3}" class="dim">No items match.</td></tr>`;
+    `<tr><td colspan="${3 + priceHouses().length * PRICE_COLS}" class="dim">No items match.</td></tr>`;
   document.getElementById("price-count").textContent =
     `${Math.min(rows.length, state.shown).toLocaleString()} of ${rows.length.toLocaleString()}`;
   const more = document.getElementById("more");
@@ -475,7 +485,7 @@ function renderWatch() {
   table.tHead.innerHTML = priceHeader();
   const rows = sortRows(state.rows.filter(r => state.watch.has(r.id)), { key: "name", dir: 1 });
   table.tBodies[0].innerHTML = rows.map(priceRow).join("") ||
-    `<tr><td colspan="${3 + state.houses.length * 3}" class="dim">Star items in the Prices tab to track them here.</td></tr>`;
+    `<tr><td colspan="${3 + priceHouses().length * PRICE_COLS}" class="dim">Star items in the Prices tab to track them here.</td></tr>`;
   document.getElementById("side-watch-count").textContent = `${rows.length} items`;
   document.getElementById("side-watch").innerHTML = rows.slice(0, 12).map(r => {
     const i = r.per.findIndex(Boolean);
