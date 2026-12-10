@@ -39,6 +39,38 @@
     <div class="col-main">
       <section id="view-prices" class="view panel">
         <h2 class="panel-head">Prices · all houses <span id="price-count"></span></h2>
+        <details class="filters" id="filters" open>
+          <summary>Filters <span id="f-active" class="dim"></span></summary>
+          <form onsubmit="return false" aria-label="Item filters">
+            <div class="frow">
+              <label>House <select id="f-house"><option value="any">Any (cheapest)</option></select></label>
+              <label>Category <select id="f-class"><option value="">All</option></select></label>
+              <label>Type <select id="f-sub"><option value="">All</option></select></label>
+              <label>Quality ≥ <select id="f-quality">
+                <option value="">Any</option><option value="1">Common</option><option value="2">Uncommon</option>
+                <option value="3">Rare</option><option value="4">Epic</option><option value="5">Legendary</option></select></label>
+              <label class="check"><input type="checkbox" id="f-all"> Listed in every house</label>
+            </div>
+            <div class="frow">
+              <label>Price <input id="f-pmin" placeholder="min · 1g 50s" size="11"> – <input id="f-pmax" placeholder="max" size="11"></label>
+              <label>Qty <input id="f-qmin" type="number" min="0" placeholder="min"> – <input id="f-qmax" type="number" min="0" placeholder="max"></label>
+              <label>Listings ≥ <input id="f-lmin" type="number" min="0"></label>
+              <label>24h % <input id="f-cmin" type="number" step="0.5" placeholder="min"> – <input id="f-cmax" type="number" step="0.5" placeholder="max"></label>
+              <label>Spread ≥ <input id="f-spread" type="number" min="0" step="1" placeholder="%"> %</label>
+            </div>
+            <div class="frow presets" role="group" aria-label="Presets">
+              <span class="dim">PRESETS</span>
+              <button type="button" class="fk" data-preset="flip">Flippable</button>
+              <button type="button" class="fk" data-preset="rising">Rising</button>
+              <button type="button" class="fk" data-preset="falling">Falling</button>
+              <button type="button" class="fk" data-preset="thin">Thin market</button>
+              <button type="button" class="fk" data-preset="big">Big tickets</button>
+              <span class="spacer"></span>
+              <button type="button" class="fk" id="f-reset"><b>×</b>Reset</button>
+            </div>
+            <p class="note">House “Any” filters on the cheapest price, total quantity and listings, and keeps an item if any house's 24h change is in range. Spread = highest market value ÷ lowest, across houses that list it. Price uses the Price setting above.</p>
+          </form>
+        </details>
         <div class="scroll">
           <table class="grid" id="price-table">
             <thead></thead>

@@ -198,3 +198,19 @@ kbd { color: var(--amber); font-family: inherit; }
 .invest-note { margin: 10px 0; }
 .event line { stroke: var(--amber); stroke-dasharray: 3 4; opacity: .6; }
 .event text { fill: var(--amber); font-size: 10px; }
+
+/* ---------- research filters ---------- */
+.filters { border-bottom: 1px solid var(--border); background: #070604; }
+.filters summary { cursor: pointer; padding: 6px 8px; color: var(--amber); text-transform: uppercase; font-size: 12px; }
+.filters form { padding: 0 8px 6px; display: flex; flex-direction: column; gap: 6px; }
+.frow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.frow label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); text-transform: uppercase; }
+.frow input:not([type="checkbox"]) {
+  background: var(--surface-2); color: var(--amber-soft); border: 1px solid #5a4a1a; min-height: 30px; padding: 0 6px;
+}
+.frow input[type="number"] { width: 5.5em; }
+.frow label.check { text-transform: none; color: var(--text-primary); }
+.frow input[type="checkbox"] { accent-color: var(--amber); width: 16px; height: 16px; }
+.frow .spacer { flex: 1; }
+.presets .fk { min-height: 28px; padding: 0 10px; }
+.filters .note { padding: 0; font-size: 11px; }
