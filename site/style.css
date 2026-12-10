@@ -48,9 +48,19 @@ button, input, select { font: inherit; }
 .houses .dim, .dim { color: var(--text-secondary); }
 
 .ticker {
-  display: flex; gap: 14px; overflow: hidden; white-space: nowrap; padding: 6px 12px;
+  overflow: hidden; white-space: nowrap; padding: 6px 0;
   border-bottom: 1px solid var(--border); font-size: 12px; background: #070604;
 }
+.ticker .tape { display: inline-flex; animation: tape var(--dur, 60s) linear infinite; }
+.ticker:hover .tape, .ticker:focus-within .tape { animation-play-state: paused; }
+.ticker .tape-run { display: inline-flex; gap: 14px; padding-right: 14px; align-items: baseline; }
+@keyframes tape { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .ticker { overflow-x: auto; } .ticker .tape { animation: none; } }
+.ticker .t-sector { background: var(--amber); color: #000; padding: 0 6px; font-weight: 700; text-transform: uppercase; }
+.ticker .t-sector .dim { color: #3d2f00; font-weight: 500; }
+.ticker .t-sector .chg.up { color: #0b6b2e; } .ticker .t-sector .chg.down { color: #8a1c10; }
+.ticker .t-item { color: inherit; text-decoration: none; }
+.ticker .t-item:hover .t-name, .ticker .t-item:focus-visible .t-name { text-decoration: underline; }
 .ticker .t-name { color: var(--amber); text-transform: uppercase; }
 .ticker .sep { color: var(--border); }
 
@@ -381,7 +391,7 @@ label[title], .panel-head[title] { cursor: help; }
   .cmd label { font-size: 11px; }
   #search { min-height: 38px; font-size: 16px; }           /* 16px: iOS doesn't zoom the page on focus */
   .top > .houses { display: none; }                        /* region and ruleset sit in the Market picker */
-  .ticker { font-size: 11px; padding: 5px 8px; }
+  .ticker { font-size: 11px; padding: 5px 0; }
 
   .tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; padding: 6px 8px; }
   .tabs .fk { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;

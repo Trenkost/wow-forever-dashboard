@@ -277,16 +277,50 @@ function tradeSpread(r) {
   return best;
 }
 // ---------- ticker ----------
-// Most-listed items, with market value in the first house that lists it and the spread across houses.
+// Sector tape, like stock sectors: item categories (subclass, else class) ranked by "market cap",
+// the gold traded a day in the shown houses (units sold a day × market value, liquidity.json),
+// or the gold listed (market value × units) while there's no sales data. The top 5 sectors each get
+// a header with their cap-weighted 24h change, then their 5 biggest 24h movers. Scrolls; hover pauses.
+const SECTORS = 5, MOVERS = 5;
+function sectorTape() {
+  const hs = state.houses, haveLiq = !!state.liq;
+  const sectors = new Map();
+  for (const r of state.rows) {
+    if (r.base) continue;   // suffix variants are already inside their base item
+    let cap = 0, wchg = 0, wsum = 0;
+    for (const h of hs) {
+      const p = r.per[h.idx];
+      if (!p) continue;
+      const sold = haveLiq ? (liqOf(r, h)?.[0] ?? 0) : 0;
+      const c = (haveLiq ? sold : p[3]) * p[1];
+      cap += c;
+      const ch = r.chg[h.idx];
+      if (ch != null && c > 0) { wchg += ch * c; wsum += c; }
+    }
+    if (cap <= 0) continue;
+    const name = r.sub || r.cls || "Other";
+    const sec = sectors.get(name) || { name, cap: 0, wchg: 0, wsum: 0, items: [] };
+    sec.cap += cap; sec.wchg += wchg; sec.wsum += wsum;
+    const listed = hs.reduce((n, h) => n + (r.per[h.idx]?.[3] || 0), 0);
+    if (wsum > 0 && listed >= 5) sec.items.push({ r, cap, chg: wchg / wsum });
+    sectors.set(name, sec);
+  }
+  return [...sectors.values()].sort((x, y) => y.cap - x.cap).slice(0, SECTORS).map(sec => ({
+    ...sec, chg: sec.wsum ? sec.wchg / sec.wsum : null,
+    movers: sec.items.sort((x, y) => Math.abs(y.chg) - Math.abs(x.chg)).slice(0, MOVERS),
+  }));
+}
 function renderTicker() {
-  const top = state.rows.slice().sort((a, b) => b.units - a.units).slice(0, 12);
-  document.getElementById("ticker").innerHTML = top.map(r => {
-    const first = r.per.findIndex(Boolean);
-    const prices = r.per.map(p => p ? p[1] : null).filter(v => v != null);
-    const sp = tradeSpread(r);
-    const spread = sp > 0 ? ` <span class="dim" title="Largest market-value gap between houses that can trade (Horde or Alliance with Blackwater)">SPREAD ${Math.round(sp * 100)}%</span>` : "";
-    return `<span><span class="t-name">${esc(r.name)}</span> ${money(prices[0])} ${chgText(r.chg[first])}${spread}</span><span class="sep" aria-hidden="true">│</span>`;
-  }).join("");
+  const el = document.getElementById("ticker");
+  const secs = sectorTape(), basis = state.liq ? "traded a day" : "listed";
+  const capText = c => { const g = c / 10000; return g >= 1e6 ? `${(g / 1e6).toFixed(1)}M g` : g >= 1e3 ? `${(g / 1e3).toFixed(1)}k g` : moneyShort(c); };
+  const run = secs.map(sec =>
+    `<span class="t-sector" title="${esc(`${sec.name}: ${capText(sec.cap)} ${basis} in ${state.houses.map(h => h.name).join(", ")}. 24h change weighted by each item's share.`)}">${esc(sec.name)} <span class="dim">${capText(sec.cap)}</span> ${chgText(sec.chg)}</span>` +
+    sec.movers.map(m => `<a href="#" class="t-item" data-open="${m.r.id}"><span class="t-name">${esc(m.r.name)}</span> ${money(m.r.per[state.houses.find(h => m.r.per[h.idx])?.idx]?.[1])} ${chgText(m.chg)}</a>`).join("") +
+    `<span class="sep" aria-hidden="true">│</span>`).join("");
+  if (!run) { el.innerHTML = ""; return; }
+  // Two copies side by side: the tape moves left by one copy's width, then loops seamlessly.
+  el.innerHTML = `<div class="tape" style="--dur:${Math.max(30, secs.length * 14)}s"><div class="tape-run">${run}</div><div class="tape-run" aria-hidden="true">${run}</div></div>`;
 }
 
 // ---------- movers ----------
