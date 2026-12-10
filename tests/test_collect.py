@@ -66,3 +66,13 @@ class Trend(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WeekChangeTest(unittest.TestCase):
+    def test_week_change_uses_hourly_or_daily(self):
+        import collect as c
+        now = 24 * 1000 + 10
+        hourly = {"h": [[now - 7 * 24 - 2, 100, 1000, 5], [now, 100, 1100, 5]]}
+        daily = {"h": [[now - 1, 100, 900, 5]], "d": [[(now - 7 * 24) // 24, 100, 1200, 5, 1]]}
+        stale = {"h": [[now - 50, 100, 900, 5]]}
+        self.assertEqual(c.week_changes({"114": hourly, "111": daily, "117": stale}, [114, 111, 117], now), [100, -250, None])

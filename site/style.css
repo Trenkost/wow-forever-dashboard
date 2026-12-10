@@ -506,3 +506,24 @@ label[title], .panel-head[title] { cursor: help; }
 .bids-none { margin-top: 10px; }
 .ask-bid { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 6px; font-size: 12px; color: var(--text-secondary); }
 .ask-bid b { color: var(--text-primary); font-weight: 600; }
+
+/* Houses menu (top right): one choice for every tab */
+.house-pick { position: relative; margin-right: 10px; }
+.house-pick summary { list-style: none; cursor: pointer; padding: 6px 10px; border: 1px solid var(--border); background: var(--surface-0); white-space: nowrap; font-size: 12px; text-transform: uppercase; color: var(--text-secondary); }
+.house-pick summary::-webkit-details-marker { display: none; }
+.house-pick summary::after { content: " ▾"; }
+.house-pick summary b { color: var(--amber); font-weight: 500; margin-left: 6px; }
+.house-pick[open] summary { border-color: var(--amber); }
+.house-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 280px; background: #000; border: 1px solid var(--amber); padding: 8px; display: grid; gap: 4px; }
+.tabs .house-menu label, .house-menu label { display: flex; align-items: center; justify-content: flex-start; grid-column: auto; gap: 8px; padding: 8px 6px; cursor: pointer; text-transform: none; white-space: nowrap; font-size: 12px; }
+.house-menu label .dim { margin-left: auto; padding-left: 10px; }
+.house-menu .sw { display: inline-block; width: 9px; height: 9px; margin-right: 0; }
+.house-menu label:hover { background: #16120a; }
+.house-menu input { width: 18px; height: 18px; accent-color: var(--amber); }
+.house-menu .fk { justify-self: start; padding: 8px 12px; }
+.house-menu p { margin: 4px 2px 0; font-size: 11px; white-space: normal; }
+@media (max-width: 700px) {
+  .tabs .house-pick { grid-column: span 7; margin: 0; }
+  .house-pick summary { display: flex; justify-content: space-between; min-height: 36px; align-items: center; }
+  .house-menu { left: 0; right: 0; }
+}

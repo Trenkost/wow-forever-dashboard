@@ -12,7 +12,9 @@ const state = {
   shards: {}, watch: new Set(JSON.parse(localStorage.getItem("watch") || "[]")),
   chartHidden: new Set(JSON.parse(localStorage.getItem("chartHidden") || "[]")), // house ids (as strings) and "classic"
   // Houses each tab (F1-F6) shows, by view name: house ids. Missing = all houses of the region and ruleset.
-  tabHouses: JSON.parse(localStorage.getItem("tabHouses") || "{}"), view: "prices", allHouses: [], rowsAll: [],
+  // Houses shown everywhere (the Houses menu at the top right). Older saves kept a list per tab: F1's wins.
+  houseSel: (() => { try { return JSON.parse(localStorage.getItem("houses") || "null") ?? JSON.parse(localStorage.getItem("tabHouses") || "{}").prices ?? null; } catch { return null; } })(),
+  view: "prices", allHouses: [], rowsAll: [],
   // Extra panes under the item price chart: listing volume (on by default) and RSI (off by default).
   chartPanes: { bids: true, ...JSON.parse(localStorage.getItem("chartPanes") || '{"volume":true,"rsi":false}') },
   profs: new Set(JSON.parse(localStorage.getItem("profs") || "[]")), craft: null,
@@ -57,11 +59,12 @@ async function load() {
     const units = per.reduce((s, p) => s + (p ? p[3] : 0), 0);
     const t = state.trends?.items?.[id];
     const chg = state.allHouses.map((h, i) => (t && tIdx[i] >= 0 && t[0][tIdx[i]] != null) ? t[0][tIdx[i]] / 10 : null);
+    const chg7 = state.allHouses.map((h, i) => (t?.[3] && tIdx[i] >= 0 && t[3][tIdx[i]] != null) ? t[3][tIdx[i]] / 10 : null);
     const sparkHouse = t ? state.allHouses.find((h, i) => tIdx[i] === t[1]) : null;
     return {
       id: +id, per, units, name: info ? info[0] : `Item ${id}`, quality: info ? info[1] : "COMMON", icon: info ? info[4] : "",
       cls: info ? info[2] || "" : "", sub: info ? info[3] || "" : "",
-      chg, spark: t && t[2].length ? t[2] : null, sparkHouse,
+      chg, chg7, spark: t && t[2].length ? t[2] : null, sparkHouse,
     };
   });
   state.rowsAll.push(...variantRows(tIdx));
@@ -197,7 +200,8 @@ const priceHouses = () => state.houses;
 function maskRow(r) {
   const on = new Set(state.houses.map(h => h.idx));
   const per = r.per.map((p, i) => on.has(i) ? p : null), chg = r.chg.map((c, i) => on.has(i) ? c : null);
-  return { ...r, per, chg, units: per.reduce((a, p) => a + (p ? p[3] : 0), 0),
+  const chg7 = r.chg7 ? r.chg7.map((c, i) => on.has(i) ? c : null) : null;
+  return { ...r, per, chg, chg7, units: per.reduce((a, p) => a + (p ? p[3] : 0), 0),
     sparkHouse: r.sparkHouse && on.has(r.sparkHouse.idx) ? r.sparkHouse : null, spark: r.sparkHouse && on.has(r.sparkHouse.idx) ? r.spark : null };
 }
 const marketName = hs => hs.length === state.allHouses.length ? "All houses" : hs.map(h => h.name).join(" + ");
@@ -216,24 +220,31 @@ function initRealm() {
   status.innerHTML = state.allHouses.map(h => `<span class="h" title="${esc(houseTitle(h))}">${swatch(h)}${esc(houseSource(h))} <span class="dim">#${h.id}</span></span>`).join("") +
     `<span class="dim">UPDATED ${t ? timeAgo(t).toUpperCase() : "UNKNOWN"}</span>`;
 }
-// The active tab's houses become state.houses, and rows hide prices from the other houses.
+// The chosen houses become state.houses on every tab and panel, and rows hide prices from the others.
+// The item window keeps its own per-line toggles on top of this.
 function applyMarket() {
-  const want = new Set((state.tabHouses[state.view] || []).map(Number));
+  const want = new Set((state.houseSel || []).map(Number));
   let hs = state.allHouses.filter(h => want.has(h.id));
   if (!hs.length) hs = state.allHouses;
   state.houses = hs;
   state.rows = state.rowsAll.map(maskRow).filter(r => r.per.some(Boolean));
   renderHouseFilters();
 }
-// Faction filter at the top of each tab: any combination of houses, at least one on.
+// Houses menu at the top right: any combination of Horde, Alliance and Blackwater, at least one on.
 function renderHouseFilters() {
   const on = new Set(state.houses.map(h => h.id));
-  document.querySelectorAll("[data-house-filter]").forEach(el => {
-    if (el.dataset.houseFilter !== state.view) return;
-    el.innerHTML = `<span class="dim">HOUSES</span><div class="legend" role="group" aria-label="Houses shown on this tab">${state.allHouses.map(h =>
-      `<button type="button" class="toggle" data-tab-house="${h.id}" aria-pressed="${on.has(h.id)}" title="${esc(houseTitle(h))}">${swatch(h)}${esc(FACTION[h.name] || h.name)} <span class="dim">#${h.id}</span></button>`).join("")}</div>
-      <span class="dim src-note">${esc(marketLabel())} · Blizzard WoW Forever auction API, scanned hourly</span>`;
-  });
+  document.getElementById("house-sum").textContent = state.houses.length === state.allHouses.length ? "All" : state.houses.map(h => h.name).join(" + ");
+  document.getElementById("house-menu").innerHTML = state.allHouses.map(h =>
+    `<label title="${esc(houseTitle(h))}"><input type="checkbox" data-house-pick="${h.id}"${on.has(h.id) ? " checked" : ""}${on.has(h.id) && on.size === 1 ? " disabled" : ""}> ${swatch(h)}${esc(FACTION[h.name] || h.name)} <span class="dim">#${h.id}</span></label>`).join("") +
+    `<button type="button" class="fk" data-house-all${on.size === state.allHouses.length ? " disabled" : ""}>All houses</button>
+    <p class="dim">Every tab and side panel follows this. Item windows keep their own line toggles.</p>`;
+}
+function setHouses(ids) {
+  state.houseSel = ids.length === state.allHouses.length ? null : ids;
+  if (state.houseSel) localStorage.setItem("houses", JSON.stringify(state.houseSel)); else localStorage.removeItem("houses");
+  localStorage.removeItem("tabHouses");
+  applyMarket(); rerenderAll();
+  if (state.view === "flips") renderSpreads();
 }
 // After a market change: rebuild every house picker (they list only the chosen houses) and redraw.
 function rerenderAll() {
@@ -281,24 +292,25 @@ function tradeSpread(r) {
 // A stock-style heat map: item classes are sectors, subclasses sub-sectors, items constituents.
 // Tile size = market value listed (market value × units) or gold traded a day (sold a day × market value);
 // colour = 24h change weighted by market value. Uses the Sectors tab's houses.
-const SEC = { path: [], sort: "cap", dir: -1, hl: null, MAX_KIDS: 40, MAX_ROWS: 400 };
+const SEC = { path: [], sort: "cap", dir: -1, hl: null, MAX_KIDS: 40, MAX_ROWS: 400, period: localStorage.getItem("secPeriod") || "7d" };
 function sectorRows() {
   const hs = state.houses;
   const out = [];
   for (const r of state.rows) {
     if (r.base) continue;
     let units = 0, cap = 0, sold = 0, vol = 0, wchg = 0, wsum = 0, wthru = 0, tsum = 0;
+    const trend = SEC.period === "7d" ? r.chg7 || [] : r.chg;
     for (const h of hs) {
       const p = r.per[h.idx];
       if (!p) continue;
       units += p[3]; cap += p[1] * p[3];
       const c = liqOf(r, h);
       if (c) { sold += c[0]; vol += c[0] * p[1]; if (c[1] != null) { wthru += c[1] * c[0]; tsum += c[0]; } }
-      const ch = r.chg[h.idx];
+      const ch = trend[h.idx];
       if (ch != null) { wchg += ch * p[1] * p[3]; wsum += p[1] * p[3]; }
     }
     if (!units) continue;
-    out.push({ r, name: r.name, cls: r.cls || "Other", sub: r.sub || r.cls || "Other", units, cap, sold, vol, hour: sold / 24,
+    out.push({ r, name: r.name, cls: r.cls || "Unclassified", sub: r.sub || r.cls || "Unclassified", units, cap, sold, vol, hour: sold / 24,
       price: cap / units, chg: wsum ? wchg / wsum : null, thru: tsum ? wthru / tsum : null });
   }
   return out;
@@ -371,14 +383,14 @@ function drawSectors(rs) {
   }
   svg.innerHTML = html;
 }
-const SEC_COLS = [["name", "Item"], ["price", "Price"], ["cap", "Mkt value"], ["vol", "Traded/day"], ["sold", "Sold/day"], ["hour", "Sold/h"], ["chg", "24h Δ"], ["thru", "Sell-thru"]];
+const SEC_COLS = [["name", "Item"], ["price", "Price"], ["cap", "Mkt value"], ["vol", "Traded/day"], ["sold", "Sold/day"], ["hour", "Sold/h"], ["chg", "Δ"], ["thru", "Sell-thru"]];
 function renderSectors() {
   if (state.view !== "sectors") return;
   const rs = sectorRows(), { inPath } = secTree(rs);
   const k = SEC.sort, dir = SEC.dir;
   const list = inPath.slice().sort((a, b) => k === "name" ? dir * a.name.localeCompare(b.name) : (a[k] ?? -Infinity) === (b[k] ?? -Infinity) ? 0 : dir * ((a[k] ?? -Infinity) - (b[k] ?? -Infinity)));
   const t = document.getElementById("sec-table");
-  t.tHead.innerHTML = `<tr>${SEC_COLS.map(([key, label]) => `<th class="${key === "name" ? "" : "num"}" data-sec-sort="${key}"${key === k ? ` aria-sort="${dir > 0 ? "ascending" : "descending"}"` : ""}>${label}${key === k ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
+  t.tHead.innerHTML = `<tr>${SEC_COLS.map(([key, label]) => `<th class="${key === "name" ? "" : "num"}" data-sec-sort="${key}"${key === k ? ` aria-sort="${dir > 0 ? "ascending" : "descending"}"` : ""}>${key === "chg" ? `${SEC.period} <span class="delta">Δ</span>` : label}${key === k ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
   const dash = `<span class="dim">–</span>`;
   t.tBodies[0].innerHTML = list.slice(0, SEC.MAX_ROWS).map(x => `<tr data-id="${x.r.id}" data-sec-hl="${x.r.id}"${x.r.id === SEC.hl ? ` class="hl"` : ""}><td>${itemCell(x.r)}</td>
     <td class="num">${money(Math.round(x.price))}</td><td class="num">${secGold(x.cap)}</td><td class="num">${x.sold ? secGold(x.vol) : dash}</td>
@@ -403,7 +415,7 @@ function renderSectors() {
     const t = e.target.closest("[data-tip]");
     if (!t) { tip.style.display = "none"; return; }
     const [name, v, chg, n] = JSON.parse(t.dataset.tip), m = document.getElementById("sec-size").value;
-    tip.innerHTML = `<b>${esc(name)}</b><div><span>${m === "cap" ? "Market value" : "Traded a day"}</span><span>${secGold(v)}</span></div><div><span>24h</span>${chg == null ? "–" : chgText(chg)}</div>${n > 1 ? `<div><span>Items</span><span>${n.toLocaleString()}</span></div>` : ""}`;
+    tip.innerHTML = `<b>${esc(name)}</b><div><span>${m === "cap" ? "Market value" : "Traded a day"}</span><span>${secGold(v)}</span></div><div><span>${SEC.period}</span>${chg == null ? "–" : chgText(chg)}</div>${n > 1 ? `<div><span>Items</span><span>${n.toLocaleString()}</span></div>` : ""}`;
     tip.style.display = "block";
     tip.style.left = Math.min(e.clientX + 14, innerWidth - 290) + "px"; tip.style.top = (e.clientY + 14) + "px";
   });
@@ -419,6 +431,9 @@ function renderSectors() {
     if (id !== SEC.hl) { SEC.hl = id; drawSectors(sectorRows()); }
   });
   document.getElementById("sec-size").onchange = () => drawSectors(sectorRows());
+  const per = document.getElementById("sec-period");
+  per.value = SEC.period;
+  per.onchange = () => { SEC.period = per.value; localStorage.setItem("secPeriod", per.value); renderSectors(); };
   const secRO = new ResizeObserver(() => { if (state.view === "sectors" && state.rows) drawSectors(sectorRows()); });
   secRO.observe(svg);
 }
@@ -445,7 +460,7 @@ function sectorTape() {
       if (ch != null && c > 0) { wchg += ch * c; wsum += c; }
     }
     if (cap <= 0) continue;
-    const name = r.sub || r.cls || "Other";
+    const name = r.sub || r.cls || "Unclassified";
     const sec = sectors.get(name) || { name, cap: 0, wchg: 0, wsum: 0, items: [] };
     sec.cap += cap; sec.wchg += wchg; sec.wsum += wsum;
     const listed = hs.reduce((n, h) => n + (r.per[h.idx]?.[3] || 0), 0);
@@ -1951,7 +1966,6 @@ const tabButtons = document.querySelectorAll('.tabs [role="tab"]');
 function showView(btn) {
   tabButtons.forEach(x => x.setAttribute("aria-selected", x === btn));
   state.view = btn.dataset.view;
-  if (state.allHouses.length) { applyMarket(); rerenderAll(); }
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== `view-${btn.dataset.view}`);
   // The side panels (flips, movers, heat, gold traded, watchlist) belong to Prices; other tabs get the full width.
   document.querySelector(".col-side").hidden = btn.dataset.view !== "prices";
@@ -2099,15 +2113,10 @@ document.addEventListener("click", e => {
     state.redrawDetail?.();
     return;
   }
-  const tabHouse = e.target.closest("[data-tab-house]");
-  if (tabHouse) {
-    const id = +tabHouse.dataset.tabHouse, cur = new Set(state.houses.map(h => h.id));
-    if (cur.has(id)) { if (cur.size === 1) return; cur.delete(id); } else cur.add(id);  // keep at least one house
-    state.tabHouses[state.view] = cur.size === state.allHouses.length ? undefined : [...cur];
-    localStorage.setItem("tabHouses", JSON.stringify(state.tabHouses));
-    applyMarket(); rerenderAll();
-    return;
-  }
+  if (e.target.closest("[data-house-all]")) { setHouses(state.allHouses.map(h => h.id)); return; }
+  // Clicking outside the open Houses menu closes it.
+  const pick = document.getElementById("house-pick");
+  if (pick.open && !pick.contains(e.target)) pick.open = false;
   const pane = e.target.closest("#detail [data-pane]");
   if (pane) {
     const k = pane.dataset.pane;
@@ -2147,3 +2156,11 @@ document.addEventListener("keydown", e => {
 });
 
 load();
+
+document.getElementById("house-menu").addEventListener("change", e => {
+  const box = e.target.closest("[data-house-pick]");
+  if (!box) return;
+  const ids = [...document.querySelectorAll("[data-house-pick]:checked")].map(x => +x.dataset.housePick);
+  if (!ids.length) { box.checked = true; return; }  // keep at least one house
+  setHouses(ids);
+});
