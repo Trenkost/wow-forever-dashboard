@@ -732,6 +732,7 @@ def main() -> int:
     coverage = dict(meta.get("velocity") or {})
     market = dict(meta.get("market") or {})
     ladders_by_house: dict[int, dict] = {}
+    spreads_by_house: dict[int, dict] = {}
     recipe_book = {}
     if args.base_url and meta:
         try:
@@ -812,6 +813,11 @@ def main() -> int:
             except Exception as e:  # an extra: never let it stop the price update
                 print(f"Suffix variants for house {hid} failed: {e}", file=sys.stderr)
                 vstats_by_house[hid] = None
+            try:  # same-house flips: cheap layers and gear bids (spreads.py)
+                import spreads
+                spreads_by_house[hid] = spreads.house(auctions, stats, vstats_by_house.get(hid) or {}, CUTS.get(name, 0.05))
+            except Exception as e:  # an extra: never let it stop the price update
+                print(f"Spreads for house {hid} failed: {e}", file=sys.stderr)
             print(f"House {hid} {name}: {len(auctions)} listings, {len(stats)} items, "
                   f"Last-Modified {last_mod} ({'new' if fresh else 'unchanged'})")
             stats_by_house[hid] = stats
@@ -1049,6 +1055,12 @@ def main() -> int:
             lambda e, hrs: sales_seed.effective(e, hrs, today)))
     except Exception as e:
         print(f"Liquidity failed: {e}", file=sys.stderr)
+    if spreads_by_house:
+        try:
+            import spreads
+            write_json(out / "spreads.json", spreads.build(spreads_by_house, house_ids, hour))
+        except Exception as e:
+            print(f"Spreads failed: {e}", file=sys.stderr)
     # Suffix variants: latest stats and trends per "<item>:<bonus>", plus suffix names.
     prev_v = state["variants"] if state["variants"].get("houses") == house_ids else {}
     vlatest = (prev_v.get("items") or {}) if not vstats_by_house else {}

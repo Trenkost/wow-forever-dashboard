@@ -27,7 +27,7 @@ async function getJSON(path) {
 async function load() {
   const status = document.getElementById("status");
   try {
-    const [meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity] = await Promise.all([
+    const [meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads] = await Promise.all([
       getJSON("data/meta.json"), getJSON("data/latest.json"), getJSON("data/items.json"),
       getJSON("data/trends.json").catch(() => null), // optional: written by newer collector runs
       getJSON("data/invest.json").catch(() => null),  // optional: investment signals
@@ -35,7 +35,9 @@ async function load() {
       getJSON("data/retail_launches.json").catch(() => null),  // optional: retail prices around expansion launches
       getJSON("data/variants.json").catch(() => null),  // optional: random-suffix variants ("of the Bear")
       getJSON("data/liquidity.json").catch(() => null),  // optional: sold per day and sell-through per house
+      getJSON("data/spreads.json").catch(() => null),  // optional: same-house undercuts and gear bids
     ]);
+    state.spreads = spreads;
     state.variants = variants;
     state.liq = liquidity;
     state.meta = meta; state.latest = latest; state.items = items; state.trends = trends; state.invest = invest; state.market = market;
@@ -650,10 +652,92 @@ function renderGaps() {
     `<tr><td colspan="10" class="dim">${routeHouses(route).length < 2 || !routeHouses(route).some(h => h.name === "Blackwater") ? "Every route goes through Blackwater: turn Blackwater on in Houses above, with Horde or Alliance." : "No profitable gaps right now with these filters."}</td></tr>`;
   // Side panel: most expected profit a day on the Horde route, liquid routes first.
   const side = computeGaps("horde", 5).sort((x, y) => x.illiquid - y.illiquid || y.perDay - x.perDay).slice(0, 8);
-  document.getElementById("side-flips").innerHTML = side.map(g =>
+  document.getElementById("side-gaps").innerHTML = side.map(g =>
     `<div class="mini" data-open="${g.r.id}"><span class="name q-${esc(g.r.quality)}">${esc(g.r.name)}</span>
       <span class="val"><span class="dim">${esc(g.b.name[0])}→${esc(g.s.name[0])}</span> ${g.perDay > 0 ? `+${money(Math.round(g.perDay))}<span class="dim">/day</span>` : `+${money(g.profit)} <span class="dim">each</span>`} <span class="${g.illiquid ? "dim" : "good"}" title="${esc(g.illiquid ? illiquidWhy(g) : "Sell-through at the sell house")}">${g.through == null ? "?" : Math.round(g.through * 100) + "%"}${g.illiquid ? " ⚠" : ""}</span></span></div>`).join("") ||
     `<div class="empty">No profitable Horde-route gaps right now.</div>`;
+  renderSpreads();
+}
+
+// ---------- same-house flips (collector/spreads.py) ----------
+// under: buy the layer of listings priced 15%+ under market value, relist just under the next listing (never above market).
+// bid:   bid on gear with under 2 h left when the next bid is 20%+ under market value, then relist at market.
+// Both are weighted like faction gaps, with the same house's sales: profit each × units a day × sell-through.
+const TIME_LEFT = ["under 30 min", "30 min – 2 h", "2 – 12 h", "12 – 48 h"];
+const TIME_SHORT = ["<30m", "30m–2h", "2–12h", "12–48h"];
+function computeSpreads(houses) {
+  const S = state.spreads, L = state.liq;
+  if (!S?.items) return [];
+  if (state.rowByIdOf !== state.rowsAll) { state.rowById = new Map(state.rowsAll.map(r => [r.id, r])); state.rowByIdOf = state.rowsAll; }
+  const rowById = state.rowById;
+  const share = L?.share ?? 0.1, minThrough = L?.min_through ?? 0.5, minDay = L?.min_sold_day ?? 100;
+  const out = [];
+  for (const h of houses) {
+    const d = S.items[String(h.id)];
+    if (!d) continue;
+    const add = (key, f) => {
+      const id = toId(key), base = baseOf(id);
+      const r = rowById.get(id) || rowById.get(base) || investItem(base);
+      const c = liqOf({ id: base }, h);
+      const g = { r: rowById.get(id) ? r : { ...r, id }, s: h, ...f };
+      g.soldDay = c ? c[0] : null; g.through = c ? c[1] : null; g.liqSrc = c ? c[2] : null;
+      g.unitsDay = c ? Math.min(share * c[0], g.units) : 0;
+      g.perDay = g.profit * g.unitsDay * (g.through ?? 0);
+      g.margin = g.profit / g.buy;
+      // Gear sells one piece at a time, so it only needs a sale a day; stacks need min_sold_day.
+      g.minDay = g.gear ? 1 : minDay;
+      g.illiquid = !c || g.through == null || g.through < minThrough || c[0] < g.minDay;
+      out.push(g);
+    };
+    for (const [key, units, cost, relist, profit, listings, comm] of d.under || [])
+      add(key, { kind: "under", units, buy: cost, sell: relist, net: Math.round(relist * (1 - h.cut)), profit, listings, gear: !comm });
+    for (const [key, next, buyout, market, profit, bucket, qty] of d.bids || [])
+      add(key, { kind: "bid", units: qty, buy: next, sell: market, net: Math.round(market * (1 - h.cut)), profit, buyout, bucket, gear: true });
+  }
+  return out;
+}
+function spreadKind(g, short) {
+  if (g.kind === "bid") return `<span class="call warn" title="${esc(`Bid ${moneyText(g.buy)} (about 5% over the current bid). ${TIME_LEFT[g.bucket]} left at the last scan.${g.buyout ? ` Buyout ${moneyText(g.buyout)}.` : " No buyout."}`)}">Bid · ${short ? TIME_SHORT[g.bucket] : TIME_LEFT[g.bucket]}</span>`;
+  return `<span class="call good" title="${esc(`${g.units.toLocaleString()} units in ${g.listings} listing${g.listings === 1 ? "" : "s"} at 15%+ under market value`)}">Undercut × ${g.units.toLocaleString()}</span>`;
+}
+function spreadWhy(g) {
+  if (g.soldDay == null) return `No sales data for this item in ${g.s.name} yet, so there's no telling how fast it sells.`;
+  return `Sells ${num1(g.soldDay).replace(/<[^>]+>/g, "")} a day in ${g.s.name} with ${g.through == null ? "unknown" : Math.round(g.through * 100) + "%"} sell-through. Illiquid below ${g.minDay} a day or ${Math.round((state.liq?.min_through ?? 0.5) * 100)}% sell-through.`;
+}
+function fillSpreadHouse() {
+  const sel = document.getElementById("spread-house"), keep = sel.value || localStorage.getItem("spreadHouse") || "any";
+  sel.innerHTML = `<option value="any">Every house</option>` + state.houses.map(h => `<option value="${h.id}" title="${esc(houseTitle(h))}">${esc(h.name)}</option>`).join("");
+  sel.value = [...sel.options].some(o => o.value === keep) ? keep : "any";
+}
+function renderSpreads() {
+  const side = document.getElementById("side-flips");
+  if (!state.spreads?.items) {
+    side.innerHTML = `<div class="empty">Same-house flips appear after the next hourly update.</div>`;
+    document.querySelector("#spread-table tbody").innerHTML = `<tr><td colspan="10" class="dim">Same-house flips appear after the next hourly update.</td></tr>`;
+    return;
+  }
+  const rank = (x, y) => x.illiquid - y.illiquid || y.perDay - x.perDay || y.profit - x.profit;
+  const top = computeSpreads(state.houses).sort(rank).slice(0, 8);
+  side.innerHTML = top.map(g =>
+    `<div class="mini" data-open="${g.r.id}"><span class="name q-${esc(g.r.quality)}">${esc(g.r.name)}</span>
+      <span class="val"><span class="dim" title="${esc(g.s.name)}">${esc(g.s.name[0])}</span> ${spreadKind(g, true)} ${g.perDay > 0 ? `+${money(Math.round(g.perDay))}<span class="dim">/day</span>` : `+${money(g.profit)} <span class="dim">each</span>`} <span class="${g.illiquid ? "dim" : "good"}" title="${esc(g.illiquid ? spreadWhy(g) : "Sell-through in this house")}">${g.through == null ? "?" : Math.round(g.through * 100) + "%"}${g.illiquid ? " ⚠" : ""}</span></span></div>`).join("") ||
+    `<div class="empty">No same-house flips in these houses right now.</div>`;
+
+  fillSpreadHouse();
+  const hid = document.getElementById("spread-house").value, kind = document.getElementById("spread-kind").value;
+  const sortBy = document.getElementById("spread-sort").value, hideThin = document.getElementById("spread-liquid").checked;
+  localStorage.setItem("spreadHouse", hid);
+  localStorage.setItem("spreadOpts", JSON.stringify({ kind, sortBy, hideThin }));
+  const SORTS = { day: (x, y) => y.perDay - x.perDay || y.profit - x.profit, each: (x, y) => y.profit - x.profit, margin: (x, y) => y.margin - x.margin };
+  const rows = computeSpreads(state.houses.filter(h => hid === "any" || String(h.id) === hid))
+    .filter(g => (kind === "all" || g.kind === kind) && (!hideThin || !g.illiquid)).sort(SORTS[sortBy] || SORTS.day);
+  document.querySelector("#spread-table tbody").innerHTML = rows.slice(0, 200).map(g => `
+    <tr data-id="${g.r.id}"${g.illiquid ? ` class="illiquid"` : ""}><td>${itemCell(g.r)}</td>
+      <td>${swatch(g.s)}${esc(g.s.name)}</td><td>${spreadKind(g)}</td>
+      <td class="num">${money(g.buy)}</td><td class="num" title="${esc(`${moneyText(g.net)} after the ${Math.round(g.s.cut * 100)}% cut`)}">${money(g.sell)}</td>
+      <td class="num ${g.perDay > 0 ? "good" : "dim"}" title="${esc(`${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day × ${g.through == null ? "?" : Math.round(g.through * 100) + "%"} sell-through`)}">${g.perDay > 0 ? money(Math.round(g.perDay)) : "–"}${g.illiquid ? ` <span class="call bad" title="${esc(spreadWhy(g))}">Illiquid</span>` : ""}</td>
+      <td class="num">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g)}</tr>`).join("") ||
+    `<tr><td colspan="10" class="dim">No same-house flips with these filters right now.</td></tr>`;
 }
 
 // ---------- item detail ----------
@@ -1694,6 +1778,14 @@ document.getElementById("gap-route").onchange = renderGaps;
 document.getElementById("gap-sort").value = localStorage.getItem("gapSort") || "day";
 document.getElementById("gap-sort").onchange = renderGaps;
 document.getElementById("gap-liquid").onchange = renderGaps;
+{
+  let o = {};
+  try { o = JSON.parse(localStorage.getItem("spreadOpts") || "{}"); } catch { o = {}; }
+  if (o.kind) document.getElementById("spread-kind").value = o.kind;
+  if (o.sortBy) document.getElementById("spread-sort").value = o.sortBy;
+  document.getElementById("spread-liquid").checked = !!o.hideThin;
+  for (const id of ["spread-house", "spread-kind", "spread-sort", "spread-liquid"]) document.getElementById(id).onchange = renderSpreads;
+}
 document.getElementById("gap-buy").onchange = renderGaps;
 document.getElementById("gap-sell").onchange = renderGaps;
 document.getElementById("gap-swap").onclick = () => {
