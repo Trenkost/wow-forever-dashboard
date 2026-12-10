@@ -97,6 +97,9 @@
               <option value="all">Any house (Alliance alt needed for some)</option>
             </select>
           </label>
+          <label>Buy from <select id="gap-buy"><option value="any">Any house</option></select></label>
+          <button type="button" class="fk" id="gap-swap" title="Swap Buy from and Sell to" aria-label="Swap buy and sell houses">⇄</button>
+          <label>Sell to <select id="gap-sell"><option value="any">Any house</option></select></label>
           <label>At least <input id="gap-qty" type="number" min="1" value="5" style="width:4em"> listed where you sell</label>
         </div>
         <p class="note">Buy at the lowest buyout in one house, sell at market value in another, after that house's cut. Deposits and how fast it sells aren't counted.</p>

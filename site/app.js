@@ -487,13 +487,14 @@ function renderInvest() {
 }
 
 // ---------- faction gaps ----------
-function computeGaps(route, minQty) {
+function computeGaps(route, minQty, buyId = "any", sellId = "any") {
   const houses = state.houses.filter(h => route === "all" || h.name !== "Alliance");
   const out = [];
   for (const r of state.rows) {
     let best = null;
     for (const b of houses) for (const s of houses) {
       if (b === s) continue;
+      if ((buyId !== "any" && String(b.id) !== buyId) || (sellId !== "any" && String(s.id) !== sellId)) continue;
       const pb = r.per[b.idx], ps = r.per[s.idx];
       if (!pb || !ps || ps[3] < minQty) continue;
       const buy = pb[0], sell = ps[1] * (1 - s.cut), profit = sell - buy;
@@ -503,16 +504,31 @@ function computeGaps(route, minQty) {
   }
   return out.sort((x, y) => y.profit - x.profit);
 }
+// Route direction: "Buy from" and "Sell to" pickers, limited to the tab's houses (and the route).
+function fillGapDir() {
+  const route = document.getElementById("gap-route").value;
+  const hs = state.houses.filter(h => route === "all" || h.name !== "Alliance");
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem("gapDir") || "{}"); } catch { saved = {}; }
+  for (const [id, key] of [["gap-buy", "buy"], ["gap-sell", "sell"]]) {
+    const sel = document.getElementById(id), keep = sel.options.length ? sel.value : (saved[key] || "any");
+    sel.innerHTML = `<option value="any">Any house</option>` + hs.map(h => `<option value="${h.id}" title="${esc(houseTitle(h))}">${esc(h.name)}</option>`).join("");
+    sel.value = [...sel.options].some(o => o.value === keep) ? keep : "any";
+  }
+}
 function renderGaps() {
   const route = document.getElementById("gap-route").value;
   const minQty = +document.getElementById("gap-qty").value || 1;
-  const out = computeGaps(route, minQty);
+  fillGapDir();
+  const buy = document.getElementById("gap-buy").value, sell = document.getElementById("gap-sell").value;
+  localStorage.setItem("gapDir", JSON.stringify({ buy, sell }));
+  const out = computeGaps(route, minQty, buy, sell);
   document.querySelector("#gap-table tbody").innerHTML = out.slice(0, 200).map(g => `
     <tr data-id="${g.r.id}"><td>${itemCell(g.r)}</td>
       <td>${swatch(g.b)}${esc(g.b.name)}</td><td class="num">${money(g.buy)}</td>
       <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="num">${money(g.sell)}</td>
       <td class="num good">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td></tr>`).join("") ||
-    `<tr><td colspan="7" class="dim">No profitable gaps right now with these filters.</td></tr>`;
+    `<tr><td colspan="7" class="dim">${buy !== "any" && buy === sell ? "Buy from and Sell to are the same house. Pick two different houses, or Any." : "No profitable gaps right now with these filters."}</td></tr>`;
   // Side panel: best margins on the Horde route, at least 5 listed where you sell.
   const side = computeGaps("horde", 5).sort((x, y) => y.margin - x.margin).slice(0, 8);
   document.getElementById("side-flips").innerHTML = side.map(g =>
@@ -1514,6 +1530,13 @@ acList.addEventListener("mousedown", e => {
 document.getElementById("metric").addEventListener("change", e => { state.metric = +e.target.value; renderPrices(); renderWatch(); });
 document.getElementById("more").onclick = () => { state.shown += 200; renderPrices(); };
 document.getElementById("gap-route").onchange = renderGaps;
+document.getElementById("gap-buy").onchange = renderGaps;
+document.getElementById("gap-sell").onchange = renderGaps;
+document.getElementById("gap-swap").onclick = () => {
+  const b = document.getElementById("gap-buy"), s = document.getElementById("gap-sell"), v = b.value;
+  b.value = s.value; s.value = v;
+  renderGaps();
+};
 document.getElementById("mover-house").onchange = renderMovers;
 document.getElementById("heat-market-house").onchange = renderMarketHeat;
 document.getElementById("market-house").onchange = renderMarket;
