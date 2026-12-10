@@ -1,5 +1,5 @@
 {
-  "about": "Hand-kept research for the Investment considerations tab. classic = Classic price on the same day after launch (copper, EU, from Warcraft Maps' price outlook, which compares Forever day 34 with the same day in Classic; researched 22 Nov 2026), null when unknown. classic_points = [days after launch, copper, source] for the Classic line on item charts; source is 'write-up' or 'scraped'. retail = what the same kind of item did after retail launches, by group (write-up summary). retail_analogs names real retail items of the same kind per expansion; the collector pulls their daily prices around each launch in retail_launches from Undermine Exchange into site/data/retail_launches.json. Add or change names freely. Edit freely: the collector copies this into site/data/invest.json every run.",
+  "about": "Hand-kept research for the Investment considerations tab. classic = Classic price on the same day after launch (copper, EU, from Warcraft Maps' price outlook, which compares Forever day 34 with the same day in Classic; researched 22 Nov 2026), null when unknown. classic_points = [days after launch, copper, source] for the Classic line on item charts; source is 'write-up' or 'scraped'. retail = what the same kind of item did after retail launches, by group (write-up summary). The collector pulls the same items' retail daily prices (by item id, Forever items only) around each launch in retail_launches from Undermine Exchange into site/data/retail_launches.json. Edit freely: the collector copies this into site/data/invest.json every run.",
   "updated": "2026-12-10",
   "groups": {
     "cooldown": "Cooldown-gated craft: supply is capped by a daily cooldown, so price tends to climb as more players reach endgame.",
@@ -61,25 +61,6 @@
     "Dragonflight": "2022-11-28",
     "The War Within": "2024-08-26",
     "Midnight": "2026-03-02"
-  },
-  "retail_analogs": {
-    "cooldown": {
-      "Dragonflight": ["Spark of Ingenuity"],
-      "The War Within": ["Spark of Omens"]
-    },
-    "raid": {
-      "Dragonflight": ["Phial of Tepid Versatility", "Elemental Potion of Ultimate Power"],
-      "The War Within": ["Flask of Alchemical Chaos", "Tempered Potion"]
-    },
-    "endgame": {
-      "Dragonflight": ["Khaz'gorite Ore", "Awakened Fire"],
-      "The War Within": ["Ironclaw Ore", "Null Lotus"]
-    },
-    "avoid": {
-      "Dragonflight": ["Hochenblume", "Wildercloth", "Serevite Ore"],
-      "The War Within": ["Mycobloom", "Weavercloth", "Bismuth"],
-      "Midnight": ["Tranquility Bloom", "Bright Linen"]
-    }
   },
   "retail": {
     "cooldown": {"text": "Retail cooldown-gated reagents dip before a patch, then climb into it (Primal Infusion went from about 1,200g to 3,800g by patch day).", "source": "write-up", "url": "https://wowgold.hk/guides/market-timing-patch-days"},

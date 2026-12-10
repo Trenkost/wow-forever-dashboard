@@ -400,7 +400,7 @@ function renderInvest() {
       <li><b>Demand:</b> from hourly snapshots, listings that left the house are split into sold, expired and cancelled. <b>Real</b> = at least 2 sold a day and 30%+ of leaving listings bought, with more sold than expired. <b>Thin</b> = anything less. A rise on a thin market is often cheap listings expiring, not buyers, so it never gets a Hold call.</li>
       <li><b>Confidence</b> (H, M, L) rises with 21+ days of history, 50+ units listed, a Classic reference price, a call that matches the research, and real demand.</li>
       <li><b>vs Classic:</b> this price divided by Classic's price at the same point after launch (EU, published estimates). Under 1 means cheaper than Classic was. * = from write-ups, not a scraped price series.</li>
-      <li><b>Same point after launch</b> (item detail): Classic's price on the same day after its launch, and what the same kind of item did after retail launches. The "Same point after launch" chart draws all of them by days since each launch, against their first week, with a toggle per line.</li>
+      <li><b>Same point after launch</b> (item detail): Classic's price on the same day after its launch, and this same item's retail price after the Dragonflight, The War Within and Midnight launches. The "Same point after launch" chart draws all of them by days since each launch, against their first week, with a toggle per line.</li>
       <li><b>Groups:</b> ${Object.entries(inv.groups || {}).map(([g, t]) => `${esc(GROUP_NAMES[g] || g)}: ${esc(t)}`).join(" ")}</li></ul>
     <p class="note">Sources: ${(inv.sources || []).map(x => `<a href="${esc(x.url)}" rel="noopener" target="_blank">${esc(x.name)}</a>`).join(" · ")}</p>`;
 }
@@ -538,18 +538,16 @@ function foreverDay() {
   return launch ? Math.floor((Date.now() - Date.parse(launch + "T00:00:00Z")) / 86400000) : null;
 }
 // "Same point after launch": Classic and Retail lines for the item detail.
-function samePeriod(it) {
+function samePeriod(it, id) {
   const day = foreverDay();
   const tag = src => `<span class="src ${src === "write-up" ? "wu" : ""}">${src === "write-up" ? "from write-ups" : esc(src)}</span>`;
   const classic = (it.cp || []).length
     ? it.cp.map(([d, p, src]) => `day ${d}: ${money(p)} ${tag(src)}`).join(" · ")
     : `no same-day Classic price found yet ${tag("write-up")}`;
-  const r = state.invest.retail?.[it.group];
-  const retail = r ? `${esc(r.text)} ${tag(r.source)}${r.url ? ` <a href="${esc(r.url)}" target="_blank" rel="noopener">source</a>` : ""}` : "–";
   return `<dl class="same-period">
     <dt>Forever</dt><dd>day ${day ?? "?"} since launch (${esc(state.invest.launches?.forever || "")})</dd>
     <dt>Classic</dt><dd>${classic}</dd>
-    <dt>Retail</dt><dd><span class="dim">Same kind of item, not this item:</span> ${retail}${retailTable(it.group, day)}</dd></dl>`;
+    <dt>Retail</dt><dd>${retailTable(id, day) || `<span class="dim">No retail price history for this item around the Dragonflight, The War Within or Midnight launches.</span>`}</dd></dl>`;
 }
 // Real retail prices for this item's group around each expansion launch (Undermine Exchange).
 // Retail gold isn't Forever gold, so each row compares an item with its own launch week.
@@ -558,8 +556,8 @@ function retailAt(pts, day, tol = 3) {
   for (const p of pts) if (Math.abs(p[0] - day) <= tol && (!best || Math.abs(p[0] - day) < Math.abs(best[0] - day))) best = p;
   return best;
 }
-function retailTable(group, day) {
-  const data = state.retailLaunches, rows = (data?.series || []).filter(s => s.group === group && s.pts.length);
+function retailTable(id, day) {
+  const data = state.retailLaunches, rows = (data?.series || []).filter(s => s.id === +id && s.pts.length);
   if (!rows.length || day == null) return "";
   const pct = v => v == null ? "–" : `${v >= 0 ? "+" : ""}${Math.round(v * 100)}%`;
   const body = rows.map(s => {
@@ -570,7 +568,7 @@ function retailTable(group, day) {
     const low = after.reduce((m, p) => !m || p[1] < m[1] ? p : m, null);
     const high = after.reduce((m, p) => !m || p[1] > m[1] ? p : m, null);
     const chg = base && at ? at[1] / base - 1 : null;
-    return `<tr><td>${esc(s.name)}<div class="dim">${esc(s.expansion)}, launched ${esc(s.launch)}</div></td>
+    return `<tr><td>${esc(s.expansion)}<div class="dim">launched ${esc(s.launch)}</div></td>
       <td class="num">${base ? money(Math.round(base)) : "–"}</td>
       <td class="num">${at ? money(at[1]) : "–"}</td>
       <td class="num"><b>${pct(chg)}</b></td>
@@ -578,8 +576,8 @@ function retailTable(group, day) {
       <td class="num">${high && base ? `${pct(high[1] / base - 1)} <span class="dim">day ${high[0]}</span>` : "–"}</td>
       <td>${retailSpark(s.pts, day)}</td></tr>`;
   }).join("");
-  return `<table class="grid retail-launch"><caption>Retail prices from launch, real daily data (US region average) ${data.url ? `<a href="${esc(data.url)}" target="_blank" rel="noopener">Undermine Exchange</a>` : ""}</caption>
-    <thead><tr><th>Retail item</th><th class="num">Launch week</th><th class="num">Day ${day}</th><th class="num">Change</th><th class="num">Low, 6 mo</th><th class="num">High, 6 mo</th><th>Day 0 to ${Math.max(60, Math.min(180, day + 30))}</th></tr></thead>
+  return `<table class="grid retail-launch"><caption>This item in retail, from each expansion launch: real daily prices (US region average) ${data.url ? `<a href="${esc(data.url)}" target="_blank" rel="noopener">Undermine Exchange</a>` : ""}</caption>
+    <thead><tr><th>Retail launch</th><th class="num">Launch week</th><th class="num">Day ${day}</th><th class="num">Change</th><th class="num">Low, 6 mo</th><th class="num">High, 6 mo</th><th>Day 0 to ${Math.max(60, Math.min(180, day + 30))}</th></tr></thead>
     <tbody>${body}</tbody></table>`;
 }
 // One-series sparkline of price by day since launch, with a marker at Forever's current day.
@@ -598,7 +596,7 @@ function retailSpark(pts, day) {
 // ---------- launch comparison chart ----------
 // Price vs launch week, by days since each version's own launch: Forever per house,
 // Classic (in Forever's index, since Classic gold and Forever gold compare directly) and
-// retail items of the same kind (each against its own launch week: retail gold doesn't compare).
+// this same item in retail (each against its own launch week: retail gold doesn't compare).
 state.launchHidden = new Set();
 const LC_TICKS = [5, 10, 25, 50, 100, 200, 400, 800, 1600, 3200];
 function launchSeries(hist, id) {
@@ -637,16 +635,14 @@ function launchSeries(hist, id) {
       pts: it.cp.map(([d, price]) => ({ d, v: price / fBase * 100, price })).sort((a, b) => a.d - b.d) });
   }
   const dashes = ["6 3", "2 3", "8 3 2 3", "1 2"];
-  // Retail series of this same item (matched by id); older files matched by research group instead.
-  const rs = (state.retailLaunches?.series || []).filter(r => r.pts.length);
-  const own = rs.filter(r => r.id != null && +r.id === +id);
-  (own.length ? own : rs.filter(r => r.id == null && r.group === it.group)).forEach((r, k) => {
+  // Retail: this same item (Forever items only), around each retail expansion launch.
+  (state.retailLaunches?.series || []).filter(r => r.id === +id && r.pts.length).forEach((r, k) => {
     const week = r.pts.filter(p => p[0] >= 0 && p[0] <= 6);
     if (!week.length) return;
     const base = week.reduce((a, p) => a + p[1], 0) / week.length;
     const abbr = { Dragonflight: "DF", "The War Within": "TWW", Midnight: "MN" }[r.expansion] ||
       String(r.expansion || "").split(/\s+/).map(w => w[0]).join("").toUpperCase();
-    out.push({ key: `r${k}`, name: `Retail · ${r.name} (${r.expansion}, launched ${r.launch})`, short: `${abbr}: ${r.name}`, kind: "retail", dash: dashes[k % dashes.length],
+    out.push({ key: `r${k}`, name: `Retail · ${r.expansion} launch (${r.launch})`, short: `Retail ${abbr}`, kind: "retail", dash: dashes[k % dashes.length],
       pts: r.pts.filter(p => p[0] >= 0).map(p => ({ d: p[0], v: p[1] / base * 100, price: p[1] })) });
   });
   return { series: out, today, fBase };
@@ -713,7 +709,7 @@ function drawLaunchChart(hist, id) {
     `Each line is price ÷ its own first week (log scale). Classic uses Forever's first week as its base, so the gap between ◆ and the Forever lines is the real price gap.` +
     (late.length ? ` Forever history here starts on day ${late[0].late}, so its base is that week.` : "") +
     (cs && cs.pts.length === 1 ? ` Classic has one same-period price so far (day ${cs.pts[0].d}, from write-ups), drawn as a level line; no public source keeps Classic launch-period history.` : "") +
-    (!rCount ? ` No retail line for this item yet.` : "") +
+    (!rCount ? ` No retail line: retail has no price history for this item around the Dragonflight, The War Within or Midnight launches.` : "") +
     (!fCount ? ` No Forever history for this item yet.` : "") +
     ` Hover a point for gold values.`;
 }
@@ -733,7 +729,7 @@ function investNote(id) {
     return s ? `${esc(h ? h.name : hid)}: <span class="call ${CALLS[s.label].cls}">${CALLS[s.label].text}</span>` : "";
   }).filter(Boolean).join(" · ");
   return `<p class="note invest-note"><b>${esc(GROUP_NAMES[it.group] || it.group)}.</b> ${esc(it.note)} ${calls}</p>
-    <div class="note"><b>Same point after launch</b>${samePeriod(it)}</div>
+    <div class="note"><b>Same point after launch</b>${samePeriod(it, id)}</div>
     ${launchPanel(id)}`;
 }
 
