@@ -1545,13 +1545,22 @@ function drawChart(hist, range) {
   });
   svgEl.querySelector("#hit").addEventListener("mouseleave", () => { tip.hidden = true; xh.setAttribute("opacity", 0); dots.innerHTML = ""; });
 
-  // Table view of the same points
+  // Table view of the same points. Where a house has gear bids, its lowest buyout (ask), highest bid
+  // and the spread between them sit beside the market value.
+  const bidAt = new Map(series.map(s => [s.house.id, new Map((hist[s.house.id]?.bh || []).map(r => [r[0] * 3600, r[1]]))]));
+  const hasBids = new Map(series.map(s => [s.house.id, times.some(t => bidAt.get(s.house.id).has(t))]));
   const rowsByT = times.slice().reverse().map(t => `<tr><td>${new Date(t * 1000).toLocaleString()}</td>${series.map(s => {
     const p = s.pts.find(q => q.t === t);
     const rv = rsiBy.get(s.house.id)?.get(t);
-    return `<td class="num">${p ? money(p.mkt) : "–"}</td><td class="num dim">${p ? p.qty.toLocaleString() : ""}</td>${panes.rsi ? `<td class="num dim">${rv != null ? Math.round(rv) : ""}</td>` : ""}`;
+    let bidCells = "";
+    if (hasBids.get(s.house.id)) {
+      const bid = bidAt.get(s.house.id).get(t), ask = p?.min;
+      const sp = bid != null && ask ? spreadText(ask, bid) : "–";
+      bidCells = `<td class="num">${ask ? money(ask) : "–"}</td><td class="num">${bid != null ? money(bid) : "–"}</td><td class="num dim">${sp}</td>`;
+    }
+    return `<td class="num">${p ? money(p.mkt) : "–"}</td>${bidCells}<td class="num dim">${p ? p.qty.toLocaleString() : ""}</td>${panes.rsi ? `<td class="num dim">${rv != null ? Math.round(rv) : ""}</td>` : ""}`;
   }).join("")}</tr>`).join("");
-  tableEl.innerHTML = `<table class="grid"><thead><tr><th>Time</th>${series.map(s => `<th class="num">${esc(s.house.name)}</th><th class="num">Qty</th>${panes.rsi ? `<th class="num">RSI</th>` : ""}`).join("")}</tr></thead><tbody>${rowsByT}</tbody></table>`;
+  tableEl.innerHTML = `<table class="grid"><thead><tr><th>Time</th>${series.map(s => `<th class="num" title="Market value">${esc(s.house.name)}</th>${hasBids.get(s.house.id) ? `<th class="num" title="Lowest buyout per unit (the ask)">Buyout</th><th class="num" title="Highest current bid per unit on a gear auction">Bid</th><th class="num" title="Lowest buyout minus highest bid, and that as a share of the buyout">Spread</th>` : ""}<th class="num">Qty</th>${panes.rsi ? `<th class="num">RSI</th>` : ""}`).join("")}</tr></thead><tbody>${rowsByT}</tbody></table>`;
 }
 function niceStep(v) {
   const p = Math.pow(10, Math.floor(Math.log10(v)));
@@ -1763,6 +1772,8 @@ function listingsPanel(hist, r) {
   });
   return `<div class="books">${cols.join("")}</div>${bidsPanel(hist, r)}`;
 }
+// Ask (lowest buyout) minus bid (highest bid), and as a share of the ask.
+function spreadText(ask, bid) { const d = ask - bid; return `${d < 0 ? "−" : ""}${moneyText(Math.abs(d))} · ${Math.round(d / ask * 100)}%`; }
 // Current bids (collector/bids.py): gear auctions only. Each bid is on one seller's auction, beside its buyout.
 const BID_LEFT = ["< 30 min", "30 min – 2 h", "2 – 12 h", "12 – 48 h"];
 function bidsPanel(hist, r) {
@@ -1771,8 +1782,9 @@ function bidsPanel(hist, r) {
   const cols = state.houses.map(h => {
     const rows = hist[h.id]?.b || [];
     if (!rows.length) return `<div class="book"><div class="label">${swatch(h)}${esc(h.name)} bids</div><p class="note">No bids</p></div>`;
-    const units = rows.reduce((a, b) => a + b[1], 0);
+    const units = rows.reduce((a, b) => a + b[1], 0), ask = hist[h.id]?.l?.[0]?.[0], bid = rows[0][0];
     return `<div class="book"><div class="label">${swatch(h)}${esc(h.name)} bids <span class="dim">${rows.length} auction${rows.length === 1 ? "" : "s"} · ${units.toLocaleString()} units</span></div>
+      <div class="ask-bid"><span>Buyout <b>${ask ? money(ask) : "–"}</b></span><span>Bid <b>${money(bid)}</b></span><span title="Lowest buyout minus highest bid">Spread <b>${ask ? spreadText(ask, bid) : "–"}</b></span></div>
       <div class="book-scroll"><table class="grid"><thead><tr><th class="num" title="Current bid per unit, or the starting bid if nobody has bid yet">Bid each</th><th class="num">Qty</th><th class="num" title="Buyout per unit on the same auction">Buyout</th><th class="num" title="Time left at the last hourly scan">Left</th></tr></thead><tbody>
       ${rows.map(b => `<tr><td class="num">${money(b[0])}</td><td class="num">${b[1].toLocaleString()}</td><td class="num">${b[2] ? money(b[2]) : `<span class="dim">none</span>`}</td><td class="num dim">${BID_LEFT[b[3]] ?? "?"}</td></tr>`).join("")}
       </tbody></table></div></div>`;

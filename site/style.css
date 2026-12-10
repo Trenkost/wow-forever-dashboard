@@ -504,3 +504,5 @@ label[title], .panel-head[title] { cursor: help; }
 .bids-head { margin: 14px 0 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; color: var(--amber); }
 .bids-head .dim { text-transform: none; font-weight: 400; }
 .bids-none { margin-top: 10px; }
+.ask-bid { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 6px; font-size: 12px; color: var(--text-secondary); }
+.ask-bid b { color: var(--text-primary); font-weight: 600; }
