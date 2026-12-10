@@ -1,0 +1,245 @@
+"""Item velocity from consecutive hourly auction snapshots.
+
+Blizzard's auction data has no sales. What it does have: every listing keeps
+the same auction id for its whole life, its price never changes, and a
+commodity listing's quantity drops when part of it is bought. Comparing one
+hourly snapshot with the next therefore tells us which listings were added,
+which shrank, and which vanished. A vanished listing is classified using the
+last time-left bucket we saw and its price:
+
+  SHORT or MEDIUM left       -> expired (it could have run out; never counted as sold)
+  commodity, LONG/VERY_LONG  -> sold if priced at or below the cheapest listing of
+                                that item still up (the house fills cheapest first),
+                                otherwise cancelled
+  gear, LONG/VERY_LONG       -> cancelled if a cheaper listing of the same item just
+                                appeared (a repost); otherwise sold if priced within
+                                3x the item's median, else cancelled
+
+Volume is therefore a floor. Checked against two real snapshots on Dec 10 2026.
+
+Per item and house we keep one row per UTC day in the history files:
+  [day, sold, value, sure, expired, cancelled, added, *sell_hist, *cut_hist]
+  sold/sure/expired/cancelled/added are units; value is copper paid for sold units;
+  sure = units sold for certain (a commodity stack that shrank).
+  sell_hist (6): sold listings by hours from first seen to sold.
+  cut_hist (7): listings that were the cheapest when posted, by hours until a
+                cheaper listing appeared; last bucket = left without being undercut.
+"""
+
+from __future__ import annotations
+
+import gzip
+import json
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+
+BUCKETS = {"SHORT": 0, "MEDIUM": 1, "LONG": 2, "VERY_LONG": 3}
+HIST_EDGES = [1, 3, 6, 12, 24]          # hour buckets: <=1, <=3, <=6, <=12, <=24, >24
+N_SELL, N_CUT = 6, 7
+ROW_LEN = 7 + N_SELL + N_CUT
+KEEP_DAYS = 8
+MAX_GAP_HOURS = 2                        # only diff snapshots at most this far apart
+GEAR_PRICE_CAP = 3                       # gear "sale" must be within 3x the item median
+
+# listing state: [item, unit_price, qty, bucket, commodity, first_seen_hour, watch]
+# first_seen_hour = -1 when unknown; watch = 1 while a listing that was the cheapest
+# at posting has not yet been undercut.
+
+
+def snapshot_hour(last_modified: str | None, fallback: int) -> int:
+    try:
+        return int(parsedate_to_datetime(last_modified).timestamp()) // 3600
+    except (TypeError, ValueError):
+        return fallback
+
+
+def compact(auctions: list[dict]) -> dict[int, list]:
+    """Raw listings -> {auction_id: [item, unit_price, qty, bucket, commodity]}."""
+    out = {}
+    for a in auctions:
+        item = (a.get("item") or {}).get("id")
+        aid = a.get("id")
+        if item is None or aid is None:
+            continue
+        qty = max(int(a.get("quantity") or 1), 1)
+        if a.get("unit_price"):
+            price, comm = int(a["unit_price"]), 1
+        elif a.get("buyout"):
+            price, comm = int(round(a["buyout"] / qty)), 0
+        else:
+            continue  # bid-only: no price to reason about
+        out[int(aid)] = [int(item), price, qty, BUCKETS.get(a.get("time_left"), 2), comm]
+    return out
+
+
+def hist_index(hours: int) -> int:
+    for i, edge in enumerate(HIST_EDGES):
+        if hours <= edge:
+            return i
+    return len(HIST_EDGES)
+
+
+def _median(values: list[int]) -> int:
+    values = sorted(values)
+    return values[len(values) // 2]
+
+
+def diff(prev: dict[int, list] | None, cur: dict[int, list], hour: int) -> tuple[dict[int, list], dict[int, list]]:
+    """Compare two snapshots of one house.
+
+    prev: listing state from the previous snapshot, or None when there is no usable
+          previous snapshot (first run, cache lost, or a gap of more than MAX_GAP_HOURS).
+    cur:  compact() of the new snapshot.
+    Returns (new listing state, flows {item: row without the day column}).
+    """
+    cheapest: dict[int, int] = {}
+    for item, price, *_ in cur.values():
+        if price < cheapest.get(item, price + 1):
+            cheapest[item] = price
+
+    if prev is None:
+        state = {aid: [r[0], r[1], r[2], r[3], r[4], -1, 0] for aid, r in cur.items()}
+        return state, {}
+
+    flows: dict[int, list] = {}
+
+    def row(item: int) -> list:
+        r = flows.get(item)
+        if r is None:
+            r = flows[item] = [0] * (ROW_LEN - 1)
+        return r
+
+    state: dict[int, list] = {}
+    added_min: dict[int, int] = {}
+    kept_min: dict[int, int] = {}
+    for aid, (item, price, qty, bucket, comm) in cur.items():
+        old = prev.get(aid)
+        if old is None:
+            row(item)[5] += qty                                   # added
+            watch = 1 if price <= cheapest[item] else 0
+            state[aid] = [item, price, qty, bucket, comm, hour, watch]
+            if price < added_min.get(item, price + 1):
+                added_min[item] = price
+        else:
+            state[aid] = [item, price, qty, bucket, comm, old[5], old[6]]
+            if price < kept_min.get(item, price + 1):
+                kept_min[item] = price
+            drop = old[2] - qty
+            if comm and drop > 0:                                 # partly bought: certain
+                r = row(item)
+                r[0] += drop
+                r[1] += drop * price
+                r[2] += drop
+
+    # Prices per item in the previous snapshot, for the gear sanity check.
+    medians: dict[int, list[int]] = {}
+    for aid, old in prev.items():
+        if not old[4]:
+            medians.setdefault(old[0], []).append(old[1])
+
+    for aid, old in prev.items():
+        if aid in cur:
+            continue
+        item, price, qty, bucket, comm, first, watch = old
+        r = row(item)
+        if watch:
+            r[6 + N_SELL + N_CUT - 1] += 1                        # left without being undercut
+        if bucket <= 1:
+            r[3] += qty                                           # expired
+            continue
+        if comm:
+            sold = item not in kept_min or price <= kept_min[item]
+        elif price > added_min.get(item, price):
+            sold = False                                          # cheaper repost appeared
+        else:
+            sold = price <= GEAR_PRICE_CAP * _median(medians.get(item, [price]))
+        if sold:
+            r[0] += qty
+            r[1] += qty * price
+            if first >= 0:
+                r[6 + hist_index(hour - first)] += 1
+        else:
+            r[4] += qty                                           # cancelled
+
+    # Undercuts: a listing that was cheapest when posted, now beaten by a newer one.
+    for aid, s in state.items():
+        if s[6] and s[5] >= 0 and s[5] < hour and s[1] > added_min.get(s[0], s[1]):
+            row(s[0])[6 + N_SELL + hist_index(hour - s[5])] += 1
+            s[6] = 0
+    return state, flows
+
+
+def merge_rows(entry: dict, day: int, flow: list) -> None:
+    """Add one hour's flow for an item to its daily rows in a house history entry."""
+    rows = entry.setdefault("v", [])
+    if rows and rows[-1][0] == day:
+        last = rows[-1]
+        for i, v in enumerate(flow):
+            last[i + 1] += v
+    else:
+        rows.append([day] + list(flow))
+    while rows and rows[0][0] <= day - KEEP_DAYS:
+        rows.pop(0)
+
+
+def prune_rows(entry: dict, day: int) -> None:
+    rows = entry.get("v")
+    while rows and rows[0][0] <= day - KEEP_DAYS:
+        rows.pop(0)
+    if rows is not None and not rows:
+        del entry["v"]
+
+
+def add_coverage(coverage: dict, house: int, day: int) -> None:
+    """Count diffed hours per house and day: {house: [[day, hours], ...]}."""
+    rows = coverage.setdefault(str(house), [])
+    if rows and rows[-1][0] == day:
+        rows[-1][1] += 1
+    else:
+        rows.append([day, 1])
+    while rows and rows[0][0] <= day - KEEP_DAYS:
+        rows.pop(0)
+
+
+def summary(entry: dict, covered_hours: int, today: int, days: int = 7) -> dict | None:
+    """Rolled-up velocity for one item and house over the last `days` days."""
+    if covered_hours <= 0:
+        return None
+    rows = [r for r in entry.get("v") or [] if r[0] > today - days]
+    tot = [0] * (ROW_LEN - 1)
+    for r in rows:
+        for i, v in enumerate(r[1:]):
+            tot[i] += v
+    per_day = 24 / covered_hours
+    return {"sold_per_day": tot[0] * per_day, "value": tot[1], "sold": tot[0]}
+
+
+# --------------------------------------------------------------------------
+# Listing state cache (kept between runs by actions/cache)
+# --------------------------------------------------------------------------
+
+def load_cache(path: str | None) -> dict:
+    if not path or not Path(path).exists():
+        return {}
+    try:
+        with gzip.open(path, "rt") as f:
+            raw = json.load(f)
+        out = {}
+        for hid, h in (raw.get("houses") or {}).items():
+            out[int(hid)] = {"hour": h["hour"], "lm": h.get("lm"),
+                             "state": {int(a): s for a, s in zip(h["ids"], h["rows"])}}
+        return out
+    except (OSError, ValueError, KeyError) as e:
+        print(f"Listing cache unreadable, starting fresh: {e}")
+        return {}
+
+
+def save_cache(path: str | None, cache: dict) -> None:
+    if not path:
+        return
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    raw = {"v": 1, "houses": {
+        str(hid): {"hour": h["hour"], "lm": h.get("lm"), "ids": list(h["state"].keys()), "rows": list(h["state"].values())}
+        for hid, h in cache.items()}}
+    with gzip.open(path, "wt", compresslevel=6) as f:
+        json.dump(raw, f, separators=(",", ":"))
