@@ -88,6 +88,26 @@ class Diff(unittest.TestCase):
             self.assertEqual(v.load_cache(p), cache)
         self.assertEqual(v.load_cache(None), {})
 
+    def test_lone_troll_listing_not_a_sale(self):
+        # Only one listing of item 9 is left after the others sold; a later troll-priced
+        # listing that vanishes with nothing left to compare is cancelled, not sold.
+        first = [com(1, 9, 100, 1), com(2, 9, 110, 1), com(3, 9, 120, 1), com(4, 9, 99999, 1)]
+        _, flows = self.run_two(first, [])
+        self.assertEqual(flows[9][SOLD], 3)
+        self.assertEqual(flows[9][CANCELLED], 1)
+
+    def test_market_totals_and_top_sellers(self):
+        m = {}
+        flows = {5: [3, 300, 1, 0, 0, 0] + [0] * (v.ROW_LEN - 7), 6: [1, 50, 0, 0, 0, 0] + [0] * (v.ROW_LEN - 7)}
+        v.add_market(m, 114, 20, flows)
+        v.add_market(m, 114, 20, flows)
+        self.assertEqual(m, {"114": [[20, 2, 8, 700, 2]]})
+        hist = {5: {"5": {"114": {"v": [[20, 6, 600] + [0] * (v.ROW_LEN - 3)]}}},
+                6: {"6": {"114": {"v": [[20, 2, 100] + [0] * (v.ROW_LEN - 3)]}}}}
+        top = v.top_sellers(hist, 114, 12, 20)
+        self.assertEqual(top, [[5, 1200, 12.0], [6, 200, 4.0]])
+        self.assertEqual(v.top_sellers(hist, 114, 0, 20), [])
+
     def test_snapshot_hour(self):
         self.assertEqual(v.snapshot_hour("Thu, 10 Dec 2026 15:29:51 GMT", 0), 1796916591 // 3600)
         self.assertEqual(v.snapshot_hour(None, 42), 42)

@@ -131,11 +131,10 @@ def diff(prev: dict[int, list] | None, cur: dict[int, list], hour: int) -> tuple
                 r[1] += drop * price
                 r[2] += drop
 
-    # Prices per item in the previous snapshot, for the gear sanity check.
+    # Prices per item in the previous snapshot, for the price sanity check.
     medians: dict[int, list[int]] = {}
     for aid, old in prev.items():
-        if not old[4]:
-            medians.setdefault(old[0], []).append(old[1])
+        medians.setdefault(old[0], []).append(old[1])
 
     for aid, old in prev.items():
         if aid in cur:
@@ -147,8 +146,12 @@ def diff(prev: dict[int, list] | None, cur: dict[int, list], hour: int) -> tuple
         if bucket <= 1:
             r[3] += qty                                           # expired
             continue
-        if comm:
-            sold = item not in kept_min or price <= kept_min[item]
+        if comm and item in kept_min:
+            sold = price <= kept_min[item]
+        elif comm:
+            # Nothing of this item is left to compare with: treat it like gear, so a lone
+            # troll-priced listing that gets pulled isn't counted as a huge sale.
+            sold = price <= GEAR_PRICE_CAP * _median(medians[item])
         elif price > added_min.get(item, price):
             sold = False                                          # cheaper repost appeared
         else:
@@ -199,6 +202,42 @@ def add_coverage(coverage: dict, house: int, day: int) -> None:
         rows.append([day, 1])
     while rows and rows[0][0] <= day - KEEP_DAYS:
         rows.pop(0)
+
+
+MARKET_KEEP_DAYS = 60
+
+
+def add_market(market: dict, house: int, day: int, flows: dict[int, list]) -> None:
+    """Whole-house totals per day: {house: [[day, hours, units_sold, value, sure_units], ...]}."""
+    rows = market.setdefault(str(house), [])
+    if not rows or rows[-1][0] != day:
+        rows.append([day, 0, 0, 0, 0])
+    r = rows[-1]
+    r[1] += 1
+    for f in flows.values():
+        r[2] += f[0]
+        r[3] += f[1]
+        r[4] += f[2]
+    while rows and rows[0][0] <= day - MARKET_KEEP_DAYS:
+        rows.pop(0)
+
+
+def top_sellers(history: dict, house: int, hours: int, today: int, n: int = 10, days: int = 7) -> list:
+    """[[item, gold per day (copper), units per day], ...] by value over the last `days` days."""
+    if hours <= 0:
+        return []
+    out = []
+    for shard in history.values():
+        for item_id, entry in shard.items():
+            rows = (entry.get(str(house)) or {}).get("v")
+            if not rows:
+                continue
+            value = sum(r[2] for r in rows if r[0] > today - days)
+            if value:
+                units = sum(r[1] for r in rows if r[0] > today - days)
+                out.append([int(item_id), round(value * 24 / hours), round(units * 24 / hours, 1)])
+    out.sort(key=lambda x: -x[1])
+    return out[:n]
 
 
 def summary(entry: dict, covered_hours: int, today: int, days: int = 7) -> dict | None:
