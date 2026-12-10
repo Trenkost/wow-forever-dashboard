@@ -22,6 +22,10 @@ Costs nothing: the repo is public, so Actions minutes and Pages hosting are free
 
 History starts building from the first run. Hourly points are kept for 14 days, then rolled up into daily points kept for a year.
 
+## Seeding past price history (one-off)
+
+The dashboard's own history starts from its first run. To fill in the time before that, go to *Actions → Update prices and deploy → Run workflow*, tick **backfill**, and run it once. It pulls [Umbral Market](https://umbralmarket.com/forever)'s daily history for each house (up to 90 days, so back to Forever's launch) and adds it as daily points, only for days before the dashboard's own data. Running it again does no harm.
+
 ## How it works
 
 ```

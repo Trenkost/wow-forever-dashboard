@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "17 * * * *"   # hourly; GitHub may start scheduled runs a few minutes late
   workflow_dispatch:
+    inputs:
+      backfill:
+        description: "Seed price history from Umbral Market's 90-day daily history (one-off)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -37,6 +42,7 @@ jobs:
           REGION: us
           RULESET: "2"                                    # 2 = Normal
           HOUSES: "114:Horde,111:Alliance,117:Blackwater"  # Normal-ruleset houses
+          BACKFILL: ${{ inputs.backfill == true && 'true' || 'false' }}
         run: python collector/collect.py --site site
 
       - uses: actions/upload-pages-artifact@v5
