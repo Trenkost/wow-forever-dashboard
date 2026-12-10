@@ -14,7 +14,11 @@
     <h1 class="brand" title="WoW Forever auction prices">WF·AH</h1>
     <form class="cmd" role="search" onsubmit="return false">
       <label for="search">CMD&gt;</label>
-      <input id="search" type="search" placeholder="Search item name or ID  ( / )" autocomplete="off">
+      <div class="ac-wrap">
+        <input id="search" type="search" placeholder="Search item name or ID  ( / )" autocomplete="off"
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-list">
+        <ul id="search-list" class="ac" role="listbox" aria-label="Matching items" hidden></ul>
+      </div>
     </form>
     <div class="houses" id="status">Loading…</div>
   </header>
