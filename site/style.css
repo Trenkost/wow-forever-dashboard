@@ -252,4 +252,4 @@ kbd { color: var(--amber); font-family: inherit; }
 .mkt-nums .sub { padding: 0 !important; }
 .controls label.check { text-transform: none; display: inline-flex; align-items: center; gap: 6px; }
 .controls label.check input { accent-color: var(--amber); width: 16px; height: 16px; }
-#riser-note { padding: 0; font-size: 11px; }
+#riser-note { padding: 6px 12px; font-size: 11px; }
