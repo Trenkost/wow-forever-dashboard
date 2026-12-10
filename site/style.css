@@ -206,7 +206,7 @@ footer { padding: 8px 12px 14px; color: var(--text-secondary); font-size: 11px; 
 footer a { color: var(--amber); }
 kbd { color: var(--amber); font-family: inherit; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-@media (max-width: 640px) { .hide-sm { display: none; } .ticker { display: none; } }
+/* (phones: see the Dense terminal block at the end) */
 
 /* ---------- investment considerations ---------- */
 .invest-strip { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--grid); font-size: 12px; }
@@ -357,3 +357,83 @@ label[title], .panel-head[title] { cursor: help; }
 .grid.variants tbody tr { cursor: pointer; }
 .grid.variants tbody tr:hover, .grid.variants tbody tr:focus-visible { background: var(--surface-1); }
 .variant-back { margin: 4px 0 0; }
+
+/* ---------- phones: Dense terminal ----------
+   Desktop density kept: command bar, a grid of five F-keys, a one-row house picker, the ticker.
+   Tables keep every column; the item column is pinned and the rest scrolls sideways.
+   The item window fills the screen and stacks the desktop panels in order. */
+@media (max-width: 700px) {
+  .top { flex-wrap: nowrap; }
+  .brand { font-size: 13px; padding: 8px 10px; }
+  .cmd { padding: 6px 8px; gap: 6px; }
+  .cmd label { font-size: 11px; }
+  #search { min-height: 38px; font-size: 16px; }           /* 16px: iOS doesn't zoom the page on focus */
+  .top > .houses { display: none; }                        /* region and ruleset sit in the Market picker */
+  .ticker { font-size: 11px; padding: 5px 8px; }
+
+  .tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 6px 8px; }
+  .tabs .fk { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    min-height: 44px; padding: 2px; font-size: 9.5px; line-height: 1.1; text-align: center; }
+  .tabs .fk b { margin: 0; font-size: 11px; }
+  .tabs .spacer { display: none; }
+  .tabs label { grid-column: span 5; justify-content: space-between; font-size: 11px; }
+  .tabs label select { flex: 1; max-width: 70%; min-height: 36px; }
+  .tabs label.realm { margin: 0; }
+
+  main { padding: 6px 0 12px; gap: 8px; }
+  .panel { border-left: 0; border-right: 0; }
+  .panel-head { font-size: 11px; }
+
+  /* House picker: one row of equal buttons */
+  .house-filter { padding: 6px 8px; gap: 4px; }
+  .house-filter > .dim:first-child, .house-filter .src-note, .house-filter .toggle .dim { display: none; }
+  .house-filter .legend { flex: 1; flex-wrap: nowrap; gap: 4px; }
+  .house-filter .toggle { flex: 1 1 0; justify-content: center; min-height: 40px; padding: 0 4px; font-size: 11px; }
+
+  .filters summary { min-height: 36px; display: flex; align-items: center; }
+  .filters .frow label, .controls label { flex-wrap: wrap; }
+  .controls { padding: 6px 8px; gap: 6px; }
+  select, input[type="number"], .filters input { min-height: 36px; font-size: 16px; }
+
+  /* Tables: every column stays; the item column is pinned while the rest scrolls sideways */
+  .hide-sm { display: table-cell; }
+  .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .grid th, .grid td { padding: 7px 6px; font-size: 11px; }
+  #price-table th:first-child, #price-table td:first-child,
+  #watch-table th:first-child, #watch-table td:first-child { display: none; }     /* star: in the item window */
+  #price-table th:nth-child(2), #price-table td:nth-child(2),
+  #watch-table th:nth-child(2), #watch-table td:nth-child(2),
+  #gap-table th:first-child, #gap-table td:first-child,
+  #invest-table th:first-child, #invest-table td:first-child,
+  #riser-table th:first-child, #riser-table td:first-child,
+  #craft-table th:first-child, #craft-table td:first-child {
+    position: sticky; left: 0; z-index: 1; background: var(--surface-0);
+    max-width: 150px; overflow: hidden; text-overflow: ellipsis; box-shadow: 1px 0 0 var(--amber);
+  }
+  #price-table thead th:nth-child(2), #watch-table thead th:nth-child(2), #gap-table thead th:first-child,
+  #invest-table thead th:first-child, #riser-table thead th:first-child, #craft-table thead th:first-child { z-index: 2; background: #c9a227; }
+  #price-table tbody tr:nth-child(even) td:nth-child(2), #watch-table tbody tr:nth-child(even) td:nth-child(2),
+  #gap-table tbody tr:nth-child(even) td:first-child, #invest-table tbody tr:nth-child(even) td:first-child,
+  #riser-table tbody tr:nth-child(even) td:first-child, #craft-table tbody tr:nth-child(even) td:first-child { background: #070604; }
+  .grid .item { min-width: 0; }
+  .grid .item > span:not(.noicon) { overflow: hidden; text-overflow: ellipsis; }
+  #craft-table td:first-child { white-space: normal; min-width: 150px; }
+
+  /* Item window: full screen, panels stacked */
+  dialog#detail { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; }
+  .detail-body { padding: 8px; }
+  .detail-head { gap: 8px; flex-wrap: nowrap; align-items: flex-start; }
+  .detail-head > div { flex: 1; min-width: 0; }
+  .detail-head h2 { font-size: 16px; }
+  .detail-head .meta { font-size: 10.5px; }
+  .item-tip { max-width: none; font-size: 12px; }
+  /* House cards swipe sideways, one and a bit on screen */
+  .stat-row { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 8px; margin: 8px 0; }
+  .stat { flex: 0 0 82%; scroll-snap-align: start; }
+  .stat .value { font-size: 20px; }
+  .chart-controls { padding: 6px 4px; }
+  .legend { flex-wrap: wrap; gap: 6px; }
+  .legend .toggle { min-height: 36px; }
+  .seg .fk { min-height: 36px; }
+  .heat, .heat-panel #heat { overflow-x: auto; }
+}
