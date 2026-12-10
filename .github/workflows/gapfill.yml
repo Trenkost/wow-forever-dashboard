@@ -16,7 +16,7 @@ on:
         required: true
       rate:
         description: "Requests per minute to Umbral (their cap is 200)"
-        default: "60"
+        default: "100"
 
 permissions:
   contents: write   # save progress to the gapfill branch

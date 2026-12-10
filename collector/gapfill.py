@@ -113,7 +113,7 @@ def main() -> int:
     ap.add_argument("--from", dest="start", required=True, help="first missed hour, UTC, e.g. 2026-12-10T20")
     ap.add_argument("--to", dest="end", required=True, help="last missed hour, UTC")
     ap.add_argument("--minutes", type=float, default=25, help="stop this chunk after this long")
-    ap.add_argument("--rate", type=float, default=60, help="requests per minute (Umbral's cap is 200)")
+    ap.add_argument("--rate", type=float, default=100, help="requests per minute (Umbral's cap is 200)")
     ap.add_argument("--hour-offset", type=int, default=1,
                     help="our hourly points sit at the hour a scan was collected, one after Umbral's scan hour")
     ap.add_argument("--base-url", default=os.environ.get("PAGES_URL"))
