@@ -1039,6 +1039,16 @@ def main() -> int:
     except Exception as e:
         print(f"Market heatmap failed: {e}", file=sys.stderr)
     write_json(out / "latest.json", latest)
+    try:  # liquidity per item and house, for weighting flips by how fast they sell
+        import liquidity
+        import sales_seed
+        today = hour // 24
+        cov = {hid: own_hours(coverage, hid, today) for hid in house_ids}
+        write_json(out / "liquidity.json", liquidity.build(
+            history, cov, house_ids, (latest.get("items") or {}).keys(), today, sales_seed.OWN_MIN_HOURS,
+            lambda e, hrs: sales_seed.effective(e, hrs, today)))
+    except Exception as e:
+        print(f"Liquidity failed: {e}", file=sys.stderr)
     # Suffix variants: latest stats and trends per "<item>:<bonus>", plus suffix names.
     prev_v = state["variants"] if state["variants"].get("houses") == house_ids else {}
     vlatest = (prev_v.get("items") or {}) if not vstats_by_house else {}

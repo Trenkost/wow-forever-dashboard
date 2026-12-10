@@ -437,3 +437,7 @@ label[title], .panel-head[title] { cursor: help; }
   .seg .fk { min-height: 36px; }
   .heat, .heat-panel #heat { overflow-x: auto; }
 }
+
+/* Faction gaps: routes that barely sell */
+#gap-table tr.illiquid td { color: var(--text-secondary); }
+#gap-table tr.illiquid td .call { color: #e8776b; }

@@ -101,12 +101,14 @@
           <label>Buy from <select id="gap-buy"><option value="any">Any house</option></select></label>
           <button type="button" class="fk" id="gap-swap" title="Swap Buy from and Sell to" aria-label="Swap buy and sell houses">⇄</button>
           <label>Sell to <select id="gap-sell"><option value="any">Any house</option></select></label>
+          <label>Sort <select id="gap-sort"><option value="day">Profit / day</option><option value="each">Profit each</option><option value="margin">Margin</option></select></label>
+          <label class="check"><input type="checkbox" id="gap-liquid"> Hide illiquid</label>
           <label>At least <input id="gap-qty" type="number" min="1" value="5" style="width:4em"> listed where you sell</label>
         </div>
-        <p class="note">Buy at the lowest buyout in one house, sell at market value in another, after that house's cut. Horde and Alliance can't trade directly, so every route runs through neutral Blackwater. Deposits and how fast it sells aren't counted.</p>
+        <p class="note">Buy at the lowest buyout in one house, sell at market value in another, after that house's cut. Horde and Alliance can't trade directly, so every route runs through neutral Blackwater. Profit / day weights each route by how fast it sells: profit each × units a day (10% of the sell house's daily sales, capped by what's listed to buy) × sell-through. Illiquid = under 100 sold a day or under 50% sell-through in the sell house. Deposits aren't counted.</p>
         <div class="scroll">
           <table class="grid" id="gap-table">
-            <thead><tr><th>Item</th><th>Buy in</th><th class="num">Buy at</th><th>Sell in</th><th class="num">Sell at</th><th class="num">Profit each</th><th class="num">Margin</th></tr></thead>
+            <thead><tr><th>Item</th><th>Buy in</th><th class="num">Buy at</th><th>Sell in</th><th class="num">Sell at</th><th class="num" title="Expected profit a day: profit each × units a day (10% of the sell house's daily sales, capped by what's listed to buy) × sell-through">Profit / day</th><th class="num">Profit each</th><th class="num">Margin</th><th class="num" title="Units sold a day in the sell house, last 7 days">Sells / day</th><th class="num" title="Share of listings leaving the sell house that were bought (the rest expired or were cancelled), last 7 days">Sell-through</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
