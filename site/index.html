@@ -64,10 +64,11 @@
               <label>Listings ≥ <input id="f-lmin" type="number" min="0"></label>
               <label>24h % <input id="f-cmin" type="number" step="0.5" placeholder="min"> – <input id="f-cmax" type="number" step="0.5" placeholder="max"></label>
               <label>Spread ≥ <input id="f-spread" type="number" min="0" step="1" placeholder="%"> %</label>
+              <label class="check" title="A 15%+ gap between houses that can trade, with 5+ listed; or a same-house flip: a gear bid 20%+ under market value with under 2 h left, or listings 15%+ under market value (Top flips)"><input type="checkbox" id="f-flip"> Flippable</label>
             </div>
             <div class="frow presets" role="group" aria-label="Presets">
               <span class="dim">PRESETS</span>
-              <button type="button" class="fk" data-preset="flip">Flippable</button>
+              <button type="button" class="fk" data-preset="flip" title="Gaps between houses that can trade, plus gear bids and cheap listings you can flip in the same house">Flippable</button>
               <button type="button" class="fk" data-preset="rising">Rising</button>
               <button type="button" class="fk" data-preset="falling">Falling</button>
               <button type="button" class="fk" data-preset="thin">Thin market</button>

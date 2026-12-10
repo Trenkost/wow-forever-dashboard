@@ -99,6 +99,12 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; font-siz
 .grid tbody tr:last-child td { border-bottom: 0; }
 .grid .sw { display: inline-block; width: 8px; height: 8px; margin-right: 5px; vertical-align: 0; }
 .grid thead .sw { outline: 1px solid #000; }
+/* Prices: one column group per house, with a coloured rule where each starts and a faint tint */
+.grid tbody td.hg { background-image: linear-gradient(color-mix(in srgb, var(--hc) 7%, transparent), color-mix(in srgb, var(--hc) 7%, transparent)); }
+.grid td.hg0, .grid th.hg0 { border-left: 3px solid var(--hc); padding-left: 12px; }
+.grid thead th.hg0 { box-shadow: inset 0 3px 0 var(--hc); }
+.grid thead th.hg:last-child, .grid td.hg:last-child { padding-right: 12px; }
+.grid thead .delta { color: #0b6b2e; font-weight: 800; }
 .grid td.dim { color: var(--text-secondary); }
 .grid td.good, .good { color: var(--good); font-weight: 600; }
 .item { display: flex; align-items: center; gap: 8px; }
@@ -109,6 +115,11 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; font-siz
 .q-RARE { color: var(--q-rare); } .q-EPIC { color: var(--q-epic); } .q-LEGENDARY { color: var(--q-legendary); }
 .star { border: none; background: none; cursor: pointer; font-size: 15px; color: #6b6350; padding: 0 4px; min-width: 24px; }
 .star.on { color: var(--amber); }
+.detail-star { margin-left: auto; align-self: flex-start; }
+.star.star-big { font: inherit; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; padding: 10px 16px; min-height: 44px;
+  border: 1px solid var(--amber); color: var(--amber); background: transparent; white-space: nowrap; }
+.star.star-big:hover { background: rgba(255, 176, 0, .12); }
+.star.star-big.on { background: var(--amber); color: #000; }
 .pager { text-align: center; padding: 8px; }
 .copper { color: #c7834a; } .silver { color: #b8bec6; } .gold { color: #e2b33c; }
 
@@ -422,9 +433,11 @@ label[title], .panel-head[title] { cursor: help; }
   #craft-table td:first-child { white-space: normal; min-width: 150px; }
 
   /* Item window: full screen, panels stacked */
+  .detail-star { order: 3; width: 100%; }
+  .star.star-big { width: 100%; }
   dialog#detail { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; }
   .detail-body { padding: 8px; }
-  .detail-head { gap: 8px; flex-wrap: nowrap; align-items: flex-start; }
+  .detail-head { gap: 8px; flex-wrap: wrap; align-items: flex-start; }
   .detail-head > div { flex: 1; min-width: 0; }
   .detail-head h2 { font-size: 16px; }
   .detail-head .meta { font-size: 10.5px; }

@@ -247,13 +247,26 @@ function rerenderAll() {
   if (d.open && state.detailId != null) openDetail(state.detailId);
 }
 function swatch(h) { return `<span class="sw" style="background:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"></span>`; }
-function starBtn(id) {
+function starBtn(id, big) {
   const on = state.watch.has(id);
+  if (big) return `<button class="star star-big ${on ? "on" : ""}" data-star="${id}" data-big="1" aria-pressed="${on}" title="${on ? "Remove from" : "Add to"} watchlist (F3)">${on ? "★ On watchlist" : "☆ Add to watchlist"}</button>`;
   return `<button class="star ${on ? "on" : ""}" data-star="${id}" aria-label="${on ? "Remove from" : "Add to"} watchlist">${on ? "★" : "☆"}</button>`;
 }
 
 // Largest market-value gap between two houses that can trade: Horde or Alliance with Blackwater,
 // never Horde with Alliance. A fraction (0.2 = 20%), or null with no tradeable pair listed.
+// Same-house flips by house id (spreads.json): the set of item ids, plus each suffix's base item.
+function sameHouseFlips() {
+  if (state.flipSets?.src === state.spreads) return state.flipSets.map;
+  const map = new Map();
+  for (const [hid, d] of Object.entries(state.spreads?.items || {})) {
+    const set = new Set();
+    for (const row of [...(d?.under || []), ...(d?.bids || [])]) { const id = toId(row[0]); set.add(id); set.add(baseOf(id)); }
+    map.set(+hid, set);
+  }
+  state.flipSets = { src: state.spreads, map };
+  return map;
+}
 function tradeSpread(r) {
   let best = null;
   for (const a of state.houses) for (const b of state.houses) {
@@ -293,16 +306,25 @@ function renderMovers() {
 }
 
 // ---------- prices table ----------
+// Each house is a column group: price, 24h change, quantity, then units sold an hour and a day
+// (liquidity.json, last 7 days). A coloured rule and tint mark where each house starts.
+const PRICE_COLS = 5;
+const hg = (h, first, cls = "num") => `class="${cls} hg${first ? " hg0" : ""}" style="--hc:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"`;
+const velText = v => v >= 100 ? Math.round(v).toLocaleString() : v >= 1 ? v.toFixed(1) : v > 0 ? v.toFixed(2) : "0";
+function soldPerDay(r, h) { return (r.base ? null : liqOf(r, h)?.[0]) ?? null; }
 function priceHeader() {
+  const vt = h => ` title="Units sold in ${esc(h.name)}, average over the last 7 days"`;
   const cols = priceHouses().map(h =>
-    `<th class="num" data-sort="p${h.idx}" title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)}</th><th class="num hide-sm" data-sort="c${h.idx}">24h</th><th class="num hide-sm" data-sort="q${h.idx}">Qty</th>`).join("");
+    `<th ${hg(h, 1)} data-sort="p${h.idx}" title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)}</th><th ${hg(h)} data-sort="c${h.idx}" title="Change in the last 24 hours">24h <span class="delta">Δ</span></th><th ${hg(h)} data-sort="q${h.idx}">Qty</th><th ${hg(h)} data-sort="v${h.idx}"${vt(h)}>Sold/h</th><th ${hg(h)} data-sort="d${h.idx}"${vt(h)}>Sold/day</th>`).join("");
   return `<tr><th></th><th data-sort="name">Item</th>${cols}<th class="hide-sm">7d</th></tr>`;
 }
 function priceRow(r) {
   const cells = priceHouses().map(h => {
-    const p = r.per[h.idx];
-    return p ? `<td class="num">${money(p[state.metric])}</td><td class="num hide-sm">${chgText(r.chg[h.idx])}</td><td class="num dim hide-sm">${p[3].toLocaleString()}</td>`
-             : `<td class="num dim">–</td><td class="num hide-sm"></td><td class="num dim hide-sm">–</td>`;
+    const p = r.per[h.idx], d = soldPerDay(r, h);
+    const vel = d == null ? `<td ${hg(h, 0, "num dim")}>–</td><td ${hg(h, 0, "num dim")}>–</td>`
+      : `<td ${hg(h)}>${velText(d / 24)}</td><td ${hg(h)}>${velText(d)}</td>`;
+    return (p ? `<td ${hg(h, 1)}>${money(p[state.metric])}</td><td ${hg(h)}>${chgText(r.chg[h.idx])}</td><td ${hg(h, 0, "num dim")}>${p[3].toLocaleString()}</td>`
+             : `<td ${hg(h, 1, "num dim")}>–</td><td ${hg(h)}></td><td ${hg(h, 0, "num dim")}>–</td>`) + vel;
   }).join("");
   return `<tr data-id="${r.id}"><td>${starBtn(r.id)}</td><td>${itemCell(r)}</td>${cells}<td class="hide-sm">${sparkSvg(r)}</td></tr>`;
 }
@@ -315,6 +337,7 @@ function sortRows(rows, sort) {
     const p = r.per[idx];
     if (!p) return null;
     if (key[0] === "c") return r.chg[idx];
+    if (key[0] === "v" || key[0] === "d") return soldPerDay(r, state.allHouses[idx]);
     return key[0] === "p" ? p[state.metric] : p[3];
   };
   return rows.slice().sort((a, b) => {
@@ -333,9 +356,9 @@ function filteredRows() {
 
 // ---------- research filters ----------
 const QUALITY_RANK = { POOR: 0, COMMON: 1, UNCOMMON: 2, RARE: 3, EPIC: 4, LEGENDARY: 5, ARTIFACT: 6, HEIRLOOM: 6 };
-const FILTER_IDS = ["f-house", "f-class", "f-sub", "f-quality", "f-all", "f-pmin", "f-pmax", "f-qmin", "f-qmax", "f-lmin", "f-cmin", "f-cmax", "f-spread"];
+const FILTER_IDS = ["f-house", "f-class", "f-sub", "f-quality", "f-all", "f-pmin", "f-pmax", "f-qmin", "f-qmax", "f-lmin", "f-cmin", "f-cmax", "f-spread", "f-flip"];
 const PRESETS = {
-  flip: { "f-spread": 15, "f-qmin": 5 },
+  flip: { "f-flip": true },
   rising: { "f-cmin": 5, "f-qmin": 3 },
   falling: { "f-cmax": -5, "f-qmin": 3 },
   thin: { "f-qmax": 3 },
@@ -388,6 +411,12 @@ function filterTests() {
   }
   const spread = fNum("f-spread");
   if (spread != null) tests.push(r => (tradeSpread(r) ?? -1) * 100 >= spread);
+  // Flippable: a 15%+ gap between houses that can trade with 5+ listed, or a same-house flip
+  // (a gear bid well under market value, or a cheap layer of listings) in a house shown.
+  if (fVal("f-flip")) {
+    const fl = sameHouseFlips(), ids = priceHouses().filter(h => hi == null || h.idx === hi).map(h => h.id);
+    tests.push(r => ((tradeSpread(r) ?? -1) >= 0.15 && (qty(r) ?? 0) >= 5) || ids.some(id => fl.get(id)?.has(r.id)));
+  }
   return tests;
 }
 function fillSubtypes() {
@@ -444,7 +473,7 @@ function renderPrices() {
   table.tHead.innerHTML = priceHeader();
   const rows = sortRows(filteredRows(), state.sort);
   table.tBodies[0].innerHTML = rows.slice(0, state.shown).map(priceRow).join("") ||
-    `<tr><td colspan="${3 + priceHouses().length * 3}" class="dim">No items match.</td></tr>`;
+    `<tr><td colspan="${3 + priceHouses().length * PRICE_COLS}" class="dim">No items match.</td></tr>`;
   document.getElementById("price-count").textContent =
     `${Math.min(rows.length, state.shown).toLocaleString()} of ${rows.length.toLocaleString()}`;
   const more = document.getElementById("more");
@@ -456,7 +485,7 @@ function renderWatch() {
   table.tHead.innerHTML = priceHeader();
   const rows = sortRows(state.rows.filter(r => state.watch.has(r.id)), { key: "name", dir: 1 });
   table.tBodies[0].innerHTML = rows.map(priceRow).join("") ||
-    `<tr><td colspan="${3 + state.houses.length * 3}" class="dim">Star items in the Prices tab to track them here.</td></tr>`;
+    `<tr><td colspan="${3 + priceHouses().length * PRICE_COLS}" class="dim">Star items in the Prices tab to track them here.</td></tr>`;
   document.getElementById("side-watch-count").textContent = `${rows.length} items`;
   document.getElementById("side-watch").innerHTML = rows.slice(0, 12).map(r => {
     const i = r.per.findIndex(Boolean);
@@ -800,7 +829,7 @@ async function openDetail(id) {
     <div class="detail-head"><a class="wiki-icon" href="${wiki}" target="_blank" rel="noopener noreferrer" title="Open ${esc(r.name)} on Wowhead (WoW Forever database)" aria-label="Open ${esc(r.name)} on Wowhead, WoW Forever database, in a new tab">${r.icon ? `<img src="${esc(r.icon)}" alt="">` : `<span class="noicon"></span>`}</a>
       <div><h2 id="detail-title" class="q-${esc(r.quality)}">${esc(r.name)}</h2>
         <div class="meta">${idText}${sub ? " · " + esc(sub) : ""} · ${units.toLocaleString()} units in <span class="market-tag-inline" title="${esc(state.houses.map(houseTitle).join("\n"))}">${esc(marketLabel())}</span> · <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">Wowhead ↗</a></div></div>
-      <span style="margin-left:auto">${starBtn(id)}</span></div>
+      <span class="detail-star">${starBtn(id, true)}</span></div>
     ${isVariant(id) ? `<p class="note variant-back">This suffix only. <a href="#" data-open="${baseOf(id)}">All ${esc(baseRow?.name || info?.[0] || "variants")} listings, every suffix ›</a></p>` : ""}
     <div class="item-tip" id="item-tip" aria-label="In-game tooltip"></div>
     <div class="stat-row">${stats}</div>
@@ -1821,7 +1850,7 @@ document.addEventListener("click", e => {
     const id = toId(star.dataset.star);
     state.watch.has(id) ? state.watch.delete(id) : state.watch.add(id);
     localStorage.setItem("watch", JSON.stringify([...state.watch]));
-    document.querySelectorAll(`[data-star="${id}"]`).forEach(s => s.outerHTML = starBtn(id));
+    document.querySelectorAll(`[data-star="${id}"]`).forEach(s => s.outerHTML = starBtn(id, s.dataset.big));
     renderWatch();
     return;
   }
