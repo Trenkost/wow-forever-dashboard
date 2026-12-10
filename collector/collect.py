@@ -674,6 +674,11 @@ def main() -> int:
 
     write_json(out / "meta.json", meta)
     write_json(out / "trends.json", {"houses": house_ids, "hour": hour, "items": trends})
+    try:  # optional extra: never let it stop the price update
+        import heatmap
+        write_json(out / "heatmap.json", heatmap.market_heatmap(history, house_ids, hour))
+    except Exception as e:
+        print(f"Market heatmap failed: {e}", file=sys.stderr)
     write_json(out / "latest.json", latest)
     write_json(out / "items.json", items)
     write_json(out / "items_missing.json", missing)
