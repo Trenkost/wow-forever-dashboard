@@ -9,9 +9,10 @@ Costs nothing: the repo is public, so Actions minutes and Pages hosting are free
 ## What it shows
 
 - **Prices:** every item listed in the three houses with market value (average of the cheapest 15% of units), lowest buyout or median, and quantity. Search by name or item ID, sort by any column.
-- **Item detail:** click an item for current stats per house and a market-value chart (1 day, 7 days, 14 days, or all history), with a table view.
+- **Item detail:** click an item for current stats per house and a market-value chart (1 day, 7 days, 14 days, or all history), with a table view. It also shows **velocity** over the last 7 days (sold per day, average sale price, sell-through, time to sell, how fast a new cheapest listing gets undercut, new, expired and cancelled units per day) and the **current listings** in each house, cheapest 25 price levels with quantities.
 - **Faction gaps:** items you can buy cheap in one house and sell higher in another after the house's cut (5% faction, 15% Blackwater). "Horde only" limits it to houses a Horde character can use.
 - **Watchlist:** star items to pin them. Saved in your browser.
+- **Crafting:** pick your professions and house to see every recipe's material cost at today's buyouts, what the product sells for after the cut, profit, sales per day, and how many to make (up to one day of sales, fewer if buying more materials climbs the order book until a craft stops paying).
 - **Invest:** research-backed calls (Accumulate, Hold, Take profit, Avoid, Watch) for about 30 items whose prices rose over time in Classic, early retail and Forever's first weeks, plus items that have risen steadily in Forever on their own. The research lives in `collector/invest_notes.json` (edit it to add items or content dates); the signals are computed from this site's own history in `collector/invest.py`. Not financial advice.
 
 ## One-time setup
@@ -36,6 +37,8 @@ GitHub Actions (hourly) ──▶ collector/collect.py ──▶ site/data/*.jso
 ```
 
 - `collector/collect.py` (Python standard library only) gets an OAuth token with the client credentials, downloads each house plus its commodities, and computes per item: lowest buyout, market value, median, units and listings. It merges the new hour into the history it downloads from the live site, so nothing is committed to git and the repo stays small. If that download fails, the run stops instead of wiping history.
+- **Velocity** (`collector/velocity.py`): the job keeps last hour's listings in the Actions cache and compares each new snapshot with it. Auction ids persist for a listing's life and prices never change, so a listing that shrank was partly bought, and one that vanished is classified by its last time-left bucket and price: from under 2 hours left it may have expired and is never counted as sold; a commodity that leaves while priced at or below the cheapest listing still up was bought (the house fills cheapest first), otherwise cancelled; gear is counted as sold unless a cheaper repost of it appeared. Sales are therefore a floor. Daily totals live in each item's history entry (`v`), with hours covered per house in `meta.json`. Losing the cache only skips one hour.
+- **Recipes and crafting** (`collector/crafting.py`): recipes come from Blizzard's profession endpoints, fetched incrementally (up to 1,500 calls a run) and re-walked weekly into `recipes.json`. Each run writes `crafting.json` with cost, sale price, profit, sales per day and suggested quantity per recipe and house. Vendor-sold reagents (thread, vials, flux, dyes and similar) use a short hand-kept list in `crafting.py`, since the API can't say what vendors sell.
 - Item names and icons come from Blizzard's `static-forever` item data first, up to 3,000 new items per run. Blizzard is missing many Forever items, so any item still unnamed is filled from [Umbral Market](https://umbralmarket.com/forever)'s free per-house item lists (one request per house per run, no key). Their terms ask for a visible "Data by Umbral Market" link, which is in the site footer. Pass `--no-fallback` to skip it.
 - `site/` is a plain HTML/JS dashboard that reads the JSON files.
 
@@ -47,6 +50,8 @@ GitHub Actions (hourly) ──▶ collector/collect.py ──▶ site/data/*.jso
 | House | `GET /data/wow/ruleset/2/auctions/{house}?namespace=dynamic-forever-us` |
 | Commodities | `GET /data/wow/ruleset/2/auctions/{house}/commodities?namespace=dynamic-forever-us` |
 | Item | `GET /data/wow/item/{id}?namespace=static-forever-us` |
+| Professions | `GET /data/wow/profession/index`, `/profession/{id}`, `/profession/{id}/skill-tier/{tier}` (`static-forever-us`) |
+| Recipe | `GET /data/wow/recipe/{id}?namespace=static-forever-us` |
 
 Houses for the Normal ruleset: **114 Horde, 111 Alliance, 117 Blackwater**. Change `RULESET` and `HOUSES` in `.github/workflows/update.yml` to track other rulesets (PvP: 113/110/116, RP: 120/119/121, RP-PvP: 124/123/125).
 

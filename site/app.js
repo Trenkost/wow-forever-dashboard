@@ -10,6 +10,7 @@ const state = {
   meta: null, latest: null, items: {}, houses: [], rows: [],
   sort: { key: "units", dir: -1 }, metric: 1, shown: 100,
   shards: {}, watch: new Set(JSON.parse(localStorage.getItem("watch") || "[]")),
+  profs: new Set(JSON.parse(localStorage.getItem("profs") || "[]")), craft: null,
 };
 
 async function getJSON(path) {
@@ -444,6 +445,16 @@ async function openDetail(id) {
     <div class="stat-row">${stats}</div>
     ${investNote(id)}
     <div class="detail-grid">
+      <section class="panel grow">
+        <h3 class="panel-head">Velocity · last 7 days <span>estimated from hourly snapshots</span></h3>
+        <div id="velocity"><p class="note">Loading…</p></div>
+      </section>
+      <section class="panel grow">
+        <h3 class="panel-head">Current listings <span>cheapest first</span></h3>
+        <div id="listings"><p class="note">Loading…</p></div>
+      </section>
+    </div>
+    <div class="detail-grid">
       <section class="panel">
         <h3 class="panel-head">Market value by house <span>hover for values</span></h3>
         <div class="chart-controls">
@@ -460,6 +471,8 @@ async function openDetail(id) {
     </div>`;
   document.getElementById("detail").showModal();
   const hist = await history(id);
+  document.getElementById("velocity").innerHTML = velocityPanel(hist);
+  document.getElementById("listings").innerHTML = listingsPanel(hist, r);
   const draw = range => drawChart(hist, range);
   body.querySelectorAll("[data-range]").forEach(b => b.onclick = () => {
     body.querySelectorAll("[data-range]").forEach(x => x.setAttribute("aria-pressed", x === b));
@@ -631,6 +644,124 @@ function fmtTime(t, span) {
   return span <= 2 * 86400 ? d.toLocaleTimeString([], { hour: "numeric" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
+// ---------- velocity and listings (item detail) ----------
+// History rows "v": [day, sold, value, sure, expired, cancelled, added, sell hist x6, undercut hist x7]
+const HOUR_BUCKETS = ["1 h or less", "1–3 h", "3–6 h", "6–12 h", "12–24 h", "over 24 h"];
+function velocityStats(e, hid) {
+  const today = Math.floor(Date.now() / 86400000);
+  const hours = (state.meta.velocity?.[hid] || []).filter(([d]) => d > today - 7).reduce((s, [, n]) => s + n, 0);
+  if (!hours) return null;
+  const t = new Array(19).fill(0);
+  for (const r of e?.v || []) if (r[0] > today - 7) r.slice(1).forEach((x, i) => { t[i] += x; });
+  const perDay = 24 / hours;
+  const gone = t[0] + t[3] + t[4];
+  const median = (hist, labels) => {
+    const n = hist.reduce((a, b) => a + b, 0);
+    if (!n) return null;
+    let seen = 0;
+    for (let i = 0; i < hist.length; i++) { seen += hist[i]; if (seen >= n / 2) return labels[i]; }
+  };
+  const cut = t.slice(12, 19), watched = cut.reduce((a, b) => a + b, 0);
+  return {
+    hours, soldDay: t[0] * perDay, avg: t[0] ? t[1] / t[0] : null, sure: t[2],
+    through: gone ? t[0] / gone : null, addedDay: t[5] * perDay, cancelledDay: t[4] * perDay, expiredDay: t[3] * perDay,
+    sellTime: median(t.slice(6, 12), HOUR_BUCKETS),
+    cutTime: median(cut, [...HOUR_BUCKETS, "rarely"]), cut1h: watched ? cut[0] / watched : null,
+  };
+}
+function num1(v) { return v == null ? `<span class="dim">–</span>` : v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1); }
+function velocityPanel(hist) {
+  const per = state.houses.map(h => velocityStats(hist[h.id], h.id));
+  if (per.every(x => !x)) return `<p class="note">Velocity starts building two hourly updates after this feature went live. Check back in a few hours.</p>`;
+  const cell = (f) => per.map(x => `<td class="num">${x ? f(x) : `<span class="dim">–</span>`}</td>`).join("");
+  const pctv = v => v == null ? `<span class="dim">–</span>` : `${Math.round(v * 100)}%`;
+  const txt = v => v == null ? `<span class="dim">–</span>` : esc(v);
+  const rows = [
+    ["Sold per day", "At least this many units a day. Sales are inferred from listings that vanished or shrank between hourly snapshots.", x => `≥ ${num1(x.soldDay)}`],
+    ["Avg sale price", "Average price per unit of the sales counted", x => x.avg == null ? `<span class="dim">–</span>` : money(x.avg)],
+    ["Sell-through", "Units sold out of all units that left the house (sold, expired or cancelled)", x => pctv(x.through)],
+    ["Time to sell", "Median time from first seen to sold", x => txt(x.sellTime)],
+    ["Undercut after", "Median time until a cheaper listing appears, for listings posted as the cheapest", x => txt(x.cutTime)],
+    ["Undercut within 1 h", "Share of cheapest-when-posted listings beaten by a newer, cheaper one within an hour", x => pctv(x.cut1h)],
+    ["New units per day", "Units newly listed", x => num1(x.addedDay)],
+    ["Expired per day", "Units that ran out of time", x => num1(x.expiredDay)],
+    ["Cancelled per day", "Units pulled without selling, including reposts at a lower price", x => num1(x.cancelledDay)],
+  ];
+  const hrs = per.map(x => x ? x.hours : 0);
+  return `<div class="scroll"><table class="grid vel"><thead><tr><th></th>${state.houses.map(h => `<th class="num">${swatch(h)}${esc(h.name)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(([label, tip, f]) => `<tr><th scope="row" title="${esc(tip)}">${label}</th>${cell(f)}</tr>`).join("")}</tbody></table></div>
+    <p class="note">Based on ${hrs.map((n, i) => `${n} h in ${esc(state.houses[i].name)}`).join(", ")} of snapshots. Hourly snapshots miss anything listed and bought within the same hour, so sales are a floor.</p>`;
+}
+function listingsPanel(hist, r) {
+  const cols = state.houses.map(h => {
+    const levels = hist[h.id]?.l;
+    const p = r.per[h.idx];
+    if (!levels || !levels.length) return `<div class="book"><div class="label">${swatch(h)}${esc(h.name)}</div><p class="note">Not listed</p></div>`;
+    const shown = levels.reduce((s, l) => s + l[1], 0);
+    const more = p && p[3] > shown ? `<p class="note">${(p[3] - shown).toLocaleString()} more units at higher prices</p>` : "";
+    return `<div class="book"><div class="label">${swatch(h)}${esc(h.name)} <span class="dim">${p ? `${p[3].toLocaleString()} units · ${p[4].toLocaleString()} listings` : ""}</span></div>
+      <div class="book-scroll"><table class="grid"><thead><tr><th class="num">Price each</th><th class="num">Qty</th><th class="num" title="Number of listings at this price">Lst</th></tr></thead><tbody>
+      ${levels.map(l => `<tr><td class="num">${money(l[0])}</td><td class="num">${l[1].toLocaleString()}</td><td class="num dim">${l[2].toLocaleString()}</td></tr>`).join("")}
+      </tbody></table></div>${more}</div>`;
+  });
+  return `<div class="books">${cols.join("")}</div>`;
+}
+
+// ---------- crafting ----------
+// crafting.json calc row: [cost, sell, profit, sold_per_day, make, make_profit, flags]
+async function renderCraft() {
+  const tbody = document.querySelector("#craft-table tbody");
+  if (!state.craft) {
+    tbody.innerHTML = `<tr><td colspan="9" class="dim">Loading recipes…</td></tr>`;
+    state.craft = await getJSON("data/crafting.json").catch(() => ({ missing: true }));
+  }
+  const c = state.craft;
+  if (c.missing || !c.recipes) {
+    tbody.innerHTML = `<tr><td colspan="9" class="dim">Recipes appear after the next hourly update.</td></tr>`;
+    return;
+  }
+  const hsel = document.getElementById("craft-house");
+  if (!hsel.options.length) hsel.innerHTML = c.houses.map(id => {
+    const h = state.houses.find(x => x.id === id);
+    return `<option value="${id}">${esc(h ? h.name : `House ${id}`)}</option>`;
+  }).join("");
+  const profs = document.getElementById("craft-profs");
+  profs.innerHTML = `<span class="dim">PROFESSIONS</span>` + c.professions.map(p =>
+    `<button class="fk chip" data-prof="${esc(p)}" aria-pressed="${state.profs.has(p)}">${esc(p)}</button>`).join("");
+  document.getElementById("craft-asof").textContent = c.hour ? `prices ${timeAgo(c.hour * 3600)}` : "";
+  if (!state.profs.size) {
+    tbody.innerHTML = `<tr><td colspan="9" class="dim">Pick one or more professions above.</td></tr>`;
+    return;
+  }
+  const hid = hsel.value;
+  const calc = c.calc[hid] || {};
+  const minProfit = (+document.getElementById("craft-min").value || 0) * 10000;
+  const selling = document.getElementById("craft-selling").checked;
+  const complete = document.getElementById("craft-complete").checked;
+  const prices = c.reagents?.[hid] || {};
+  const name = id => state.items[id]?.[0] || c.names?.[id] || `Item ${id}`;
+  const rows = Object.entries(calc).map(([rid, x]) => ({ rid, rec: c.recipes[rid], x }))
+    .filter(({ rec, x }) => rec && state.profs.has(rec[1]))
+    .filter(({ x }) => !(complete && (x[6] & 3)))
+    .filter(({ x }) => !selling || (x[3] != null && x[3] >= 1))
+    .filter(({ x }) => x[2] == null ? !complete : x[2] >= minProfit)
+    .sort((a, b) => (b.x[5] ?? -Infinity) - (a.x[5] ?? -Infinity) || (b.x[2] ?? -Infinity) - (a.x[2] ?? -Infinity));
+  tbody.innerHTML = rows.slice(0, 300).map(({ rec, x }) => {
+    const [, prof, product, makes, reagents] = rec;
+    const info = state.items[product];
+    const item = { id: product, name: info?.[0] || rec[0], quality: info?.[1] || "COMMON", icon: info?.[4] || "" };
+    const mats = reagents.map(([id, q]) => `${q}× ${esc(name(id))} <span class="dim">${prices[id] != null ? moneyText(prices[id]) : "no price"}</span>`).join(" · ");
+    const margin = x[2] != null && x[0] ? x[2] / x[0] : null;
+    const flag = x[6] & 4 ? `<span class="dim" title="No sales data yet">?</span>` : "";
+    return `<tr data-id="${product}"><td><div>${itemCell(item)}${makes !== 1 ? ` <span class="dim">×${makes}</span>` : ""}</div><div class="mats">${mats}</div></td>
+      <td class="dim hide-sm">${esc(prof)}</td><td class="num">${money(x[0])}</td><td class="num">${x[1] == null ? `<span class="dim">not listed</span>` : money(x[1])}</td>
+      <td class="num ${x[2] > 0 ? "good" : ""}">${x[2] == null ? "–" : (x[2] < 0 ? "−" + money(-x[2]) : money(x[2]))}</td>
+      <td class="num hide-sm">${margin == null ? "–" : `${Math.round(margin * 100)}%`}</td>
+      <td class="num">${x[3] == null ? flag || "–" : `≥ ${num1(x[3])}`}</td><td class="num">${x[4] ?? "–"}</td>
+      <td class="num ${x[5] > 0 ? "good" : ""}">${x[5] ? money(x[5]) : "–"}</td></tr>`;
+  }).join("") || `<tr><td colspan="9" class="dim">No recipes match. Try a lower minimum profit or untick "Only items that sell".</td></tr>`;
+}
+
 // ---------- wiring ----------
 const tabButtons = document.querySelectorAll('.tabs [role="tab"]');
 function showView(btn) {
@@ -638,10 +769,11 @@ function showView(btn) {
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== `view-${btn.dataset.view}`);
   if (btn.dataset.view === "watch") renderWatch();
   if (btn.dataset.view === "invest") renderInvest();
+  if (btn.dataset.view === "craft") renderCraft();
 }
 tabButtons.forEach(b => b.onclick = () => showView(b));
 document.addEventListener("keydown", e => {
-  const fk = { F1: 0, F2: 1, F3: 2, F4: 3 }[e.key];
+  const fk = { F1: 0, F2: 1, F3: 2, F4: 3, F5: 4 }[e.key];
   if (fk != null && tabButtons[fk] && !document.getElementById("detail").open) { e.preventDefault(); showView(tabButtons[fk]); return; }
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (e.key === "/" && !typing && !document.getElementById("detail").open) {
@@ -656,6 +788,8 @@ document.getElementById("mover-house").onchange = renderMovers;
 document.getElementById("invest-house").onchange = renderInvest;
 document.getElementById("invest-group").onchange = renderInvest;
 document.getElementById("gap-qty").oninput = renderGaps;
+["craft-house", "craft-selling", "craft-complete"].forEach(id => document.getElementById(id).onchange = renderCraft);
+document.getElementById("craft-min").oninput = renderCraft;
 document.addEventListener("click", e => {
   const star = e.target.closest("[data-star]");
   if (star) {
@@ -664,6 +798,14 @@ document.addEventListener("click", e => {
     localStorage.setItem("watch", JSON.stringify([...state.watch]));
     document.querySelectorAll(`[data-star="${id}"]`).forEach(s => s.outerHTML = starBtn(id));
     renderWatch();
+    return;
+  }
+  const prof = e.target.closest("[data-prof]");
+  if (prof) {
+    const p = prof.dataset.prof;
+    state.profs.has(p) ? state.profs.delete(p) : state.profs.add(p);
+    localStorage.setItem("profs", JSON.stringify([...state.profs]));
+    renderCraft();
     return;
   }
   const th = e.target.closest("th[data-sort]");
