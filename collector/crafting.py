@@ -94,7 +94,8 @@ def refresh(api, book: dict, now: int, max_calls: int, http_error) -> dict:
     """Bring recipes.json up to date, spending at most max_calls detail requests."""
     book = {"fetched": book.get("fetched", 0), "walked": book.get("walked", 0),
             "ids": book.get("ids") or {}, "recipes": book.get("recipes") or {},
-            "names": book.get("names") or {}, "products": book.get("products") or {}}
+            "names": book.get("names") or {}, "products": book.get("products") or {},
+            "skills": book.get("skills") or {}, "skillsAt": book.get("skillsAt", 0)}
     if needs_walk(book, now):
         try:
             ids = walk(api, now)
@@ -149,6 +150,52 @@ def refresh(api, book: dict, now: int, max_calls: int, http_error) -> dict:
     book["fetched"] = now
     print(f"Recipes: {len(book['recipes'])} of {len(book['ids'])} known; fetched {calls} recipes and {len(missing)} items this run.")
     return book
+
+
+# --------------------------------------------------------------------------
+# Skill levels (not in Blizzard's API): Umbral Market's free /recipes endpoint
+# gives, per Blizzard recipe id, the skill needed to learn it ("skill"; null for
+# trainer recipes) and the levels where it turns yellow and grey. Needs the
+# "Data by Umbral Market" credit, which the site shows.
+# --------------------------------------------------------------------------
+
+UMBRAL_RECIPES = "https://umbralmarket.com/api/forever/v1/recipes"
+
+
+def parse_skills(payload: dict) -> dict[str, list]:
+    """{blizzard_recipe_id: [skill | None, yellow | None, grey | None]}, plus "p<product id>" keys
+    as a fallback for recipes whose id doesn't match."""
+    out: dict[str, list] = {}
+    for r in payload.get("recipes") or []:
+        lv = [r.get("skill"), r.get("yellow"), r.get("grey")]
+        if all(v is None for v in lv):
+            continue
+        if r.get("recipe") is not None:
+            out[str(r["recipe"])] = lv
+        if r.get("product") is not None:
+            out.setdefault(f"p{r['product']}", lv)
+    return out
+
+
+def refresh_skills(book: dict, now: int, http_get, user_agent: str) -> None:
+    if book.get("skills") and now - (book.get("skillsAt") or 0) < REFRESH_DAYS * 86400:
+        return
+    import json
+    try:
+        body, _ = http_get(UMBRAL_RECIPES, {"User-Agent": user_agent}, retries=2, timeout=60)
+        skills = parse_skills(json.loads(body))
+    except Exception as e:  # optional data: never break the run
+        print(f"Umbral Market recipe skills failed: {e}")
+        return
+    if skills:
+        book["skills"] = skills
+        book["skillsAt"] = now
+        print(f"Recipe skill levels: {len(skills)} entries from Umbral Market.")
+
+
+def skill_for(book: dict, rid: str, product) -> list | None:
+    s = book.get("skills") or {}
+    return s.get(rid) or (s.get(f"p{product}") if product is not None else None)
 
 
 # --------------------------------------------------------------------------
@@ -279,6 +326,8 @@ def build(book: dict, ladders_by_house: dict, sold_by_house: dict, cuts: dict, h
                     prices[str(item)] = c
         reagent_prices[str(hid)] = prices
     profs = sorted({r[1] for r in recipes.values()})
+    skills = {rid: skill_for(book, rid, r[2]) for rid, r in recipes.items()}
     return {"houses": house_ids, "hour": hour, "professions": profs, "recipes": recipes,
+            "skills": {rid: s for rid, s in skills.items() if s},
             "names": {k: v for k, v in book.get("names", {}).items()},
             "vendor": sorted(VENDOR_REAGENTS), "calc": calc, "reagents": reagent_prices}
