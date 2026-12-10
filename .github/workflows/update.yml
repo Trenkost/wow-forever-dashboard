@@ -13,6 +13,10 @@ on:
         description: "Fetch retail prices around expansion launches from Undermine Exchange again"
         type: boolean
         default: false
+      wait_for_fresh:
+        description: "Wait up to 15 min for Blizzard's new snapshot (used by the hourly outside timer)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,7 +60,7 @@ jobs:
           RULESET: "2"                                    # 2 = Normal
           HOUSES: "114:Horde,111:Alliance,117:Blackwater"  # Normal-ruleset houses
           # On scheduled runs, wait up to 15 min for Blizzard's new snapshot if it's late.
-          WAIT_FOR_FRESH_MINUTES: ${{ github.event_name == 'schedule' && '15' || '0' }}
+          WAIT_FOR_FRESH_MINUTES: ${{ (github.event_name == 'schedule' || inputs.wait_for_fresh == true) && '15' || '0' }}
           BACKFILL: ${{ inputs.backfill == true && 'true' || 'false' }}
           UNDERMINE_API_KEY: ${{ secrets.UNDERMINE_API_KEY }}
           REFRESH_RETAIL: ${{ inputs.refresh_retail == true && 'true' || 'false' }}
