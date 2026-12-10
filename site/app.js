@@ -184,6 +184,17 @@ function starBtn(id) {
   return `<button class="star ${on ? "on" : ""}" data-star="${id}" aria-label="${on ? "Remove from" : "Add to"} watchlist">${on ? "★" : "☆"}</button>`;
 }
 
+// Largest market-value gap between two houses that can trade: Horde or Alliance with Blackwater,
+// never Horde with Alliance. A fraction (0.2 = 20%), or null with no tradeable pair listed.
+function tradeSpread(r) {
+  let best = null;
+  for (const a of state.houses) for (const b of state.houses) {
+    if (!canTrade(a, b)) continue;
+    const pa = r.per[a.idx]?.[1], pb = r.per[b.idx]?.[1];
+    if (pa > 0 && pb > 0) best = Math.max(best ?? 0, pb / pa - 1);
+  }
+  return best;
+}
 // ---------- ticker ----------
 // Most-listed items, with market value in the first house that lists it and the spread across houses.
 function renderTicker() {
@@ -191,8 +202,8 @@ function renderTicker() {
   document.getElementById("ticker").innerHTML = top.map(r => {
     const first = r.per.findIndex(Boolean);
     const prices = r.per.map(p => p ? p[1] : null).filter(v => v != null);
-    const lo = Math.min(...prices), hi = Math.max(...prices);
-    const spread = lo > 0 && hi > lo ? ` <span class="dim">SPREAD ${Math.round((hi / lo - 1) * 100)}%</span>` : "";
+    const sp = tradeSpread(r);
+    const spread = sp > 0 ? ` <span class="dim" title="Largest market-value gap between houses that can trade (Horde or Alliance with Blackwater)">SPREAD ${Math.round(sp * 100)}%</span>` : "";
     return `<span><span class="t-name">${esc(r.name)}</span> ${money(prices[0])} ${chgText(r.chg[first])}${spread}</span><span class="sep" aria-hidden="true">│</span>`;
   }).join("");
 }
@@ -308,10 +319,7 @@ function filterTests() {
     tests.push(r => hi != null ? ok(r.chg[hi]) : vis.some(i => ok(r.chg[i])));
   }
   const spread = fNum("f-spread");
-  if (spread != null) tests.push(r => {
-    const m = listed(r).map(i => r.per[i][1]).filter(v => v > 0);
-    return m.length >= 2 && (Math.max(...m) / Math.min(...m) - 1) * 100 >= spread;
-  });
+  if (spread != null) tests.push(r => (tradeSpread(r) ?? -1) * 100 >= spread);
   return tests;
 }
 function fillSubtypes() {
@@ -487,13 +495,17 @@ function renderInvest() {
 }
 
 // ---------- faction gaps ----------
+// Horde and Alliance can't trade with each other: every route runs through neutral Blackwater.
+const canTrade = (a, b) => a !== b && (a.name === "Blackwater" || b.name === "Blackwater");
+// Route: "horde" = Horde ↔ Blackwater, "alliance" = Alliance ↔ Blackwater, "all" = either.
+const routeHouses = route => state.houses.filter(h => route === "all" || h.name === "Blackwater" || h.name.toLowerCase() === route);
 function computeGaps(route, minQty, buyId = "any", sellId = "any") {
-  const houses = state.houses.filter(h => route === "all" || h.name !== "Alliance");
+  const houses = routeHouses(route);
   const out = [];
   for (const r of state.rows) {
     let best = null;
     for (const b of houses) for (const s of houses) {
-      if (b === s) continue;
+      if (!canTrade(b, s)) continue;
       if ((buyId !== "any" && String(b.id) !== buyId) || (sellId !== "any" && String(s.id) !== sellId)) continue;
       const pb = r.per[b.idx], ps = r.per[s.idx];
       if (!pb || !ps || ps[3] < minQty) continue;
@@ -507,12 +519,15 @@ function computeGaps(route, minQty, buyId = "any", sellId = "any") {
 // Route direction: "Buy from" and "Sell to" pickers, limited to the tab's houses (and the route).
 function fillGapDir() {
   const route = document.getElementById("gap-route").value;
-  const hs = state.houses.filter(h => route === "all" || h.name !== "Alliance");
+  const hs = routeHouses(route);
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem("gapDir") || "{}"); } catch { saved = {}; }
+  // Sell to only offers houses the chosen Buy from house can trade with (Blackwater for Horde or Alliance).
   for (const [id, key] of [["gap-buy", "buy"], ["gap-sell", "sell"]]) {
     const sel = document.getElementById(id), keep = sel.options.length ? sel.value : (saved[key] || "any");
-    sel.innerHTML = `<option value="any">Any house</option>` + hs.map(h => `<option value="${h.id}" title="${esc(houseTitle(h))}">${esc(h.name)}</option>`).join("");
+    const buyH = key === "sell" ? hs.find(h => String(h.id) === document.getElementById("gap-buy").value) : null;
+    const opts = buyH ? hs.filter(h => canTrade(buyH, h)) : hs;
+    sel.innerHTML = `<option value="any">Any house</option>` + opts.map(h => `<option value="${h.id}" title="${esc(houseTitle(h))}">${esc(h.name)}</option>`).join("");
     sel.value = [...sel.options].some(o => o.value === keep) ? keep : "any";
   }
 }
@@ -528,7 +543,7 @@ function renderGaps() {
       <td>${swatch(g.b)}${esc(g.b.name)}</td><td class="num">${money(g.buy)}</td>
       <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="num">${money(g.sell)}</td>
       <td class="num good">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td></tr>`).join("") ||
-    `<tr><td colspan="7" class="dim">${buy !== "any" && buy === sell ? "Buy from and Sell to are the same house. Pick two different houses, or Any." : "No profitable gaps right now with these filters."}</td></tr>`;
+    `<tr><td colspan="7" class="dim">${routeHouses(route).length < 2 || !routeHouses(route).some(h => h.name === "Blackwater") ? "Every route goes through Blackwater: turn Blackwater on in Houses above, with Horde or Alliance." : "No profitable gaps right now with these filters."}</td></tr>`;
   // Side panel: best margins on the Horde route, at least 5 listed where you sell.
   const side = computeGaps("horde", 5).sort((x, y) => y.margin - x.margin).slice(0, 8);
   document.getElementById("side-flips").innerHTML = side.map(g =>
@@ -542,6 +557,28 @@ async function history(id) {
   const shard = id % (state.meta.shards || 64);
   if (!state.shards[shard]) state.shards[shard] = getJSON(`data/history/${shard}.json`).catch(() => ({}));
   return (await state.shards[shard])[id] || {};
+}
+// In-game tooltip text (collector/tooltips.py), loaded on first use: binding, stats, effects, levels, flavour.
+let tooltipsP = null;
+async function renderTooltip(id, wiki) {
+  const el = document.getElementById("item-tip");
+  if (!el) return;
+  tooltipsP ||= getJSON("data/tooltips.json").catch(() => ({}));
+  const tips = await tooltipsP;
+  if (state.detailId !== id) return;
+  const t = tips[id];
+  const lines = t?.l || [];
+  const line = ([k, text]) => {
+    const cols = String(text).split("\t");
+    const inner = cols.length > 1 ? `<span>${esc(cols[0])}</span><span>${esc(cols[1])}</span>` : esc(text);
+    return `<div class="tl tl-${esc(k)}${cols.length > 1 ? " two" : ""}">${k === "f" ? `“${inner}”` : inner}</div>`;
+  };
+  if (!lines.length) {
+    el.innerHTML = `<p class="note">No in-game description in Blizzard's Forever item data for this item yet. <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">See it on Wowhead ↗</a></p>`;
+    return;
+  }
+  el.innerHTML = lines.map(line).join("") +
+    (t.s === "u" ? `<p class="note">Blizzard's Forever item data has no record of this item; levels from Umbral Market. <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">Full tooltip on Wowhead ↗</a></p>` : "");
 }
 // Wowhead's WoW Forever database: item pages describe the item as it exists in Forever.
 const wikiUrl = id => `https://www.wowhead.com/forever/item=${encodeURIComponent(id)}`;
@@ -571,6 +608,7 @@ async function openDetail(id) {
       <div><h2 id="detail-title" class="q-${esc(r.quality)}">${esc(r.name)}</h2>
         <div class="meta">${id}${sub ? " · " + esc(sub) : ""} · ${units.toLocaleString()} units in <span class="market-tag-inline" title="${esc(state.houses.map(houseTitle).join("\n"))}">${esc(marketLabel())}</span> · <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">Wowhead ↗</a></div></div>
       <span style="margin-left:auto">${starBtn(id)}</span></div>
+    <div class="item-tip" id="item-tip" aria-label="In-game tooltip"></div>
     <div class="stat-row">${stats}</div>
     ${investNote(id)}
     <div class="detail-grid">
@@ -614,6 +652,7 @@ async function openDetail(id) {
         <div id="heat"><p class="note">Loading…</p></div>
       </section>`;
   document.getElementById("detail").showModal();
+  renderTooltip(id, wiki);
   // Opening another item while this one's history loads must not wire this item's chart to that window.
   const token = state.detailToken = (state.detailToken || 0) + 1;
   state.redrawDetail = null;
@@ -841,7 +880,7 @@ function investNote(id) {
     ${launchPanel(id)}`;
 }
 
-// Best route for this item across every house pair, plus the best Horde-only one if different.
+// Best route for this item (always through Blackwater), plus the best Horde ↔ Blackwater one if different.
 function flipCalc(r) {
   const best = route => computeGaps(route, 1).find(g => g.r.id === r.id);
   const any = best("all"), horde = best("horde");
@@ -855,8 +894,8 @@ function flipCalc(r) {
       <div class="line total"><span>Net per unit</span><span class="good">+${money(g.profit)} · ${Math.round(g.margin * 100)}%</span></div>
     </div>`;
   const sameRoute = horde && horde.b === any.b && horde.s === any.s;
-  return block(any, "Best route") + (horde && !sameRoute ? block(horde, "Horde only") : "") +
-    `<p class="note">Deposit and how fast it sells aren't counted.</p>`;
+  return block(any, "Best route") + (horde && !sameRoute ? block(horde, "Horde ↔ Blackwater") : "") +
+    `<p class="note">Horde and Alliance can't trade directly, so routes only run through Blackwater. Deposit and how fast it sells aren't counted.</p>`;
 }
 
 function seriesFor(hist, range) {

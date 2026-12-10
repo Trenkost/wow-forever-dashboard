@@ -342,3 +342,14 @@ label[title], .panel-head[title] { cursor: help; }
 .house-filter .legend { flex-wrap: wrap; gap: 6px; }
 .house-filter .src-note { font-size: 11px; }
 .realm { margin-right: 10px; }
+
+/* In-game tooltip under the item name */
+.item-tip { margin: 8px 0 4px; padding: 8px 10px; max-width: 520px; border: 1px solid var(--border); background: var(--surface-1); font-size: 12.5px; line-height: 1.45; }
+.item-tip:empty { display: none; }
+.item-tip .tl { color: var(--text-primary); }
+.item-tip .tl.two { display: flex; justify-content: space-between; gap: 16px; }
+.item-tip .tl-sp { color: #1eff00; }
+.item-tip .tl-i { color: var(--text-secondary); }
+.item-tip .tl-f, .item-tip .tl-set { color: #ffd100; }
+.item-tip .tl-set { margin-top: 6px; }
+.item-tip .note { margin: 4px 0 0; }
