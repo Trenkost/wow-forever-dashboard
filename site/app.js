@@ -1555,6 +1555,8 @@ async function renderCraft() {
 }
 
 // ---------- wiring ----------
+// Phones: start with the filters folded so the table is on the first screen.
+if (window.matchMedia?.("(max-width: 700px)").matches) document.getElementById("filters").open = false;
 const tabButtons = document.querySelectorAll('.tabs [role="tab"]');
 function showView(btn) {
   tabButtons.forEach(x => x.setAttribute("aria-selected", x === btn));
