@@ -11,7 +11,7 @@ const state = {
   sort: { key: "units", dir: -1 }, metric: 1, shown: 100,
   shards: {}, watch: new Set(JSON.parse(localStorage.getItem("watch") || "[]")),
   chartHidden: new Set(JSON.parse(localStorage.getItem("chartHidden") || "[]")), // house ids (as strings) and "classic"
-  // Houses each tab (F1-F5) shows, by view name: house ids. Missing = all houses of the region and ruleset.
+  // Houses each tab (F1-F6) shows, by view name: house ids. Missing = all houses of the region and ruleset.
   tabHouses: JSON.parse(localStorage.getItem("tabHouses") || "{}"), view: "prices", allHouses: [], rowsAll: [],
   // Extra panes under the item price chart: listing volume (on by default) and RSI (off by default).
   chartPanes: JSON.parse(localStorage.getItem("chartPanes") || '{"volume":true,"rsi":false}'),
@@ -242,6 +242,7 @@ function rerenderAll() {
   }
   fillHouseFilter(); renderPriceHouses(); onFiltersChanged();
   renderTicker(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket(); renderMarketHeat();
+  if (state.view === "sectors") renderSectors();
   if (state.view === "craft" || (state.craft && !state.craft.missing)) renderCraft();
   const d = document.getElementById("detail");
   if (d.open && state.detailId != null) openDetail(state.detailId);
@@ -249,7 +250,7 @@ function rerenderAll() {
 function swatch(h) { return `<span class="sw" style="background:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"></span>`; }
 function starBtn(id, big) {
   const on = state.watch.has(id);
-  if (big) return `<button class="star star-big ${on ? "on" : ""}" data-star="${id}" data-big="1" aria-pressed="${on}" title="${on ? "Remove from" : "Add to"} watchlist (F3)">${on ? "★ On watchlist" : "☆ Add to watchlist"}</button>`;
+  if (big) return `<button class="star star-big ${on ? "on" : ""}" data-star="${id}" data-big="1" aria-pressed="${on}" title="${on ? "Remove from" : "Add to"} watchlist (W)">${on ? "★ On watchlist" : "☆ Add to watchlist"}</button>`;
   return `<button class="star ${on ? "on" : ""}" data-star="${id}" aria-label="${on ? "Remove from" : "Add to"} watchlist">${on ? "★" : "☆"}</button>`;
 }
 
@@ -276,17 +277,197 @@ function tradeSpread(r) {
   }
   return best;
 }
+// ---------- sector map ----------
+// A stock-style heat map: item classes are sectors, subclasses sub-sectors, items constituents.
+// Tile size = market value listed (market value × units) or gold traded a day (sold a day × market value);
+// colour = 24h change weighted by market value. Uses the Sectors tab's houses.
+const SEC = { path: [], sort: "cap", dir: -1, hl: null, MAX_KIDS: 40, MAX_ROWS: 400 };
+function sectorRows() {
+  const hs = state.houses;
+  const out = [];
+  for (const r of state.rows) {
+    if (r.base) continue;
+    let units = 0, cap = 0, sold = 0, vol = 0, wchg = 0, wsum = 0, wthru = 0, tsum = 0;
+    for (const h of hs) {
+      const p = r.per[h.idx];
+      if (!p) continue;
+      units += p[3]; cap += p[1] * p[3];
+      const c = liqOf(r, h);
+      if (c) { sold += c[0]; vol += c[0] * p[1]; if (c[1] != null) { wthru += c[1] * c[0]; tsum += c[0]; } }
+      const ch = r.chg[h.idx];
+      if (ch != null) { wchg += ch * p[1] * p[3]; wsum += p[1] * p[3]; }
+    }
+    if (!units) continue;
+    out.push({ r, name: r.name, cls: r.cls || "Other", sub: r.sub || r.cls || "Other", units, cap, sold, vol, hour: sold / 24,
+      price: cap / units, chg: wsum ? wchg / wsum : null, thru: tsum ? wthru / tsum : null });
+  }
+  return out;
+}
+function secTree(rs) {
+  const d = SEC.path.length;
+  const inPath = rs.filter(x => (d < 1 || x.cls === SEC.path[0]) && (d < 2 || x.sub === SEC.path[1]));
+  const groups = new Map();
+  for (const x of inPath) {
+    const g = d === 0 ? x.cls : x.sub, k = d === 0 ? x.sub : x.name;
+    if (!groups.has(g)) groups.set(g, new Map());
+    const kids = groups.get(g);
+    if (!kids.has(k)) kids.set(k, []);
+    kids.get(k).push(x);
+  }
+  return { inPath, groups };
+}
+function squarify(vals, x, y, w, h) {
+  const total = vals.reduce((a, v) => a + v.v, 0), out = [];
+  if (total <= 0 || w <= 0 || h <= 0) return out;
+  const items = vals.filter(v => v.v > 0).map(v => ({ ...v, a: v.v / total * w * h })).sort((a, b) => b.a - a.a);
+  let i = 0;
+  while (i < items.length) {
+    const short = Math.min(w, h), row = [items[i]];
+    let j = i + 1;
+    const worst = r => { const s = r.reduce((a, v) => a + v.a, 0); return Math.max(short * short * r[0].a / (s * s), s * s / (short * short * r[r.length - 1].a)); };
+    while (j < items.length && worst([...row, items[j]]) <= worst(row)) row.push(items[j++]);
+    const thick = row.reduce((a, v) => a + v.a, 0) / short;
+    let off = 0;
+    for (const v of row) {
+      const len = v.a / thick;
+      out.push(w >= h ? { ...v, x, y: y + off, w: thick, h: len } : { ...v, x: x + off, y, w: len, h: thick });
+      off += len;
+    }
+    if (w >= h) { x += thick; w -= thick; } else { y += thick; h -= thick; }
+    i = j;
+  }
+  return out;
+}
+function secColor(c) {
+  const t = Math.max(-1, Math.min(1, (c ?? 0) / 6));
+  const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+  return `rgb(${t >= 0 ? mix([42, 42, 42], [31, 157, 91], t) : mix([42, 42, 42], [179, 38, 45], -t)})`;
+}
+const secFit = (t, w, cw) => t.length * cw <= w ? t : w < cw * 4 ? "" : t.slice(0, Math.max(1, Math.floor(w / cw) - 1)) + "…";
+const secGold = c => { const g = c / 10000; return g >= 1e6 ? `${(g / 1e6).toFixed(2)}M g` : g >= 1e4 ? `${(g / 1e3).toFixed(1)}k g` : moneyShort(c); };
+function drawSectors(rs) {
+  const svg = document.getElementById("sec-svg"), W = svg.clientWidth, H = svg.clientHeight;
+  if (!W || !H) return;
+  const m = document.getElementById("sec-size").value, { groups } = secTree(rs), depth = SEC.path.length;
+  const sum = xs => xs.reduce((a, x) => a + x[m], 0);
+  const chgOf = xs => { const c = xs.reduce((a, x) => a + (x.chg != null ? x.cap : 0), 0); return c ? xs.reduce((a, x) => a + (x.chg ?? 0) * x.cap, 0) / c : null; };
+  let html = "";
+  for (const g of squarify([...groups].map(([name, kids]) => ({ name, kids, v: sum([...kids.values()].flat()) })), 0, 0, W, H)) {
+    const head = g.h > 40 && g.w > 60 ? 18 : 0;
+    html += `<rect class="grp" x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}"/>`;
+    if (head) html += `<g class="tile" data-g="${esc(g.name)}" tabindex="0"><rect class="grp-h" x="${g.x + 1}" y="${g.y + 1}" width="${Math.max(0, g.w - 2)}" height="${head}"/><text x="${g.x + 6}" y="${g.y + 13}" class="grp-t">${esc(secFit(g.name.toUpperCase(), g.w - 12, 6.6))}</text></g>`;
+    let kids = [...g.kids].map(([name, xs]) => ({ name, xs, v: sum(xs), chg: chgOf(xs) })).sort((a, b) => b.v - a.v);
+    if (kids.length > SEC.MAX_KIDS) {
+      const rest = kids.slice(SEC.MAX_KIDS - 1).flatMap(k => k.xs);
+      kids = [...kids.slice(0, SEC.MAX_KIDS - 1), { name: `Other (${rest.length})`, xs: rest, v: sum(rest), chg: chgOf(rest), other: true }];
+    }
+    for (const k of squarify(kids, g.x + 1, g.y + 1 + head, g.w - 2, g.h - 2 - head)) {
+      const big = Math.min(k.w, k.h) > 30 && k.w > 46, fs = Math.max(10, Math.min(18, Math.sqrt(k.w * k.h) / 9));
+      const label = big ? `<text x="${k.x + k.w / 2}" y="${k.y + k.h / 2 - 2}" text-anchor="middle" class="t1" font-size="${fs}">${esc(secFit(k.name, k.w - 8, fs * .62))}</text><text x="${k.x + k.w / 2}" y="${k.y + k.h / 2 + fs * .95}" text-anchor="middle" class="t2" font-size="${Math.max(10, fs * .72)}">${k.chg == null ? "–" : `${k.chg >= 0 ? "+" : ""}${k.chg.toFixed(2)}%`}</text>` : "";
+      const item = depth >= 1 && !k.other ? k.xs[0].r.id : null;
+      const hl = SEC.hl != null && k.xs.some(x => x.r.id === SEC.hl) ? ` class="hl"` : "";
+      html += `<g class="tile" data-g="${esc(g.name)}"${depth === 0 ? ` data-k="${esc(k.name)}"` : ""}${item != null ? ` data-open="${item}"` : ""} data-tip="${esc(JSON.stringify([k.name, k.v, k.chg, k.xs.length]))}" tabindex="0"><rect${hl} x="${k.x}" y="${k.y}" width="${Math.max(0, k.w)}" height="${Math.max(0, k.h)}" fill="${secColor(k.chg)}"/>${label}</g>`;
+    }
+  }
+  svg.innerHTML = html;
+}
+const SEC_COLS = [["name", "Item"], ["price", "Price"], ["cap", "Mkt value"], ["vol", "Traded/day"], ["sold", "Sold/day"], ["hour", "Sold/h"], ["chg", "24h Δ"], ["thru", "Sell-thru"]];
+function renderSectors() {
+  if (state.view !== "sectors") return;
+  const rs = sectorRows(), { inPath } = secTree(rs);
+  const k = SEC.sort, dir = SEC.dir;
+  const list = inPath.slice().sort((a, b) => k === "name" ? dir * a.name.localeCompare(b.name) : (a[k] ?? -Infinity) === (b[k] ?? -Infinity) ? 0 : dir * ((a[k] ?? -Infinity) - (b[k] ?? -Infinity)));
+  const t = document.getElementById("sec-table");
+  t.tHead.innerHTML = `<tr>${SEC_COLS.map(([key, label]) => `<th class="${key === "name" ? "" : "num"}" data-sec-sort="${key}"${key === k ? ` aria-sort="${dir > 0 ? "ascending" : "descending"}"` : ""}>${label}${key === k ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
+  const dash = `<span class="dim">–</span>`;
+  t.tBodies[0].innerHTML = list.slice(0, SEC.MAX_ROWS).map(x => `<tr data-id="${x.r.id}" data-sec-hl="${x.r.id}"${x.r.id === SEC.hl ? ` class="hl"` : ""}><td>${itemCell(x.r)}</td>
+    <td class="num">${money(Math.round(x.price))}</td><td class="num">${secGold(x.cap)}</td><td class="num">${x.sold ? secGold(x.vol) : dash}</td>
+    <td class="num">${x.sold ? velText(x.sold) : dash}</td><td class="num">${x.sold ? velText(x.hour) : dash}</td><td class="num">${x.chg == null ? dash : chgText(x.chg)}</td>
+    <td class="num">${x.thru == null ? dash : Math.round(x.thru * 100) + "%"}</td></tr>`).join("") || `<tr><td colspan="8" class="dim">No items listed in these houses.</td></tr>`;
+  document.getElementById("sec-count").textContent = `${list.length.toLocaleString()} items · ${secGold(list.reduce((a, x) => a + x.cap, 0))}${list.length > SEC.MAX_ROWS ? ` · top ${SEC.MAX_ROWS} shown` : ""}`;
+  document.getElementById("sec-crumbs").innerHTML = [`<button type="button" class="fk" data-sec-path="0">All sectors</button>`, ...SEC.path.map((p, i) => `<span class="dim">›</span><button type="button" class="fk" data-sec-path="${i + 1}">${esc(p)}</button>`)].join("");
+  drawSectors(rs);
+}
+{
+  const svg = document.getElementById("sec-svg"), tip = document.getElementById("sec-tip");
+  const drill = t => {
+    if (t.dataset.open) return;   // item tiles open the item window (document click handler)
+    const g = t.dataset.g, k = t.dataset.k;
+    if (SEC.path.length === 0) SEC.path = k != null ? [g, k] : [g];
+    else if (SEC.path.length === 1) SEC.path = [SEC.path[0], g];
+    SEC.hl = null; renderSectors();
+  };
+  svg.addEventListener("click", e => { const t = e.target.closest(".tile"); if (t) drill(t); });
+  svg.addEventListener("keydown", e => { if (e.key === "Enter") { const t = e.target.closest(".tile"); if (t?.dataset.open) openDetail(toId(t.dataset.open)); else if (t) drill(t); } });
+  svg.addEventListener("mousemove", e => {
+    const t = e.target.closest("[data-tip]");
+    if (!t) { tip.style.display = "none"; return; }
+    const [name, v, chg, n] = JSON.parse(t.dataset.tip), m = document.getElementById("sec-size").value;
+    tip.innerHTML = `<b>${esc(name)}</b><div><span>${m === "cap" ? "Market value" : "Traded a day"}</span><span>${secGold(v)}</span></div><div><span>24h</span>${chg == null ? "–" : chgText(chg)}</div>${n > 1 ? `<div><span>Items</span><span>${n.toLocaleString()}</span></div>` : ""}`;
+    tip.style.display = "block";
+    tip.style.left = Math.min(e.clientX + 14, innerWidth - 290) + "px"; tip.style.top = (e.clientY + 14) + "px";
+  });
+  svg.addEventListener("mouseleave", () => tip.style.display = "none");
+  document.getElementById("sec-crumbs").addEventListener("click", e => { const b = e.target.closest("[data-sec-path]"); if (b) { SEC.path = SEC.path.slice(0, +b.dataset.secPath); SEC.hl = null; renderSectors(); } });
+  document.getElementById("sec-table").addEventListener("click", e => {
+    const th = e.target.closest("th[data-sec-sort]");
+    if (th) { const key = th.dataset.secSort; SEC.dir = SEC.sort === key ? -SEC.dir : (key === "name" ? 1 : -1); SEC.sort = key; renderSectors(); }
+  });
+  // Hovering a row outlines its tile on the map.
+  document.getElementById("sec-table").addEventListener("mouseover", e => {
+    const tr = e.target.closest("tr[data-sec-hl]"), id = tr ? toId(tr.dataset.secHl) : null;
+    if (id !== SEC.hl) { SEC.hl = id; drawSectors(sectorRows()); }
+  });
+  document.getElementById("sec-size").onchange = () => drawSectors(sectorRows());
+  const secRO = new ResizeObserver(() => { if (state.view === "sectors" && state.rows) drawSectors(sectorRows()); });
+  secRO.observe(svg);
+}
+
 // ---------- ticker ----------
-// Most-listed items, with market value in the first house that lists it and the spread across houses.
+// Sector tape, like stock sectors: item categories (subclass, else class) ranked by "market cap",
+// the gold traded a day in the shown houses (units sold a day × market value, liquidity.json),
+// or the gold listed (market value × units) while there's no sales data. The top 5 sectors each get
+// a header with their cap-weighted 24h change, then their 5 biggest 24h movers. Scrolls; hover pauses.
+const SECTORS = 5, MOVERS = 5;
+function sectorTape() {
+  const hs = state.houses, haveLiq = !!state.liq;
+  const sectors = new Map();
+  for (const r of state.rows) {
+    if (r.base) continue;   // suffix variants are already inside their base item
+    let cap = 0, wchg = 0, wsum = 0;
+    for (const h of hs) {
+      const p = r.per[h.idx];
+      if (!p) continue;
+      const sold = haveLiq ? (liqOf(r, h)?.[0] ?? 0) : 0;
+      const c = (haveLiq ? sold : p[3]) * p[1];
+      cap += c;
+      const ch = r.chg[h.idx];
+      if (ch != null && c > 0) { wchg += ch * c; wsum += c; }
+    }
+    if (cap <= 0) continue;
+    const name = r.sub || r.cls || "Other";
+    const sec = sectors.get(name) || { name, cap: 0, wchg: 0, wsum: 0, items: [] };
+    sec.cap += cap; sec.wchg += wchg; sec.wsum += wsum;
+    const listed = hs.reduce((n, h) => n + (r.per[h.idx]?.[3] || 0), 0);
+    if (wsum > 0 && listed >= 5) sec.items.push({ r, cap, chg: wchg / wsum });
+    sectors.set(name, sec);
+  }
+  return [...sectors.values()].sort((x, y) => y.cap - x.cap).slice(0, SECTORS).map(sec => ({
+    ...sec, chg: sec.wsum ? sec.wchg / sec.wsum : null,
+    movers: sec.items.sort((x, y) => Math.abs(y.chg) - Math.abs(x.chg)).slice(0, MOVERS),
+  }));
+}
 function renderTicker() {
-  const top = state.rows.slice().sort((a, b) => b.units - a.units).slice(0, 12);
-  document.getElementById("ticker").innerHTML = top.map(r => {
-    const first = r.per.findIndex(Boolean);
-    const prices = r.per.map(p => p ? p[1] : null).filter(v => v != null);
-    const sp = tradeSpread(r);
-    const spread = sp > 0 ? ` <span class="dim" title="Largest market-value gap between houses that can trade (Horde or Alliance with Blackwater)">SPREAD ${Math.round(sp * 100)}%</span>` : "";
-    return `<span><span class="t-name">${esc(r.name)}</span> ${money(prices[0])} ${chgText(r.chg[first])}${spread}</span><span class="sep" aria-hidden="true">│</span>`;
-  }).join("");
+  const el = document.getElementById("ticker");
+  const secs = sectorTape(), basis = state.liq ? "traded a day" : "listed";
+  const capText = c => { const g = c / 10000; return g >= 1e6 ? `${(g / 1e6).toFixed(1)}M g` : g >= 1e3 ? `${(g / 1e3).toFixed(1)}k g` : moneyShort(c); };
+  const run = secs.map(sec =>
+    `<span class="t-sector" title="${esc(`${sec.name}: ${capText(sec.cap)} ${basis} in ${state.houses.map(h => h.name).join(", ")}. 24h change weighted by each item's share.`)}">${esc(sec.name)} <span class="dim">${capText(sec.cap)}</span> ${chgText(sec.chg)}</span>` +
+    sec.movers.map(m => `<a href="#" class="t-item" data-open="${m.r.id}"><span class="t-name">${esc(m.r.name)}</span> ${money(m.r.per[state.houses.find(h => m.r.per[h.idx])?.idx]?.[1])} ${chgText(m.chg)}</a>`).join("") +
+    `<span class="sep" aria-hidden="true">│</span>`).join("");
+  if (!run) { el.innerHTML = ""; return; }
+  // Two copies side by side: the tape moves left by one copy's width, then loops seamlessly.
+  el.innerHTML = `<div class="tape" style="--dur:${Math.max(30, secs.length * 14)}s"><div class="tape-run">${run}</div><div class="tape-run" aria-hidden="true">${run}</div></div>`;
 }
 
 // ---------- movers ----------
@@ -1729,12 +1910,17 @@ function showView(btn) {
   if (btn.dataset.view === "watch") renderWatch();
   if (btn.dataset.view === "invest") renderInvest();
   if (btn.dataset.view === "craft") renderCraft();
+  if (btn.dataset.view === "flips") renderSpreads();
+  if (btn.dataset.view === "sectors") renderSectors();
 }
 tabButtons.forEach(b => b.onclick = () => showView(b));
 document.addEventListener("keydown", e => {
-  const fk = { F1: 0, F2: 1, F3: 2, F4: 3, F5: 4 }[e.key];
-  if (fk != null && tabButtons[fk] && !document.getElementById("detail").open) { e.preventDefault(); showView(tabButtons[fk]); return; }
+  // F1–F6 by tab name; the Watchlist sits leftmost with W as its key.
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
+  const view = { F1: "prices", F2: "flips", F3: "gaps", F4: "craft", F5: "invest", F6: "sectors" }[e.key]
+    || ((e.key === "w" || e.key === "W") && !typing && !e.ctrlKey && !e.metaKey && !e.altKey ? "watch" : null);
+  const tab = view && [...tabButtons].find(b => b.dataset.view === view);
+  if (tab && !document.getElementById("detail").open) { e.preventDefault(); showView(tab); return; }
   if (e.key === "/" && !typing && !document.getElementById("detail").open) {
     e.preventDefault(); document.getElementById("search").focus();
   }
