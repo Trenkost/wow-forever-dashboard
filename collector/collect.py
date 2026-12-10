@@ -715,6 +715,7 @@ def main() -> int:
     import variants
     vhistory: dict = state["vhistory"]
     suffix_names = variants.load_names(state["variants"])
+    suffix_items = variants.known_items(state["variants"])
     vstats_by_house: dict[int, dict | None] = {}
     vladders: dict[int, dict] = {}
 
@@ -809,7 +810,7 @@ def main() -> int:
             blend_market(stats, history, hid, hour // 24, hours_by_house.get(hid, 0))
             # The same, per random-suffix variant ("Woven Pants of the Bear"), in vhistory.
             try:
-                vauctions = variants.variant_auctions(auctions)
+                vauctions = variants.variant_auctions(auctions, suffix_items)
                 vstats = item_stats(vauctions)
                 vladders[hid] = crafting.ladders(vauctions)
                 if args.listings_cache:
@@ -1112,6 +1113,12 @@ def main() -> int:
                                        "items": vlatest, "trends": vtrends})
     for i in range(SHARDS):
         write_json(out / "vhistory" / f"{i}.json", vhistory.get(i, {}))
+    # Item level as a 6th field, from the tooltip lines: the site shows it where two
+    # entries would otherwise read the same.
+    for k, info in items.items():
+        lvl = variants.item_level(tips.get(k))
+        if lvl:
+            items[k] = info[:5] + [lvl]
     write_json(out / "items.json", items)
     write_json(out / "items_missing.json", missing)
     write_json(out / "tooltips.json", tips)

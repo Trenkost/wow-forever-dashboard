@@ -77,14 +77,42 @@ def base_id(key) -> int:
     return int(str(key).split(":")[0])
 
 
-def variant_auctions(auctions: list[dict]) -> list[dict]:
-    """The suffixed listings only, each with its item id replaced by the variant key."""
+def variant_auctions(auctions: list[dict], known: set[int] | None = None) -> list[dict]:
+    """Listings of gear that rolls suffixes, each with its item id replaced by the variant key.
+    Suffixed listings key as "<item>:<bonus>"; listings of the same items without a suffix key
+    as "<item>:0", so every listing of a suffix item belongs to exactly one variant. An item
+    counts as suffix gear when it has a suffixed listing now or is in `known` (earlier runs),
+    so a plain listing doesn't flip between keys hour to hour."""
+    suffix_items = set(known or ())
+    for a in auctions:
+        if variant_key(a.get("item") or {}):
+            suffix_items.add(int(a["item"]["id"]))
     out = []
     for a in auctions:
-        key = variant_key(a.get("item") or {})
+        item = a.get("item") or {}
+        key = variant_key(item)
+        if key is None and item.get("id") is not None and int(item["id"]) in suffix_items \
+                and not item.get("bonus_lists"):
+            key = f"{int(item['id'])}:0"
         if key:
             out.append({**a, "item": {"id": key}})
     return out
+
+
+def known_items(published: dict | None) -> set[int]:
+    """Base items with suffix variants in the published variants.json."""
+    return {base_id(k) for k in ((published or {}).get("items") or {}) if not str(k).endswith(":0")}
+
+
+def item_level(tip: dict | None) -> int | None:
+    """Item level from an item's tooltip lines ("Item Level 50"), if there is one."""
+    for kind, text in (tip or {}).get("l") or []:
+        if kind == "i" and str(text).startswith("Item Level "):
+            try:
+                return int(str(text).split()[2])
+            except (IndexError, ValueError):
+                return None
+    return None
 
 
 def names_from_umbral(payload: dict) -> dict[int, str]:
