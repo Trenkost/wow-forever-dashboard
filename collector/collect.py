@@ -403,7 +403,7 @@ LADDER_LEVELS = 25  # price levels of current listings kept per item and house
 
 
 def track_velocity(history: dict, cache: dict, coverage: dict, hid: int, auctions: list[dict],
-                   last_mod: str | None, hour: int) -> None:
+                   last_mod: str | None, hour: int, market: dict | None = None) -> None:
     import velocity
     snap = velocity.snapshot_hour(last_mod, hour)
     prev = cache.get(hid)
@@ -417,6 +417,8 @@ def track_velocity(history: dict, cache: dict, coverage: dict, hid: int, auction
         return
     day = snap // 24
     velocity.add_coverage(coverage, hid, day)
+    if market is not None:
+        velocity.add_market(market, hid, day, flows)
     for item_id, flow in flows.items():
         entry = history[item_id % SHARDS].setdefault(str(item_id), {}).setdefault(str(hid), {})
         velocity.merge_rows(entry, day, flow)
@@ -501,6 +503,7 @@ def main() -> int:
     import velocity
     cache = velocity.load_cache(args.listings_cache)
     coverage = dict(meta.get("velocity") or {})
+    market = dict(meta.get("market") or {})
     ladders_by_house: dict[int, dict] = {}
     recipe_book = {}
     if args.base_url and meta:
@@ -540,7 +543,7 @@ def main() -> int:
             ladders_by_house[hid] = crafting.ladders(auctions)
             if args.listings_cache:
                 try:
-                    track_velocity(history, cache, coverage, hid, auctions, last_mod, hour)
+                    track_velocity(history, cache, coverage, hid, auctions, last_mod, hour, market)
                 except Exception as e:  # velocity is an extra: never let it stop the price update
                     print(f"Velocity for house {hid} failed: {e}", file=sys.stderr)
             print(f"House {hid} {name}: {len(auctions)} listings, {len(stats)} items, "
@@ -559,7 +562,7 @@ def main() -> int:
         meta = {
             "region": args.region, "ruleset": args.ruleset, "updatedAt": now,
             "houses": [house_meta[h] for h, _ in houses if h in house_meta],
-            "shards": SHARDS, "velocity": coverage,
+            "shards": SHARDS, "velocity": coverage, "market": market,
         }
         set_listings(history, ladders_by_house)
         try:
@@ -672,6 +675,17 @@ def main() -> int:
         except Exception as e:
             print(f"Crafting profit failed: {e}", file=sys.stderr)
     velocity.save_cache(args.listings_cache, cache)
+
+    # Gold traded: whole-house daily totals (kept in meta) plus top sellers by gold.
+    try:
+        today = hour // 24
+        top = {}
+        for hid in house_ids:
+            hrs = sum(n for d, n in coverage.get(str(hid), []) if d > today - 7)
+            top[str(hid)] = velocity.top_sellers(history, hid, hrs, today)
+        write_json(out / "market.json", {"houses": house_ids, "hour": hour, "days": meta.get("market") or {}, "top": top})
+    except Exception as e:
+        print(f"Market totals failed: {e}", file=sys.stderr)
 
     write_json(out / "meta.json", meta)
     write_json(out / "trends.json", {"houses": house_ids, "hour": hour, "items": trends})

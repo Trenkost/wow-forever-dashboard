@@ -23,12 +23,13 @@ async function getJSON(path) {
 async function load() {
   const status = document.getElementById("status");
   try {
-    const [meta, latest, items, trends, invest] = await Promise.all([
+    const [meta, latest, items, trends, invest, market] = await Promise.all([
       getJSON("data/meta.json"), getJSON("data/latest.json"), getJSON("data/items.json"),
       getJSON("data/trends.json").catch(() => null), // optional: written by newer collector runs
       getJSON("data/invest.json").catch(() => null),  // optional: investment signals
+      getJSON("data/market.json").catch(() => null),  // optional: gold traded per day
     ]);
-    state.meta = meta; state.latest = latest; state.items = items; state.trends = trends; state.invest = invest;
+    state.meta = meta; state.latest = latest; state.items = items; state.trends = trends; state.invest = invest; state.market = market;
   } catch (e) {
     status.textContent = "No price data yet. The first hourly update hasn't run.";
     return;
@@ -60,7 +61,7 @@ async function load() {
     const n = state.rows.reduce((c, r) => c + (r.per[h.idx] ? 1 : 0), 0);
     return `<span class="h">${swatch(h)}${esc(h.name)} ${h.id} <span class="dim">${n.toLocaleString()} items</span></span>`;
   }).join("") + `<span class="dim">US · NORMAL · UPDATED ${t ? timeAgo(t).toUpperCase() : "UNKNOWN"}</span>`;
-  initFilters(); renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers(); renderInvest();
+  initFilters(); renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket();
 }
 
 // ---------- formatting ----------
@@ -734,7 +735,7 @@ function velocityStats(e, hid) {
   };
   const cut = t.slice(12, 19), watched = cut.reduce((a, b) => a + b, 0);
   return {
-    hours, soldDay: t[0] * perDay, avg: t[0] ? t[1] / t[0] : null, sure: t[2],
+    hours, soldDay: t[0] * perDay, valueDay: t[1] * perDay, avg: t[0] ? t[1] / t[0] : null, sure: t[2],
     through: gone ? t[0] / gone : null, addedDay: t[5] * perDay, cancelledDay: t[4] * perDay, expiredDay: t[3] * perDay,
     sellTime: median(t.slice(6, 12), HOUR_BUCKETS),
     cutTime: median(cut, [...HOUR_BUCKETS, "rarely"]), cut1h: watched ? cut[0] / watched : null,
@@ -749,6 +750,7 @@ function velocityPanel(hist) {
   const txt = v => v == null ? `<span class="dim">–</span>` : esc(v);
   const rows = [
     ["Sold per day", "At least this many units a day. Sales are inferred from listings that vanished or shrank between hourly snapshots.", x => `≥ ${num1(x.soldDay)}`],
+    ["Gold traded per day", "Estimated gold paid per day for the sales counted (sold per day × their prices). A floor, like sales.", x => money(x.valueDay)],
     ["Avg sale price", "Average price per unit of the sales counted", x => x.avg == null ? `<span class="dim">–</span>` : money(x.avg)],
     ["Sell-through", "Units sold out of all units that left the house (sold, expired or cancelled)", x => pctv(x.through)],
     ["Time to sell", "Median time from first seen to sold", x => txt(x.sellTime)],
@@ -776,6 +778,55 @@ function listingsPanel(hist, r) {
       </tbody></table></div>${more}</div>`;
   });
   return `<div class="books">${cols.join("")}</div>`;
+}
+
+// ---------- gold traded (side panel) ----------
+// market.json: days {house: [[day, hours, units, value, sure_units], ...]}, top {house: [[item, copper/day, units/day], ...]}
+function gold(c) { return c == null ? "–" : `${Math.round(c / 10000).toLocaleString()}<span class="gold">g</span>`; }
+function renderMarket() {
+  const el = document.getElementById("side-market");
+  const m = state.market;
+  const sel = document.getElementById("market-house");
+  if (!sel.options.length) sel.innerHTML = `<option value="all">All houses</option>` +
+    state.houses.map(h => `<option value="${h.id}">${esc(h.name)}</option>`).join("");
+  if (!m || !m.days || !Object.keys(m.days).length) {
+    el.innerHTML = `<div class="empty">Starts after two hourly updates with velocity tracking.</div>`;
+    return;
+  }
+  const ids = sel.value === "all" ? state.houses.map(h => String(h.id)) : [sel.value];
+  // Per day: sum each house's estimate (value scaled to 24 h of coverage).
+  const byDay = {};
+  for (const id of ids) for (const [d, hrs, units, value] of m.days[id] || []) {
+    if (!hrs) continue;
+    const x = byDay[d] ||= { d, value: 0, units: 0, hrs: 0, n: 0 };
+    x.value += value * 24 / hrs; x.units += units * 24 / hrs; x.hrs += hrs; x.n += 1;
+  }
+  const today = Math.floor(Date.now() / 86400000);
+  const days = Object.values(byDay).filter(x => x.d > today - 14).sort((a, b) => a.d - b.d);
+  if (!days.length) { el.innerHTML = `<div class="empty">No recent data.</div>`; return; }
+  const last = days[days.length - 1];
+  const full = days.filter(x => x.d < today && x.d > today - 8);
+  const avg = full.length ? full.reduce((s, x) => s + x.value, 0) / full.length : null;
+  const w = 260, h = 64, gap = 2, n = 14, bw = (w - gap * (n - 1)) / n;
+  const max = Math.max(...days.map(x => x.value)) || 1;
+  const dayName = d => new Date(d * 86400000).toLocaleDateString([], { month: "short", day: "numeric", timeZone: "UTC" });
+  const bars = days.map(x => {
+    const i = n - 1 - (today - x.d), bh = Math.max(2, x.value / max * (h - 4));
+    const partial = x.d === today;
+    return `<rect x="${(i * (bw + gap)).toFixed(1)}" y="${(h - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" class="${partial ? "bar partial" : "bar"}"><title>${dayName(x.d)}: about ${Math.round(x.value / 10000).toLocaleString()}g, ${Math.round(x.units).toLocaleString()} units${partial ? " (today, projected from hours so far)" : ""}</title></rect>`;
+  }).join("");
+  const top = ids.length === 1 ? (m.top?.[ids[0]] || []) : null;
+  const name = id => state.items[id]?.[0] || `Item ${id}`;
+  el.innerHTML = `
+    <div class="mkt-nums">
+      <div><div class="sub">${last.d === today ? "Today, projected" : dayName(last.d)}</div><div class="big">${gold(last.value)}</div></div>
+      <div><div class="sub">7-day average</div><div class="big">${avg == null ? `<span class="dim">–</span>` : gold(avg)}</div></div>
+    </div>
+    <svg class="mkt-bars" viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Estimated gold traded per day, last 14 days">${bars}</svg>
+    <div class="mkt-axis dim"><span>${dayName(today - 13)}</span><span>today</span></div>
+    ${top ? `<div class="sub">Top by gold · 7d</div>${top.slice(0, 5).map(([id, v, u]) =>
+      `<div class="mini" data-open="${id}"><span class="name">${esc(name(id))}</span><span class="val">${gold(v)}/day <span class="dim">${u >= 100 ? Math.round(u).toLocaleString() : u} sold</span></span></div>`).join("") || `<div class="empty">None yet.</div>`}` : ""}
+    <p class="note">Estimated from listings that sold between hourly snapshots, so it's a floor. Hover a bar for the day.</p>`;
 }
 
 // ---------- crafting ----------
@@ -856,6 +907,7 @@ document.getElementById("metric").addEventListener("change", e => { state.metric
 document.getElementById("more").onclick = () => { state.shown += 200; renderPrices(); };
 document.getElementById("gap-route").onchange = renderGaps;
 document.getElementById("mover-house").onchange = renderMovers;
+document.getElementById("market-house").onchange = renderMarket;
 document.getElementById("invest-house").onchange = renderInvest;
 document.getElementById("invest-group").onchange = renderInvest;
 document.getElementById("gap-qty").oninput = renderGaps;

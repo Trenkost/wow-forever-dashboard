@@ -239,6 +239,17 @@ kbd { color: var(--amber); font-family: inherit; }
 .same-period dd { margin: 0; color: var(--text-primary); }
 .src { font-size: 10px; text-transform: uppercase; border: 1px solid var(--border); padding: 0 4px; color: var(--text-secondary); }
 .src.wu { border-style: dashed; }
+
+/* gold traded */
+.mkt-nums { display: flex; gap: 16px; padding: 8px 8px 4px; }
+.mkt-nums .big { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mkt-bars { display: block; padding: 4px 8px 0; box-sizing: border-box; }
+.mkt-bars .bar { fill: var(--amber); }
+.mkt-bars .bar.partial { fill: var(--amber); fill-opacity: .45; }
+.mkt-bars .bar:hover { fill-opacity: .8; }
+.mkt-axis { display: flex; justify-content: space-between; font-size: 11px; padding: 2px 8px 6px; }
+#side-market .sub { padding: 4px 8px; color: var(--text-secondary); font-size: 11px; text-transform: uppercase; }
+.mkt-nums .sub { padding: 0 !important; }
 .controls label.check { text-transform: none; display: inline-flex; align-items: center; gap: 6px; }
 .controls label.check input { accent-color: var(--amber); width: 16px; height: 16px; }
 #riser-note { padding: 0; font-size: 11px; }
