@@ -62,6 +62,8 @@ async function load() {
     return `<span class="h">${swatch(h)}${esc(h.name)} ${h.id} <span class="dim">${n.toLocaleString()} items</span></span>`;
   }).join("") + `<span class="dim">US · NORMAL · UPDATED ${t ? timeAgo(t).toUpperCase() : "UNKNOWN"}</span>`;
   initFilters(); renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket();
+  // Market-wide heatmap loads on its own so it never delays the prices.
+  getJSON("data/heatmap.json").then(hm => { state.heat = hm; renderMarketHeat(); }).catch(() => renderMarketHeat());
 }
 
 // ---------- formatting ----------
@@ -488,11 +490,23 @@ async function openDetail(id) {
         <h3 class="panel-head">Flip calc <span>after cut</span></h3>
         ${flipCalc(r)}
       </section>
-    </div>`;
+    </div>
+    <section class="panel heat-panel">
+        <h3 class="panel-head">Price action · hour × day <span>your time zone</span></h3>
+        <div class="chart-controls">
+          <label class="dim">House <select id="heat-house"></select></label>
+          <div class="seg" role="group" aria-label="Measure">
+            <button class="fk" data-heat="day" aria-pressed="true">vs day average</button>
+            <button class="fk" data-heat="hour" aria-pressed="false">hour over hour</button>
+          </div>
+        </div>
+        <div id="heat"><p class="note">Loading…</p></div>
+      </section>`;
   document.getElementById("detail").showModal();
   const hist = await history(id);
   document.getElementById("velocity").innerHTML = velocityPanel(hist);
   document.getElementById("listings").innerHTML = listingsPanel(hist, r);
+  initItemHeat(hist, r);
   let range = "7d";
   const draw = () => drawChart(hist, range);
   body.querySelectorAll("[data-range]").forEach(b => b.onclick = () => {
@@ -716,6 +730,96 @@ function fmtTime(t, span) {
   return span <= 2 * 86400 ? d.toLocaleTimeString([], { hour: "numeric" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
+// ---------- price action heatmaps ----------
+// Cells are { hour: UTC hour index, v: fraction } laid out as local date (rows) x local hour of day (columns).
+function heatColor(v, scale) {
+  if (v == null) return "transparent";
+  const t = Math.max(-1, Math.min(1, v / scale)), a = [0x2b, 0x2a, 0x26];
+  const b = t >= 0 ? [0xe0, 0xb3, 0x41] : [0x4f, 0x86, 0xe0];   // gold = up, blue = down, gray = flat
+  const k = Math.abs(t);
+  return `rgb(${a.map((c, i) => Math.round(c + (b[i] - c) * k)).join(",")})`;
+}
+function heatGrid(cells, { label, compact = false }) {
+  const pctTxt = v => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
+  const vals = cells.map(c => Math.abs(c.v)).sort((a, b) => a - b);
+  if (vals.length < 6) return `<p class="note">Not enough hourly history yet. Each scan adds a point, so this fills in over a day or two.</p>`;
+  // Color scale: 90th percentile of the moves, at least 0.5%, so one spike doesn't wash out the rest.
+  const scale = Math.max(0.005, vals[Math.floor(vals.length * 0.9)]);
+  const days = new Map(), byHour = Array.from({ length: 24 }, () => []);
+  for (const c of cells) {
+    const d = new Date(c.hour * 3600000), key = d.toDateString();
+    if (!days.has(key)) days.set(key, { date: d, v: Array(24).fill(null) });
+    days.get(key).v[d.getHours()] = c.v;
+    byHour[d.getHours()].push(c.v);
+  }
+  const rows = [...days.values()].sort((a, b) => a.date - b.date);
+  const dayLabel = d => d.toLocaleDateString([], compact ? { month: "numeric", day: "numeric" } : { weekday: "short", month: "short", day: "numeric" });
+  const hourLabel = h => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric" });
+  const cell = (v, title) => `<span class="hc" style="background:${heatColor(v, scale)}" title="${esc(title)}${v == null ? " · no data" : " · " + pctTxt(v)}"></span>`;
+  let html = `<div class="heat ${compact ? "compact" : ""}" role="img" aria-label="${esc(label)}"><span></span>`;
+  for (let h = 0; h < 24; h++) html += `<span class="hh">${h % (compact ? 6 : 3) === 0 ? hourLabel(h) : ""}</span>`;
+  for (const r of rows) {
+    html += `<span class="hd">${dayLabel(r.date)}</span>` + r.v.map((v, h) => cell(v, `${dayLabel(r.date)} ${hourLabel(h)}`)).join("");
+  }
+  const avg = byHour.map(a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null);
+  html += `<span class="hd avg">Avg</span>` + avg.map((v, h) => cell(v, `Average at ${hourLabel(h)}`)).join("") + `</div>`;
+  const best = avg.map((v, h) => [v, h]).filter(([v]) => v != null);
+  const lo = best.reduce((a, b) => b[0] < a[0] ? b : a, best[0]), hi = best.reduce((a, b) => b[0] > a[0] ? b : a, best[0]);
+  const sw = [-1, -.6, -.25, 0, .25, .6, 1].map(t => `<i style="background:${heatColor(t * scale, scale)}"></i>`).join("");
+  return html + `<div class="heat-legend"><span>${pctTxt(-scale)}</span>${sw}<span>${pctTxt(scale)}</span>
+    ${best.length ? `<span class="dim">· lowest on average at ${hourLabel(lo[1])}, highest at ${hourLabel(hi[1])}</span>` : ""}</div>`;
+}
+function itemHeatCells(e, mode) {
+  const pts = (e?.h || []).filter(p => p[2] > 0);
+  if (mode === "hour") {
+    const out = [];
+    for (let i = 1; i < pts.length; i++) if (pts[i][0] === pts[i - 1][0] + 1) out.push({ hour: pts[i][0], v: pts[i][2] / pts[i - 1][2] - 1 });
+    return out;
+  }
+  // vs day average: each hour against the mean of its own local day.
+  const byDay = new Map();
+  for (const p of pts) {
+    const key = new Date(p[0] * 3600000).toDateString();
+    if (!byDay.has(key)) byDay.set(key, []);
+    byDay.get(key).push(p);
+  }
+  return [...byDay.values()].filter(day => day.length >= 3).flatMap(day => {
+    const mean = day.reduce((s, p) => s + p[2], 0) / day.length;
+    return day.map(p => ({ hour: p[0], v: p[2] / mean - 1 }));
+  });
+}
+function initItemHeat(hist, r) {
+  const sel = document.getElementById("heat-house");
+  const listed = state.houses.filter(h => (hist[h.id]?.h || []).length);
+  if (!listed.length) { document.getElementById("heat").innerHTML = `<p class="note">No hourly history for this item yet.</p>`; return; }
+  // Default to the house with the most units right now.
+  const top = listed.slice().sort((a, b) => (r.per[b.idx]?.[3] || 0) - (r.per[a.idx]?.[3] || 0))[0];
+  sel.innerHTML = listed.map(h => `<option value="${h.id}" ${h === top ? "selected" : ""}>${esc(h.name)}</option>`).join("");
+  let mode = "day";
+  const draw = () => {
+    const h = state.houses.find(x => String(x.id) === sel.value);
+    document.getElementById("heat").innerHTML = heatGrid(itemHeatCells(hist[h.id], mode), {
+      label: `${r.name}, ${h.name}: market value ${mode === "day" ? "against each day's average" : "change from the hour before"}, by hour of day and date`,
+    });
+  };
+  sel.onchange = draw;
+  document.querySelectorAll("[data-heat]").forEach(b => b.onclick = () => {
+    document.querySelectorAll("[data-heat]").forEach(x => x.setAttribute("aria-pressed", x === b));
+    mode = b.dataset.heat; draw();
+  });
+  draw();
+}
+function renderMarketHeat() {
+  const sel = document.getElementById("heat-market-house"), el = document.getElementById("side-heat");
+  const hm = state.heat;
+  if (!hm?.pct) { el.innerHTML = `<div class="empty">Starts after the next hourly update.</div>`; return; }
+  if (!sel.options.length) sel.innerHTML = state.houses.map(h => `<option value="${h.id}">${esc(h.name)}</option>`).join("");
+  const hi = hm.houses.indexOf(+sel.value), name = state.houses.find(h => h.id === +sel.value)?.name || "";
+  const cells = (hm.pct[hi] || []).map((v, i) => v == null ? null : { hour: hm.from + i, v: v / 1000 }).filter(Boolean);
+  el.innerHTML = heatGrid(cells, { compact: true, label: `${name}: median hour-over-hour change in market value across items, by hour of day and date` }) +
+    `<p class="note">Median hour-over-hour change across items with 5+ listed.</p>`;
+}
+
 // ---------- velocity and listings (item detail) ----------
 // History rows "v": [day, sold, value, sure, expired, cancelled, added, sell hist x6, undercut hist x7]
 const HOUR_BUCKETS = ["1 h or less", "1–3 h", "3–6 h", "6–12 h", "12–24 h", "over 24 h"];
@@ -907,6 +1011,7 @@ document.getElementById("metric").addEventListener("change", e => { state.metric
 document.getElementById("more").onclick = () => { state.shown += 200; renderPrices(); };
 document.getElementById("gap-route").onchange = renderGaps;
 document.getElementById("mover-house").onchange = renderMovers;
+document.getElementById("heat-market-house").onchange = renderMarketHeat;
 document.getElementById("market-house").onchange = renderMarket;
 document.getElementById("invest-house").onchange = renderInvest;
 document.getElementById("invest-group").onchange = renderInvest;
