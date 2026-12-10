@@ -50,6 +50,14 @@ def demand(entry: dict, covered_hours: int, today: int) -> dict | None:
     kind     real (steady sales), thin (few sales or mostly expiries), or None when too
              little velocity data to say
     """
+    import sales_seed
+    sd = sales_seed.effective(entry, covered_hours, today)
+    if sd:  # too little of our own tracking yet: outside figures (TSM region or WoWAuctions per house)
+        per_day, through, exp_share = sd[1], sd[2], sd[3]
+        real = (per_day >= REAL_MIN_SOLD and through is not None and through >= REAL_MIN_THROUGH
+                and (exp_share is None or exp_share <= through))
+        return {"sold": round(per_day, 1), "through": None if through is None else round(through, 2),
+                "expired": exp_share, "kind": "real" if real else "thin", "src": sd[5]}
     if covered_hours < DEMAND_MIN_HOURS:
         return None
     rows = [r for r in entry.get("v") or [] if r[0] > today - DEMAND_DAYS]

@@ -375,8 +375,8 @@ function renderInvest() {
     (thin.length ? `${thin.length} labelled Thin: few sales, or more listings expiring than selling, so the rise may not be real demand. ` : "") +
     (unchecked ? `${unchecked} not checked yet: sales data needs a day of hourly snapshots.` : "");
   const demCell = d => !d ? `<span class="dim" title="Needs a day of hourly snapshots">–</span>`
-    : d.kind === "real" ? `<span class="call good" title="Sells steadily: at least 2 a day, and most listings that leave are bought">Real</span>`
-    : `<span class="call bad" title="${d.expired != null && d.expired > (d.through ?? 0) ? "More listings expired than sold: the rise is likely cheap listings running out" : "Few sales: the price can move without real demand"}">Thin</span>`;
+    : (d.kind === "real" ? `<span class="call good" title="Sells steadily: at least 2 a day, and most listings that leave are bought">Real</span>`
+    : `<span class="call bad" title="${d.expired != null && d.expired > (d.through ?? 0) ? "More listings expired than sold: the rise is likely cheap listings running out" : "Few sales: the price can move without real demand"}">Thin</span>`) + seedTag(d.src);
   document.querySelector("#riser-table tbody").innerHTML = risers.map(({ id, s }) => `
     <tr data-id="${id}"><td>${itemCell(investItem(id))}</td><td class="num">${money(s.now)}</td><td class="num">${pct(s.c7)}</td>
       <td class="num hide-sm">${pct(s.c30)}</td><td class="num">${pct(s.slope, 1)}</td><td class="num hide-sm">${Math.round(s.up * 100)}%</td>
@@ -458,7 +458,7 @@ async function openDetail(id) {
       <div class="value" title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales.">${p ? money(p[1]) : "Not listed"}</div>
       ${p ? `<div class="value-cap dim" title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales.">Market value <span class="info" aria-hidden="true">ⓘ</span></div>` : ""}
       ${p ? `<dl>${p[5] != null ? `<dt title="Average price of the cheapest 15% of units listed now">Listings value</dt><dd>${money(p[5])}</dd>
-        <dt title="Average price paid per unit over the last 7 days, from estimated sales">Sale avg · 7d</dt><dd>${p[6] != null ? `${money(p[6])} <span class="dim">(${p[7].toLocaleString()} sold)</span>` : `<span class="dim">no sales yet</span>`}</dd>` : ""}
+        <dt title="Average price paid per unit over the last 7 days, from estimated sales">Sale avg · 7d</dt><dd>${p[6] != null ? `${money(p[6])} <span class="dim">(${p[8] ? "~" : ""}${p[7].toLocaleString()} sold)</span>${seedTag(p[8])}` : `<span class="dim">no sales yet</span>`}</dd>` : ""}
         <dt>Lowest</dt><dd>${money(p[0])}</dd><dt>Median</dt><dd>${money(p[2])}</dd>
         <dt>Units</dt><dd>${p[3].toLocaleString()}</dd><dt>Listings</dt><dd>${p[4].toLocaleString()}</dd></dl>` : ""}</div>`;
   }).join("");
@@ -985,6 +985,30 @@ function renderMarketHeat() {
     `<p class="note">Median hour-over-hour change across items with 5+ listed.</p>`;
 }
 
+// ---------- outside sales seeds (sales_seed.py) ----------
+// Until a house has 72 h of our own snapshots, sales come from outside: "wa" = WoWAuctions,
+// this house's last 7 days; "tsm" = TradeSkillMaster's US region figures via Umbral Market.
+const SEED_MIN_HOURS = 72;
+const SEED_SRC = {
+  wa: { short: "WoWAuctions", tip: "WoWAuctions.net, this house, last 7 days (average sale price from TSM)" },
+  tsm: { short: "TSM", tip: "TradeSkillMaster US region figures, via Umbral Market (average for one house)" },
+  seed: { short: "TSM/WA", tip: "WoWAuctions (this house) for tracked items, otherwise TradeSkillMaster US region figures via Umbral Market" },
+};
+function seedTag(src) {
+  const s = SEED_SRC[src];
+  return s ? ` <span class="src seed" title="Until our own tracking has ${SEED_MIN_HOURS} h of this house: ${esc(s.tip)}">${esc(s.short)}</span>` : "";
+}
+function ownHours(hid) {
+  const today = Math.floor(Date.now() / 86400000);
+  return (state.meta.velocity?.[hid] || []).filter(([d]) => d > today - 7).reduce((s, [, n]) => s + n, 0);
+}
+// Seed row "sd": [day, sold_per_day, through, expired_share, avg_sale, source], or null when our own data rules.
+function seedFor(e, hid) {
+  const today = Math.floor(Date.now() / 86400000);
+  const sd = e?.sd;
+  return sd && sd[0] >= today - 3 && ownHours(hid) < SEED_MIN_HOURS ? sd : null;
+}
+
 // ---------- velocity and listings (item detail) ----------
 // History rows "v": [day, sold, value, sure, expired, cancelled, added, sell hist x6, undercut hist x7]
 const HOUR_BUCKETS = ["1 h or less", "1–3 h", "3–6 h", "6–12 h", "12–24 h", "over 24 h"];
@@ -1012,14 +1036,21 @@ function velocityStats(e, hid) {
 }
 function num1(v) { return v == null ? `<span class="dim">–</span>` : v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1); }
 function velocityPanel(hist) {
-  const per = state.houses.map(h => velocityStats(hist[h.id], h.id));
+  const per = state.houses.map(h => {
+    const sd = seedFor(hist[h.id], h.id);
+    if (!sd) return velocityStats(hist[h.id], h.id);
+    return { seed: sd[5], hours: ownHours(h.id), soldDay: sd[1], valueDay: sd[4] != null ? sd[1] * sd[4] : null, avg: sd[4],
+      through: sd[2], expiredShare: sd[3] };
+  });
   if (per.every(x => !x)) return `<p class="note">Velocity starts building two hourly updates after this feature went live. Check back in a few hours.</p>`;
-  const cell = (f) => per.map(x => `<td class="num">${x ? f(x) : `<span class="dim">–</span>`}</td>`).join("");
+  const SEEDED = new Set(["Sold per day", "Gold traded per day", "Avg sale price", "Sell-through"]);
+  const cell = (f, label) => per.map(x => `<td class="num">${!x || (x.seed && !SEEDED.has(label)) ? `<span class="dim">–</span>`
+    : x.seed && label === "Sold per day" ? `${num1(x.soldDay)}${seedTag(x.seed)}` : f(x)}</td>`).join("");
   const pctv = v => v == null ? `<span class="dim">–</span>` : `${Math.round(v * 100)}%`;
   const txt = v => v == null ? `<span class="dim">–</span>` : esc(v);
   const rows = [
     ["Sold per day", "At least this many units a day. Sales are inferred from listings that vanished or shrank between hourly snapshots.", x => `≥ ${num1(x.soldDay)}`],
-    ["Gold traded per day", "Estimated gold paid per day for the sales counted (sold per day × their prices). A floor, like sales.", x => money(x.valueDay)],
+    ["Gold traded per day", "Estimated gold paid per day for the sales counted (sold per day × their prices). A floor, like sales.", x => x.valueDay == null ? `<span class="dim">–</span>` : money(Math.round(x.valueDay))],
     ["Avg sale price", "Average price per unit of the sales counted", x => x.avg == null ? `<span class="dim">–</span>` : money(x.avg)],
     ["Sell-through", "Units sold out of all units that left the house (sold, expired or cancelled)", x => pctv(x.through)],
     ["Time to sell", "Median time from first seen to sold", x => txt(x.sellTime)],
@@ -1031,8 +1062,9 @@ function velocityPanel(hist) {
   ];
   const hrs = per.map(x => x ? x.hours : 0);
   return `<div class="scroll"><table class="grid vel"><thead><tr><th></th>${state.houses.map(h => `<th class="num">${swatch(h)}${esc(h.name)}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map(([label, tip, f]) => `<tr><th scope="row" title="${esc(tip)}">${label}</th>${cell(f)}</tr>`).join("")}</tbody></table></div>
-    <p class="note">Based on ${hrs.map((n, i) => `${n} h in ${esc(state.houses[i].name)}`).join(", ")} of snapshots. Hourly snapshots miss anything listed and bought within the same hour, so sales are a floor.</p>`;
+    <tbody>${rows.map(([label, tip, f]) => `<tr><th scope="row" title="${esc(tip)}">${label}</th>${cell(f, label)}</tr>`).join("")}</tbody></table></div>
+    <p class="note">Based on ${hrs.map((n, i) => `${n} h in ${esc(state.houses[i].name)}`).join(", ")} of snapshots. Hourly snapshots miss anything listed and bought within the same hour, so sales are a floor.${per.some(x => x?.seed)
+      ? ` Houses with under ${SEED_MIN_HOURS} h show outside sales figures instead, tagged by source, until our own tracking takes over: WoWAuctions (that house, last 7 days) or TSM (US region, via <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>).` : ""}</p>`;
 }
 function listingsPanel(hist, r) {
   const cols = state.houses.map(h => {
@@ -1058,11 +1090,23 @@ function renderMarket() {
   const sel = document.getElementById("market-house");
   if (!sel.options.length) sel.innerHTML = `<option value="all">All houses</option>` +
     state.houses.map(h => `<option value="${h.id}">${esc(h.name)}</option>`).join("");
+  const ids = sel.value === "all" ? state.houses.map(h => String(h.id)) : [sel.value];
+  // Houses with under 72 h of our own tracking: an estimate from outside sales figures.
+  const seeds = ids.map(id => m?.seed?.[id]).filter(Boolean);
+  const name0 = id => state.items[id]?.[0] || `Item ${id}`;
+  const seedBlock = !seeds.length ? "" : (() => {
+    const value = seeds.reduce((a, x) => a + x.value, 0), units = seeds.reduce((a, x) => a + x.units, 0);
+    const top = ids.length === 1 ? seeds[0].top : null;
+    return `<div class="mkt-nums"><div><div class="sub">Estimated per day${seedTag("seed")}</div><div class="big">${gold(value)}</div></div>
+      <div><div class="sub">Units per day</div><div class="big">${Math.round(units).toLocaleString()}</div></div></div>
+      ${top ? `<div class="sub">Top by gold${seedTag("seed")}</div>${top.slice(0, 5).map(([id, v, u]) =>
+        `<div class="mini" data-open="${id}"><span class="name">${esc(name0(id))}</span><span class="val">${gold(v)}/day <span class="dim">${u >= 100 ? Math.round(u).toLocaleString() : u} sold</span></span></div>`).join("")}` : ""}
+      <p class="note">${seeds.length === ids.length ? "" : "Some houses only. "}From outside sales figures (sold per day × average sale price) until our own tracking has ${SEED_MIN_HOURS} h: WoWAuctions for tracked items, otherwise TSM's US region figures via <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>.</p>`;
+  })();
   if (!m || !m.days || !Object.keys(m.days).length) {
-    el.innerHTML = `<div class="empty">Starts after two hourly updates with velocity tracking.</div>`;
+    el.innerHTML = seedBlock || `<div class="empty">Starts after two hourly updates with velocity tracking.</div>`;
     return;
   }
-  const ids = sel.value === "all" ? state.houses.map(h => String(h.id)) : [sel.value];
   // Per day: sum each house's estimate (value scaled to 24 h of coverage).
   const byDay = {};
   for (const id of ids) for (const [d, hrs, units, value] of m.days[id] || []) {
@@ -1072,7 +1116,7 @@ function renderMarket() {
   }
   const today = Math.floor(Date.now() / 86400000);
   const days = Object.values(byDay).filter(x => x.d > today - 14).sort((a, b) => a.d - b.d);
-  if (!days.length) { el.innerHTML = `<div class="empty">No recent data.</div>`; return; }
+  if (!days.length) { el.innerHTML = seedBlock || `<div class="empty">No recent data.</div>`; return; }
   const last = days[days.length - 1];
   const full = days.filter(x => x.d < today && x.d > today - 8);
   const avg = full.length ? full.reduce((s, x) => s + x.value, 0) / full.length : null;
@@ -1084,7 +1128,7 @@ function renderMarket() {
     const partial = x.d === today;
     return `<rect x="${(i * (bw + gap)).toFixed(1)}" y="${(h - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" class="${partial ? "bar partial" : "bar"}"><title>${dayName(x.d)}: about ${Math.round(x.value / 10000).toLocaleString()}g, ${Math.round(x.units).toLocaleString()} units${partial ? " (today, projected from hours so far)" : ""}</title></rect>`;
   }).join("");
-  const top = ids.length === 1 ? (m.top?.[ids[0]] || []) : null;
+  const top = ids.length === 1 && !m.seed?.[ids[0]] ? (m.top?.[ids[0]] || []) : null;
   const name = id => state.items[id]?.[0] || `Item ${id}`;
   el.innerHTML = `
     <div class="mkt-nums">
@@ -1095,7 +1139,7 @@ function renderMarket() {
     <div class="mkt-axis dim"><span>${dayName(today - 13)}</span><span>today</span></div>
     ${top ? `<div class="sub">Top by gold · 7d</div>${top.slice(0, 5).map(([id, v, u]) =>
       `<div class="mini" data-open="${id}"><span class="name">${esc(name(id))}</span><span class="val">${gold(v)}/day <span class="dim">${u >= 100 ? Math.round(u).toLocaleString() : u} sold</span></span></div>`).join("") || `<div class="empty">None yet.</div>`}` : ""}
-    <p class="note">Estimated from listings that sold between hourly snapshots, so it's a floor. Hover a bar for the day.</p>`;
+    <p class="note">${seedBlock ? "Bars: our own tracking so far. " : ""}Estimated from listings that sold between hourly snapshots, so it's a floor. Hover a bar for the day.</p>${seedBlock}`;
 }
 
 // ---------- crafting ----------
@@ -1151,6 +1195,7 @@ async function renderCraft() {
   const prices = c.reagents?.[hid] || {};
   const name = id => state.items[id]?.[0] || c.names?.[id] || `Item ${id}`;
   const onlyCraftable = document.getElementById("craft-skill").checked;
+  const seeded = c.sold_src?.[hid] === "seed";  // outside sales figures until our own tracking has 72 h
   const level = p => { const v = +state.levels[p]; return v > 0 ? v : null; };
   const rows = Object.entries(calc).map(([rid, x]) => ({ rid, rec: c.recipes[rid], x, sk: c.skills?.[rid] }))
     .filter(({ rec, x }) => rec && state.profs.has(rec[1]))
@@ -1178,7 +1223,7 @@ async function renderCraft() {
       <td class="dim hide-sm">${esc(prof)}</td><td class="num">${skillCell}</td><td class="num">${money(x[0])}</td><td class="num">${x[1] == null ? `<span class="dim">not listed</span>` : money(x[1])}</td>
       <td class="num ${x[2] > 0 ? "good" : ""}">${x[2] == null ? "–" : (x[2] < 0 ? "−" + money(-x[2]) : money(x[2]))}</td>
       <td class="num hide-sm">${margin == null ? "–" : `${Math.round(margin * 100)}%`}</td>
-      <td class="num">${x[3] == null ? flag || "–" : `≥ ${num1(x[3])}`}</td><td class="num">${x[4] ?? "–"}</td>
+      <td class="num">${x[3] == null ? flag || "–" : seeded ? `${num1(x[3])}${seedTag("seed")}` : `≥ ${num1(x[3])}`}</td><td class="num">${x[4] ?? "–"}</td>
       <td class="num ${x[5] > 0 ? "good" : ""}">${x[5] ? money(x[5]) : "–"}</td></tr>`;
   }).join("") || `<tr><td colspan="10" class="dim">No recipes match. Try a lower minimum profit, a higher skill, or untick "Only items that sell".</td></tr>`;
 }

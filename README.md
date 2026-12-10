@@ -30,6 +30,15 @@ History starts building from the first run. Hourly points are kept for 14 days, 
 
 The dashboard's own history starts from its first run. To fill in the time before that, go to *Actions → Update prices and deploy → Run workflow*, tick **backfill**, and run it once. It pulls [Umbral Market](https://umbralmarket.com/forever)'s daily history for each house (up to 90 days, so back to Forever's launch) and adds it as daily points, only for days before the dashboard's own data. Running it again does no harm.
 
+## Sales figures before our own tracking builds up
+
+Our sales numbers come from comparing hourly snapshots, so a house needs a few days of tracking first. Until a house has 72 hours of its own data in the last 7 days, everything that reads sales (velocity panel, sale average and sales-weighted market value, Real/Thin demand badges, gold traded, Crafting's sold per day and "Only items that sell") uses outside figures instead, tagged by source on the page (`collector/sales_seed.py`):
+
+- **WoWAuctions** (Alliance and Horde, per house): units sold and expired over the last 7 days from the public item pages of tracked items (the Invest tab's items, then the most-listed items, 150 in all). At most 25 pages per house per run, 3 seconds apart, each item once a day. Credit in the footer.
+- **TSM via Umbral Market** (every item, including Blackwater): TradeSkillMaster's US region sold per day, sale rate and average sale price from Umbral's free `/items` API, in the same one call per house the name fallback uses.
+
+After 72 hours our own numbers take over automatically and the outside fetches stop. `--no-fallback` turns both off.
+
 ## Retail prices around expansion launches (optional)
 
 The Invest tab's "Same point after launch" lines show what comparable retail items did after the Dragonflight, The War Within and Midnight launches, lined up by days since launch, using real daily prices from [Undermine Exchange](https://undermine.exchange/)'s API. The items are named per group under `retail_analogs` in `collector/invest_notes.json`.
