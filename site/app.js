@@ -497,14 +497,22 @@ function flipCalc(r) {
 }
 
 function seriesFor(hist, range) {
-  const nowH = Math.floor(Date.now() / 3600000);
-  const span = { "1d": 24, "7d": 168, "14d": 336 }[range];
+  const now = Date.now() / 1000;
+  const span = { "1d": 86400, "7d": 7 * 86400, "14d": 14 * 86400 }[range];
   return state.houses.map(h => {
     const e = hist[h.id] || { h: [], d: [] };
-    let pts;
-    if (span) pts = e.h.filter(p => p[0] > nowH - span).map(p => ({ t: p[0] * 3600, min: p[1], mkt: p[2], qty: p[3] }));
-    else pts = e.d.map(p => ({ t: p[0] * 86400 + 43200, min: p[1], mkt: p[2], qty: p[3] }))
-      .concat(e.h.map(p => ({ t: p[0] * 3600, min: p[1], mkt: p[2], qty: p[3] })));
+    const hourly = e.h.map(p => ({ t: p[0] * 3600, min: p[1], mkt: p[2], qty: p[3] }));
+    // Daily points (backfilled or rolled up) fill the time before the first hourly scan.
+    const firstHour = hourly.length ? hourly[0].t : Infinity;
+    const daily = e.d.map(p => ({ t: p[0] * 86400 + 43200, min: p[1], mkt: p[2], qty: p[3], daily: true }))
+      .filter(p => p.t < firstHour);
+    let pts = daily.concat(hourly);
+    if (span) {
+      // Keep the last point before the window as a lead-in, so the line enters from the left edge.
+      const before = pts.filter(p => p.t <= now - span);
+      pts = pts.filter(p => p.t > now - span);
+      if (before.length) pts.unshift({ ...before[before.length - 1], lead: true });
+    }
     return { house: h, pts };
   });
 }
@@ -512,27 +520,32 @@ function seriesFor(hist, range) {
 function drawChart(hist, range) {
   const el = document.getElementById("chart");
   const series = seriesFor(hist, range);
-  const all = series.flatMap(s => s.pts);
+  const span = { "1d": 86400, "7d": 7 * 86400, "14d": 14 * 86400 }[range];
+  const withLead = series.flatMap(s => s.pts);
+  const all = withLead.filter(p => !p.lead);
   const tableEl = document.getElementById("chart-table");
-  if (all.length < 2) {
+  if (withLead.length < 2) {
     el.innerHTML = `<p class="note" style="padding:30px 0;text-align:center">Not enough history yet for this range. A point is added every hour.</p>`;
     tableEl.innerHTML = "";
     return;
   }
   const W = 800, H = 280, m = { l: 70, r: 84, t: 12, b: 28 };
-  const t0 = Math.min(...all.map(p => p.t)), t1 = Math.max(...all.map(p => p.t));
+  const t1 = Math.max(...withLead.map(p => p.t), span ? Date.now() / 1000 : -Infinity);
+  const t0 = span ? t1 - span : Math.min(...all.map(p => p.t));
   // Prices sit far from zero, so the axis spans the data (padded) with round steps instead of starting at 0.
-  const vMin = Math.min(...all.map(p => p.mkt)), vMax = Math.max(...all.map(p => p.mkt));
+  const vMin = Math.min(...withLead.map(p => p.mkt)), vMax = Math.max(...withLead.map(p => p.mkt));
   const step = niceStep(((vMax - vMin) || vMax || 1) * 1.2 / 4);
   const yMin = Math.max(0, Math.floor((vMin - step * 0.3) / step) * step);
   const yMax = Math.ceil((vMax + step * 0.3) / step) * step;
   const x = t => m.l + (t1 === t0 ? 0 : (t - t0) / (t1 - t0)) * (W - m.l - m.r);
   const y = v => H - m.b - ((v - yMin) / (yMax - yMin)) * (H - m.t - m.b);
-  const gap = range === "All" ? 2 * 86400 : 2 * 3600; // break the line across missing scans
+  // Break the line across missing scans: 2 hours between hourly points, 2 days around daily ones.
+  const joined = (a, b) => b.t - a.t <= (a.daily || b.daily ? 2 * 86400 : 2 * 3600);
   const yTicks = [];
   for (let v = yMin; v <= yMax + step / 2; v += step) yTicks.push(v);
   const xTicks = 5;
   let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Market value over time by auction house">`;
+  svg += `<defs><clipPath id="plot-clip"><rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}"/></clipPath></defs>`;
   svg += `<g class="axis">` + yTicks.map(v => `<line class="gridline" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/>
     <text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end">${moneyShort(v)}</text>`).join("");
   for (let i = 0; i <= xTicks; i++) {
@@ -548,14 +561,14 @@ function drawChart(hist, range) {
   }
   const ends = [];
   for (const s of series) {
-    if (!s.pts.length) continue;
+    if (!s.pts.some(p => !p.lead)) continue;  // nothing inside this range
     const st = HOUSE_STYLE[s.house.name] || { color: "var(--accent)", dash: "" };
     let d = "", prev = null;
     for (const p of s.pts) {
-      d += `${prev && p.t - prev.t <= gap ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.mkt).toFixed(1)}`;
+      d += `${prev && joined(prev, p) ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.mkt).toFixed(1)}`;
       prev = p;
     }
-    svg += `<path d="${d}" fill="none" stroke="${st.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" ${st.dash ? `stroke-dasharray="${st.dash}"` : ""}/>`;
+    svg += `<path clip-path="url(#plot-clip)" d="${d}" fill="none" stroke="${st.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" ${st.dash ? `stroke-dasharray="${st.dash}"` : ""}/>`;
     const last = s.pts[s.pts.length - 1];
     if (s.pts.length === 1 || s.pts.every(p => p === last)) svg += `<circle cx="${x(last.t)}" cy="${y(last.mkt)}" r="4" fill="${st.color}"/>`;
     ends.push({ y: y(last.mkt), x: x(last.t), name: s.house.name });
