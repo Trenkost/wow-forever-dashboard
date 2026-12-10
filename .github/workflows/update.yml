@@ -60,7 +60,7 @@ jobs:
           RULESET: "2"                                    # 2 = Normal
           HOUSES: "114:Horde,111:Alliance,117:Blackwater"  # Normal-ruleset houses
           # On scheduled runs, wait up to 15 min for Blizzard's new snapshot if it's late.
-          WAIT_FOR_FRESH_MINUTES: ${{ (github.event_name == 'schedule' || inputs.wait_for_fresh == true) && '15' || '0' }}
+          WAIT_FOR_FRESH_MINUTES: ${{ (github.event_name == 'schedule' || inputs.wait_for_fresh == true || inputs.wait_for_fresh == 'true') && '15' || '0' }}
           BACKFILL: ${{ inputs.backfill == true && 'true' || 'false' }}
           UNDERMINE_API_KEY: ${{ secrets.UNDERMINE_API_KEY }}
           REFRESH_RETAIL: ${{ inputs.refresh_retail == true && 'true' || 'false' }}
