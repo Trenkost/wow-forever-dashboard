@@ -283,3 +283,4 @@ kbd { color: var(--amber); font-family: inherit; }
 .value-cap { font-size: 11px; text-transform: uppercase; margin: -2px 0 4px; cursor: help; }
 label[title], .panel-head[title] { cursor: help; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.src.seed { border-color: var(--amber); color: var(--amber); margin-left: 4px; cursor: help; white-space: nowrap; }

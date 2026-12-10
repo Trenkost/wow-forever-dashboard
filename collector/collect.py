@@ -373,24 +373,37 @@ def umbral_rows(payload: dict) -> dict[int, list]:
     return out
 
 
-def umbral_names(region: str, ruleset: int, house_names: list[str]) -> dict[int, list]:
-    """Names and icons for every item listed in the given houses (one request per house)."""
-    headers = {"User-Agent": USER_AGENT}
+def umbral_items(region: str, ruleset: int, houses: list[tuple[int, str]]) -> dict[int, dict]:
+    """Umbral Market's /items answer for each house: {house id: payload}. One request per
+    house per run, shared by the name fallback and the sales seed (their terms ask for at
+    most one request per house per hour)."""
+    headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"}
     body, _ = http_get(f"{UMBRAL_API}/houses?region={region}", headers, retries=2, timeout=30)
-    houses = json.loads(body)
+    meta = json.loads(body)
     slug = RULESET_SLUGS.get(ruleset, "normal")
-    sets = houses.get("sets") or []
-    set_key = next((s.get("set") for s in sets if s.get("ruleset") == slug), houses.get("default_set"))
+    sets = meta.get("sets") or []
+    set_key = next((s.get("set") for s in sets if s.get("ruleset") == slug), meta.get("default_set"))
     if not set_key:
         return {}
-    out: dict[int, list] = {}
-    for name in house_names:
+    out: dict[int, dict] = {}
+    for hid, name in houses:
         faction = UMBRAL_FACTIONS.get(name)
         if not faction:
             continue
         url = f"{UMBRAL_API}/items?region={region}&set={set_key}&faction={faction}"
-        body, _ = http_get(url, headers, retries=2, timeout=60)
-        for item_id, info in umbral_rows(json.loads(body)).items():
+        try:
+            body, _ = http_get(url, headers, retries=2, timeout=60)
+            out[hid] = json.loads(body)
+        except Exception as e:
+            print(f"Umbral Market items for house {hid} failed: {e}", file=sys.stderr)
+    return out
+
+
+def umbral_names(payloads: dict[int, dict]) -> dict[int, list]:
+    """Names and icons for every item listed in the given houses."""
+    out: dict[int, list] = {}
+    for payload in payloads.values():
+        for item_id, info in umbral_rows(payload).items():
             out.setdefault(item_id, info)
     return out
 
@@ -426,11 +439,12 @@ def track_velocity(history: dict, cache: dict, coverage: dict, hid: int, auction
           f"({sum(f[0] for f in flows.values()):,} units sold, {sum(f[3] for f in flows.values()):,} expired).")
 
 
+OWN_HOURS_ALL = 10 ** 6    # "plenty of our own tracking": seeds unused
 SALES_WEIGHT_UNITS = 20   # units sold in 7 days at which market value is half sales, half listings
 SALES_DAYS = 7
 
 
-def blend_market(stats: dict, history: dict, hid: int, today: int) -> None:
+def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: int = OWN_HOURS_ALL) -> None:
     """Make market value sales-weighted, in place.
 
     listing value = average of the cheapest 15% of listed units (item_stats)
@@ -439,21 +453,28 @@ def blend_market(stats: dict, history: dict, hid: int, today: int) -> None:
     market value  = w * sale average + (1 - w) * listing value, w = sold / (sold + 20)
     So an item with no recent sales keeps its listing value, 20 units sold in a week
     makes it half and half, and 180 sold makes it 90% what buyers actually paid.
-    Each stats row becomes [min, market, median, units, listings, listing_value, sale_avg, sold_7d].
+    Each stats row becomes [min, market, median, units, listings, listing_value, sale_avg, sold_7d]
+    plus a 9th field, the source of the sales part ("wa" or "tsm"), while the house has too
+    little of our own tracking and an outside seed stands in (sales_seed.py).
     """
+    import sales_seed
     for item_id, s in stats.items():
         listing = s[1]
-        rows = ((history[item_id % SHARDS].get(str(item_id)) or {}).get(str(hid)) or {}).get("v") or []
+        entry = (history[item_id % SHARDS].get(str(item_id)) or {}).get(str(hid)) or {}
         sold = value = 0
-        for r in rows:
+        for r in entry.get("v") or []:
             if r[0] > today - SALES_DAYS:
                 sold += r[1]
                 value += r[2]
         sale_avg = int(round(value / sold)) if sold else None
-        if sale_avg:
+        src = None
+        sd = sales_seed.effective(entry, own_hours, today)
+        if sd and sd[4] and sd[1] > 0:
+            sold, sale_avg, src = int(round(sd[1] * SALES_DAYS)), sd[4], sd[5]
+        if sale_avg and sold:
             w = sold / (sold + SALES_WEIGHT_UNITS)
             s[1] = int(round(w * sale_avg + (1 - w) * listing))
-        s[5:] = [listing, sale_avg, sold]
+        s[5:] = [listing, sale_avg, sold] + ([src] if src else [])
 
 
 def set_listings(history: dict, ladders_by_house: dict) -> None:
@@ -470,15 +491,42 @@ def set_listings(history: dict, ladders_by_house: dict) -> None:
             entry["l"] = levels[:LADDER_LEVELS]
 
 
-def sold_per_day(history: dict, coverage: dict, house_ids: list[int], today: int, days: int = 7) -> dict:
-    """{house: {item: units sold per day}} over the last `days` days, or None per house
-    with under 6 hours of velocity data."""
+def own_hours(coverage: dict, hid: int, today: int, days: int = 7) -> int:
+    return sum(n for d, n in (coverage or {}).get(str(hid), []) if d > today - days)
+
+
+def seeded_sales(history: dict, hid: int, today: int) -> dict[int, list]:
+    """{item: seed row} for one house (sales_seed.py), whatever our own coverage."""
+    out = {}
+    for shard in history.values():
+        for item_id, entry in shard.items():
+            sd = (entry.get(str(hid)) or {}).get("sd")
+            if sd and sd[0] >= today - 3:
+                out[int(item_id)] = sd
+    return out
+
+
+def sold_per_day(history: dict, coverage: dict, house_ids: list[int], today: int, days: int = 7,
+                 sources: dict | None = None) -> dict:
+    """{house: {item: units sold per day}} over the last `days` days. Until a house has
+    sales_seed.OWN_MIN_HOURS of our own tracking, outside figures stand in (sources[house]
+    says "seed"); with neither, None for that house."""
+    import sales_seed
     out = {}
     for hid in house_ids:
-        hours = sum(n for d, n in coverage.get(str(hid), []) if d > today - days)
+        hours = own_hours(coverage, hid, today, days)
+        if hours < sales_seed.OWN_MIN_HOURS:
+            seed = seeded_sales(history, hid, today)
+            if seed:
+                out[hid] = {i: sd[1] for i, sd in seed.items()}
+                if sources is not None:
+                    sources[hid] = "seed"
+                continue
         if hours < 6:
             out[hid] = None
             continue
+        if sources is not None:
+            sources[hid] = "own"
         per = {}
         for shard in history.values():
             for item_id, entry in shard.items():
@@ -511,6 +559,40 @@ def retail_launches(args, client_id: str | None, client_secret: str | None) -> d
         return prev
     api = Blizzard(client_id, client_secret, "us")
     return launch_history.build(notes, api, http_get, key, "us", prev)
+
+
+def seed_market(history: dict, hid: int, today: int, n: int = 10) -> dict | None:
+    """Gold traded per day in one house from outside sales figures:
+    {"value": copper/day, "units": units/day, "top": [[item, copper/day, units/day], ...], "src": {...}}."""
+    rows, srcs = [], {}
+    for item_id, sd in seeded_sales(history, hid, today).items():
+        if sd[1] and sd[4]:
+            rows.append([item_id, round(sd[1] * sd[4]), round(sd[1], 1)])
+            srcs[sd[5]] = srcs.get(sd[5], 0) + 1
+    if not rows:
+        return None
+    rows.sort(key=lambda x: -x[1])
+    return {"value": sum(r[1] for r in rows), "units": round(sum(r[2] for r in rows)), "top": rows[:n], "src": srcs}
+
+
+SEED_CANDIDATES = 150
+
+
+def seed_candidates(latest_prev: dict) -> list[int]:
+    """Items worth per-house WoWAuctions sales: the Invest tab's items, then the most-listed items."""
+    import invest
+    try:
+        ids = [n["id"] for n in invest.load_notes().get("items", [])]
+    except Exception:
+        ids = []
+    by_units = sorted(((sum(p[3] for p in per if p), int(i)) for i, per in (latest_prev.get("items") or {}).items()),
+                      reverse=True)
+    for _, i in by_units:
+        if len(ids) >= SEED_CANDIDATES:
+            break
+        if i not in ids:
+            ids.append(i)
+    return ids
 
 
 def write_json(path: Path, obj) -> None:
@@ -557,6 +639,7 @@ def main() -> int:
 
     import crafting
     import velocity
+    umbral_payloads = None
     cache = velocity.load_cache(args.listings_cache)
     coverage = dict(meta.get("velocity") or {})
     market = dict(meta.get("market") or {})
@@ -584,6 +667,18 @@ def main() -> int:
         stats_by_house = None
     else:
         api = Blizzard(client_id, client_secret, args.region)
+        # Outside sales figures for houses with little of our own tracking yet (sales_seed.py).
+        today = hour // 24
+        hours_by_house = {hid: own_hours(coverage, hid, today) for hid, _ in houses}
+        if not args.no_fallback:
+            try:
+                import sales_seed
+                if min(hours_by_house.values()) < sales_seed.OWN_MIN_HOURS:
+                    umbral_payloads = umbral_items(args.region, args.ruleset, houses)
+                    sales_seed.refresh(history, SHARDS, houses, umbral_payloads, seed_candidates(latest_prev),
+                                       args.region, args.ruleset, today, http_get, USER_AGENT, hours_by_house)
+            except Exception as e:  # an extra: never let it stop the price update
+                print(f"Sales seed failed: {e}", file=sys.stderr)
         stats_by_house = {}
         house_meta = {h["id"]: h for h in meta.get("houses", [])}
         # Scheduled runs start just after Blizzard's usual publish time (~:30).
@@ -611,7 +706,7 @@ def main() -> int:
                     track_velocity(history, cache, coverage, hid, auctions, last_mod, hour, market)
                 except Exception as e:  # velocity is an extra: never let it stop the price update
                     print(f"Velocity for house {hid} failed: {e}", file=sys.stderr)
-            blend_market(stats, history, hid, hour // 24)
+            blend_market(stats, history, hid, hour // 24, hours_by_house.get(hid, 0))
             print(f"House {hid} {name}: {len(auctions)} listings, {len(stats)} items, "
                   f"Last-Modified {last_mod} ({'new' if fresh else 'unchanged'})")
             stats_by_house[hid] = stats
@@ -665,7 +760,9 @@ def main() -> int:
         unnamed = [i for i in seen if str(i) not in items or not items[str(i)][4]]
         if unnamed and not args.no_fallback:
             try:
-                extra = umbral_names(args.region, args.ruleset, [n for _, n in houses])
+                if umbral_payloads is None:
+                    umbral_payloads = umbral_items(args.region, args.ruleset, houses)
+                extra = umbral_names(umbral_payloads)
             except Exception as e:  # a fallback outage must never break the run
                 print(f"Umbral Market name lookup failed: {e}", file=sys.stderr)
                 extra = {}
@@ -747,9 +844,12 @@ def main() -> int:
         write_json(out / "recipes.json", recipe_book)
     if recipe_book.get("recipes") and ladders_by_house:
         try:
-            sold = sold_per_day(history, coverage, house_ids, hour // 24)
+            sources = {}
+            sold = sold_per_day(history, coverage, house_ids, hour // 24, sources=sources)
             cuts = {h["id"]: h.get("cut", 0.05) for h in meta.get("houses", [])}
-            write_json(out / "crafting.json", crafting.build(recipe_book, ladders_by_house, sold, cuts, house_ids, hour))
+            craft = crafting.build(recipe_book, ladders_by_house, sold, cuts, house_ids, hour)
+            craft["sold_src"] = {str(h): v for h, v in sources.items()}  # "own" or "seed" (TSM / WoWAuctions)
+            write_json(out / "crafting.json", craft)
         except Exception as e:
             print(f"Crafting profit failed: {e}", file=sys.stderr)
     velocity.save_cache(args.listings_cache, cache)
@@ -758,10 +858,19 @@ def main() -> int:
     try:
         today = hour // 24
         top = {}
+        seeded = {}
+        import sales_seed
         for hid in house_ids:
-            hrs = sum(n for d, n in coverage.get(str(hid), []) if d > today - 7)
+            hrs = own_hours(coverage, hid, today)
+            if hrs < sales_seed.OWN_MIN_HOURS:
+                est = seed_market(history, hid, today)
+                if est:
+                    seeded[str(hid)] = est
+                    top[str(hid)] = est["top"]
+                    continue
             top[str(hid)] = velocity.top_sellers(history, hid, hrs, today)
-        write_json(out / "market.json", {"houses": house_ids, "hour": hour, "days": meta.get("market") or {}, "top": top})
+        write_json(out / "market.json", {"houses": house_ids, "hour": hour, "days": meta.get("market") or {},
+                                         "top": top, "seed": seeded})
     except Exception as e:
         print(f"Market totals failed: {e}", file=sys.stderr)
 
