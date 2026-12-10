@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+"""Hourly collector for WoW: Forever auction house prices.
+
+Pulls the Alliance, Horde and Blackwater (neutral) houses for one ruleset from
+Blizzard's Game Data API, reduces each scan to per-item price stats, merges them
+into the price history already published on GitHub Pages, and writes the
+dashboard's data files into <site>/data.
+
+Standard library only, so the GitHub Actions job needs no installs.
+
+The Forever auction endpoints are undocumented. What this relies on (community
+findings, Nov 2026):
+  namespace  dynamic-forever-{region} / static-forever-{region}
+  houses     GET /data/wow/ruleset/{ruleset}/auctions/            (trailing slash)
+  one house  GET /data/wow/ruleset/{ruleset}/auctions/{house}
+  goods      GET /data/wow/ruleset/{ruleset}/auctions/{house}/commodities
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import gzip
+import json
+import os
+import random
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+SHARDS = 64                 # history files; an item lives in history/{id % SHARDS}.json
+HOURLY_KEEP_HOURS = 14 * 24  # hourly points kept per item and house
+DAILY_KEEP_DAYS = 365        # daily rollups kept after hourly points age out
+MARKET_SHARE = 0.15          # market value = average of the cheapest 15% of units
+MISSING_RETRY_HOURS = 24 * 7  # how long before retrying an item Blizzard 404'd
+USER_AGENT = "wow-forever-dashboard/1.0"
+
+# Cut the auction house keeps on a sale, by faction. Shown in the dashboard.
+CUTS = {"Alliance": 0.05, "Horde": 0.05, "Blackwater": 0.15}
+
+
+# --------------------------------------------------------------------------
+# Pure helpers (unit-tested)
+# --------------------------------------------------------------------------
+
+def unit_price(auction: dict) -> int | None:
+    """Price per unit in copper, or None for bid-only listings."""
+    if auction.get("unit_price"):
+        return int(auction["unit_price"])
+    buyout = auction.get("buyout")
+    if buyout:
+        qty = max(int(auction.get("quantity") or 1), 1)
+        return int(round(buyout / qty))
+    return None
+
+
+def item_stats(auctions: list[dict]) -> dict[int, list[int]]:
+    """Reduce raw listings to {item_id: [min, market, median, units, listings]}."""
+    by_item: dict[int, list[tuple[int, int]]] = {}
+    for a in auctions:
+        item = a.get("item") or {}
+        item_id = item.get("id")
+        price = unit_price(a)
+        if item_id is None or price is None or price <= 0:
+            continue
+        qty = max(int(a.get("quantity") or 1), 1)
+        by_item.setdefault(int(item_id), []).append((price, qty))
+
+    out: dict[int, list[int]] = {}
+    for item_id, rows in by_item.items():
+        rows.sort()
+        units = sum(q for _, q in rows)
+        # Market value: weighted average of the cheapest MARKET_SHARE of units.
+        want = max(1, int(round(units * MARKET_SHARE)))
+        taken = cost = 0
+        for price, qty in rows:
+            use = min(qty, want - taken)
+            cost += price * use
+            taken += use
+            if taken >= want:
+                break
+        market = int(round(cost / taken))
+        # Median unit price.
+        half = (units + 1) // 2
+        seen = 0
+        median = rows[-1][0]
+        for price, qty in rows:
+            seen += qty
+            if seen >= half:
+                median = price
+                break
+        out[item_id] = [rows[0][0], market, median, units, len(rows)]
+    return out
+
+
+def merge_history(entry: dict, hour: int, stats: list[int]) -> dict:
+    """Add one hourly point to an item's history for one house.
+
+    entry = {"h": [[hour, min, market, units], ...], "d": [[day, min, market, units, n], ...]}
+    Hourly points older than HOURLY_KEEP_HOURS are folded into daily rollups.
+    """
+    hourly = entry.setdefault("h", [])
+    daily = entry.setdefault("d", [])
+    point = [hour, stats[0], stats[1], stats[3]]
+    if hourly and hourly[-1][0] == hour:
+        hourly[-1] = point
+    elif not hourly or hourly[-1][0] < hour:
+        hourly.append(point)
+    prune_history(entry, hour)
+    return entry
+
+
+def prune_history(entry: dict, now_hour: int) -> None:
+    hourly = entry.setdefault("h", [])
+    daily = entry.setdefault("d", [])
+    cutoff = now_hour - HOURLY_KEEP_HOURS
+    while hourly and hourly[0][0] <= cutoff:
+        h, mn, mkt, qty = hourly.pop(0)
+        day = h // 24
+        if daily and daily[-1][0] == day:
+            d = daily[-1]
+            n = d[4]
+            d[1] = min(d[1], mn)
+            d[2] = int(round((d[2] * n + mkt) / (n + 1)))
+            d[3] = int(round((d[3] * n + qty) / (n + 1)))
+            d[4] = n + 1
+        else:
+            daily.append([day, mn, mkt, qty, 1])
+    day_cutoff = now_hour // 24 - DAILY_KEEP_DAYS
+    while daily and daily[0][0] < day_cutoff:
+        daily.pop(0)
+
+
+# --------------------------------------------------------------------------
+# HTTP
+# --------------------------------------------------------------------------
+
+class HTTPError(Exception):
+    def __init__(self, status: int, url: str):
+        super().__init__(f"HTTP {status} for {url}")
+        self.status = status
+
+
+def http_get(url: str, headers: dict | None = None, retries: int = 4, timeout: int = 120):
+    """GET returning (body bytes, response headers). Retries 429 and 5xx."""
+    hdrs = {"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"}
+    hdrs.update(headers or {})
+    for attempt in range(retries + 1):
+        req = urllib.request.Request(url, headers=hdrs)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body = resp.read()
+                if resp.headers.get("Content-Encoding") == "gzip":
+                    body = gzip.decompress(body)
+                return body, resp.headers
+        except urllib.error.HTTPError as e:
+            if (e.code == 429 or e.code >= 500) and attempt < retries:
+                time.sleep(2 ** attempt + random.random())
+                continue
+            raise HTTPError(e.code, url) from None
+        except (urllib.error.URLError, TimeoutError):
+            if attempt < retries:
+                time.sleep(2 ** attempt + random.random())
+                continue
+            raise
+    raise RuntimeError("unreachable")
+
+
+class Blizzard:
+    def __init__(self, client_id: str, client_secret: str, region: str):
+        self.region = region
+        self.base = f"https://{region}.api.blizzard.com"
+        self.token = self._token(client_id, client_secret)
+
+    @staticmethod
+    def _token(client_id: str, client_secret: str) -> str:
+        basic = base64.b64encode(f"{client_id}:{client_secret}".encode()).decode()
+        req = urllib.request.Request(
+            "https://oauth.battle.net/token",
+            data=b"grant_type=client_credentials",
+            headers={
+                "Authorization": f"Basic {basic}",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "User-Agent": USER_AGENT,
+            },
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read())["access_token"]
+
+    def get(self, path: str, namespace: str, **params):
+        params = {"namespace": f"{namespace}-{self.region}", "locale": "en_US", **params}
+        url = f"{self.base}{path}?{urllib.parse.urlencode(params)}"
+        body, headers = http_get(url, {"Authorization": f"Bearer {self.token}"})
+        return json.loads(body), headers
+
+
+# --------------------------------------------------------------------------
+# Published state (what the live GitHub Pages site already has)
+# --------------------------------------------------------------------------
+
+def load_published(base_url: str | None) -> dict:
+    """Download the data files the live site serves. Empty on the very first run.
+
+    Any failure other than "the site has no data yet" aborts the run, so a
+    transient error can never wipe the stored history.
+    """
+    state = {"meta": {}, "items": {}, "missing": {}, "history": {i: {} for i in range(SHARDS)}}
+    if not base_url:
+        print("No published site URL given; starting with empty history.")
+        return state
+    base = base_url.rstrip("/") + "/data/"
+
+    def fetch(name: str):
+        body, _ = http_get(base + name + f"?t={int(time.time())}", timeout=60)
+        return json.loads(body)
+
+    try:
+        state["meta"] = fetch("meta.json")
+    except HTTPError as e:
+        if e.status == 404:
+            print("Live site has no data yet; starting with empty history.")
+            return state
+        raise
+    state["items"] = fetch("items.json")
+    state["missing"] = fetch("items_missing.json")
+    with ThreadPoolExecutor(8) as pool:
+        shards = list(pool.map(lambda i: fetch(f"history/{i}.json"), range(SHARDS)))
+    state["history"] = dict(enumerate(shards))
+    print(f"Loaded published data: {len(state['items'])} known items.")
+    return state
+
+
+# --------------------------------------------------------------------------
+# Collection
+# --------------------------------------------------------------------------
+
+def parse_houses(spec: str) -> list[tuple[int, str]]:
+    out = []
+    for part in spec.split(","):
+        hid, name = part.split(":")
+        out.append((int(hid), name.strip()))
+    return out
+
+
+def scan_house(api: Blizzard, ruleset: int, house: int) -> tuple[list[dict], str | None]:
+    data, headers = api.get(f"/data/wow/ruleset/{ruleset}/auctions/{house}", "dynamic-forever")
+    auctions = list(data.get("auctions") or [])
+    try:
+        goods, _ = api.get(f"/data/wow/ruleset/{ruleset}/auctions/{house}/commodities", "dynamic-forever")
+        auctions += goods.get("auctions") or []
+    except HTTPError as e:
+        if e.status != 404:
+            raise
+    return auctions, headers.get("Last-Modified")
+
+
+def lookup_item(api: Blizzard, item_id: int) -> list | None:
+    """[name, quality, class, subclass, icon_url] or None if Blizzard has no record."""
+    try:
+        item, _ = api.get(f"/data/wow/item/{item_id}", "static-forever")
+    except HTTPError as e:
+        if e.status == 404:
+            return None
+        raise
+    icon = ""
+    try:
+        media, _ = api.get(f"/data/wow/media/item/{item_id}", "static-forever")
+        for asset in media.get("assets") or []:
+            if asset.get("key") == "icon":
+                icon = asset.get("value", "")
+    except HTTPError:
+        pass
+    return [
+        item.get("name") or f"Item {item_id}",
+        (item.get("quality") or {}).get("type", "COMMON"),
+        (item.get("item_class") or {}).get("name", ""),
+        (item.get("item_subclass") or {}).get("name", ""),
+        icon,
+    ]
+
+
+def write_json(path: Path, obj) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, separators=(",", ":")))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--site", default="site", help="site folder; data goes in <site>/data")
+    ap.add_argument("--base-url", default=os.environ.get("PAGES_URL"), help="live GitHub Pages URL")
+    ap.add_argument("--region", default=os.environ.get("REGION", "us"))
+    ap.add_argument("--ruleset", type=int, default=int(os.environ.get("RULESET", "2")))
+    ap.add_argument("--houses", default=os.environ.get("HOUSES", "114:Horde,111:Alliance,117:Blackwater"))
+    ap.add_argument("--max-item-lookups", type=int, default=int(os.environ.get("MAX_ITEM_LOOKUPS", "400")))
+    args = ap.parse_args()
+
+    out = Path(args.site) / "data"
+    houses = parse_houses(args.houses)
+    state = load_published(args.base_url)
+    meta = state["meta"] or {}
+    items: dict = state["items"]
+    missing: dict = state["missing"]
+    history: dict = state["history"]
+
+    client_id = os.environ.get("BLIZZARD_CLIENT_ID")
+    client_secret = os.environ.get("BLIZZARD_CLIENT_SECRET")
+    now = int(time.time())
+    hour = now // 3600
+
+    latest_prev = {}
+    if args.base_url and meta:
+        try:
+            body, _ = http_get(args.base_url.rstrip("/") + f"/data/latest.json?t={now}")
+            latest_prev = json.loads(body)
+        except HTTPError:
+            latest_prev = {}
+
+    if not client_id or not client_secret:
+        print("BLIZZARD_CLIENT_ID / BLIZZARD_CLIENT_SECRET not set: republishing existing data only.")
+        if not meta:
+            meta = {"status": "waiting for Blizzard API credentials"}
+        stats_by_house = None
+    else:
+        api = Blizzard(client_id, client_secret, args.region)
+        stats_by_house = {}
+        house_meta = {h["id"]: h for h in meta.get("houses", [])}
+        for hid, name in houses:
+            prev = house_meta.get(hid, {})
+            try:
+                auctions, last_mod = scan_house(api, args.ruleset, hid)
+            except HTTPError as e:
+                print(f"House {hid} ({name}) failed: {e}", file=sys.stderr)
+                stats_by_house[hid] = None
+                continue
+            stats = item_stats(auctions)
+            fresh = last_mod != prev.get("lastModified") or not prev
+            print(f"House {hid} {name}: {len(auctions)} listings, {len(stats)} items, "
+                  f"Last-Modified {last_mod} ({'new' if fresh else 'unchanged'})")
+            stats_by_house[hid] = stats
+            house_meta[hid] = {
+                "id": hid, "name": name, "cut": CUTS.get(name, 0.05),
+                "lastModified": last_mod, "scannedAt": now,
+                "listings": len(auctions), "items": len(stats),
+            }
+            if fresh:
+                for item_id, s in stats.items():
+                    shard = history[item_id % SHARDS]
+                    entry = shard.setdefault(str(item_id), {}).setdefault(str(hid), {})
+                    merge_history(entry, hour, s)
+        meta = {
+            "region": args.region, "ruleset": args.ruleset, "updatedAt": now,
+            "houses": [house_meta[h] for h, _ in houses if h in house_meta],
+            "shards": SHARDS,
+        }
+
+        # Item names and icons for anything new.
+        seen = set()
+        for s in stats_by_house.values():
+            if s:
+                seen.update(s.keys())
+        todo = [
+            i for i in sorted(seen)
+            if str(i) not in items and now - missing.get(str(i), 0) > MISSING_RETRY_HOURS * 3600
+        ][: args.max_item_lookups]
+        if todo:
+            with ThreadPoolExecutor(8) as pool:
+                results = list(pool.map(lambda i: (i, lookup_item(api, i)), todo))
+            found = 0
+            for i, info in results:
+                if info:
+                    items[str(i)] = info
+                    missing.pop(str(i), None)
+                    found += 1
+                else:
+                    missing[str(i)] = now
+            print(f"Item lookups: {found} found, {len(todo) - found} missing from Blizzard's item data.")
+
+    # Latest snapshot: {item: [[min, mkt, median, units, listings] | null per house]}
+    house_ids = [h for h, _ in houses]
+    if stats_by_house is not None:
+        prev_items = latest_prev.get("items", {}) if latest_prev.get("houses") == house_ids else {}
+        combined: dict[str, list] = {}
+        all_ids = set()
+        for hid in house_ids:
+            s = stats_by_house.get(hid)
+            if s is not None:
+                all_ids.update(s.keys())
+        all_ids.update(int(k) for k in prev_items)
+        for item_id in all_ids:
+            row = []
+            for idx, hid in enumerate(house_ids):
+                s = stats_by_house.get(hid)
+                if s is None:  # house failed this hour: keep last known values
+                    old = prev_items.get(str(item_id))
+                    row.append(old[idx] if old else None)
+                else:
+                    row.append(s.get(item_id))
+            if any(row):
+                combined[str(item_id)] = row
+        latest = {"houses": house_ids, "updatedAt": now, "items": combined}
+    else:
+        latest = latest_prev or {"houses": house_ids, "updatedAt": None, "items": {}}
+
+    for shard in history.values():
+        for entry in shard.values():
+            for house_entry in entry.values():
+                prune_history(house_entry, hour)
+
+    write_json(out / "meta.json", meta)
+    write_json(out / "latest.json", latest)
+    write_json(out / "items.json", items)
+    write_json(out / "items_missing.json", missing)
+    for i in range(SHARDS):
+        write_json(out / "history" / f"{i}.json", history.get(i, {}))
+    print(f"Wrote {len(latest['items'])} items to {out}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

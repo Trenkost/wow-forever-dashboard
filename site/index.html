@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WoW Forever AH Prices</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="viz-root">
+  <header class="top">
+    <div>
+      <h1>WoW Forever auction prices</h1>
+      <p class="sub" id="status">Loading…</p>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-view="prices" aria-selected="true">Prices</button>
+      <button role="tab" data-view="gaps" aria-selected="false">Faction gaps</button>
+      <button role="tab" data-view="watch" aria-selected="false">Watchlist</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="view-prices" class="view">
+      <div class="controls">
+        <input id="search" type="search" placeholder="Search item name or ID" autocomplete="off">
+        <label>Price shown
+          <select id="metric">
+            <option value="1">Market value</option>
+            <option value="0">Lowest buyout</option>
+            <option value="2">Median</option>
+          </select>
+        </label>
+      </div>
+      <table class="grid" id="price-table">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+      <div class="pager"><button id="more" hidden>Show more</button></div>
+    </section>
+
+    <section id="view-gaps" class="view" hidden>
+      <div class="controls">
+        <label>Route
+          <select id="gap-route">
+            <option value="horde">Horde only (Horde and Blackwater)</option>
+            <option value="all">Any house (Alliance alt needed for some)</option>
+          </select>
+        </label>
+        <label>At least <input id="gap-qty" type="number" min="1" value="5" style="width:4em"> listed where you sell</label>
+      </div>
+      <p class="note">Buy at the lowest buyout in one house, sell at market value in another, after that house's cut (5% faction, 15% Blackwater). Deposits and how fast it sells aren't counted.</p>
+      <table class="grid" id="gap-table">
+        <thead><tr><th>Item</th><th>Buy in</th><th class="num">Buy at</th><th>Sell in</th><th class="num">Sell at</th><th class="num">Profit each</th><th class="num">Margin</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <section id="view-watch" class="view" hidden>
+      <p class="note">Items you star are saved in this browser only.</p>
+      <table class="grid" id="watch-table">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </main>
+
+  <dialog id="detail">
+    <form method="dialog" class="close-row"><button aria-label="Close">✕</button></form>
+    <div id="detail-body"></div>
+  </dialog>
+
+  <footer>
+    Data from Blizzard's Game Data API, scanned about hourly. Forever's auction endpoints are undocumented and may change.
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>
