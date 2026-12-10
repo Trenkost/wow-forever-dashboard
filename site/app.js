@@ -11,7 +11,7 @@ const state = {
   sort: { key: "units", dir: -1 }, metric: 1, shown: 100,
   shards: {}, watch: new Set(JSON.parse(localStorage.getItem("watch") || "[]")),
   chartHidden: new Set(JSON.parse(localStorage.getItem("chartHidden") || "[]")), // house ids (as strings) and "classic"
-  // Houses each tab (F1-F5) shows, by view name: house ids. Missing = all houses of the region and ruleset.
+  // Houses each tab (F1-F6) shows, by view name: house ids. Missing = all houses of the region and ruleset.
   tabHouses: JSON.parse(localStorage.getItem("tabHouses") || "{}"), view: "prices", allHouses: [], rowsAll: [],
   // Extra panes under the item price chart: listing volume (on by default) and RSI (off by default).
   chartPanes: JSON.parse(localStorage.getItem("chartPanes") || '{"volume":true,"rsi":false}'),
@@ -249,7 +249,7 @@ function rerenderAll() {
 function swatch(h) { return `<span class="sw" style="background:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"></span>`; }
 function starBtn(id, big) {
   const on = state.watch.has(id);
-  if (big) return `<button class="star star-big ${on ? "on" : ""}" data-star="${id}" data-big="1" aria-pressed="${on}" title="${on ? "Remove from" : "Add to"} watchlist (F3)">${on ? "★ On watchlist" : "☆ Add to watchlist"}</button>`;
+  if (big) return `<button class="star star-big ${on ? "on" : ""}" data-star="${id}" data-big="1" aria-pressed="${on}" title="${on ? "Remove from" : "Add to"} watchlist (F6)">${on ? "★ On watchlist" : "☆ Add to watchlist"}</button>`;
   return `<button class="star ${on ? "on" : ""}" data-star="${id}" aria-label="${on ? "Remove from" : "Add to"} watchlist">${on ? "★" : "☆"}</button>`;
 }
 
@@ -1729,10 +1729,11 @@ function showView(btn) {
   if (btn.dataset.view === "watch") renderWatch();
   if (btn.dataset.view === "invest") renderInvest();
   if (btn.dataset.view === "craft") renderCraft();
+  if (btn.dataset.view === "flips") renderSpreads();
 }
 tabButtons.forEach(b => b.onclick = () => showView(b));
 document.addEventListener("keydown", e => {
-  const fk = { F1: 0, F2: 1, F3: 2, F4: 3, F5: 4 }[e.key];
+  const fk = { F1: 0, F2: 1, F3: 2, F4: 3, F5: 4, F6: 5 }[e.key];
   if (fk != null && tabButtons[fk] && !document.getElementById("detail").open) { e.preventDefault(); showView(tabButtons[fk]); return; }
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (e.key === "/" && !typing && !document.getElementById("detail").open) {

@@ -383,7 +383,7 @@ label[title], .panel-head[title] { cursor: help; }
   .top > .houses { display: none; }                        /* region and ruleset sit in the Market picker */
   .ticker { font-size: 11px; padding: 5px 8px; }
 
-  .tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 6px 8px; }
+  .tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; padding: 6px 8px; }
   .tabs .fk { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
     min-height: 44px; padding: 2px; font-size: 9.5px; line-height: 1.1; text-align: center; }
   .tabs .fk b { margin: 0; font-size: 11px; }
