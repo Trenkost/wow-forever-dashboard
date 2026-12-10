@@ -420,6 +420,42 @@ def umbral_items(region: str, ruleset: int, houses: list[tuple[int, str]]) -> di
     return out
 
 
+UMBRAL_TIP_DELAY = 0.4   # seconds between tooltip requests (their limit is 200 a minute)
+
+
+def fill_umbral_tooltips(tips: dict, seen: set, now: int, limit: int, sleep=time.sleep, get=None) -> int:
+    """Full tooltip lines for listed items Blizzard's Forever data lacks, a capped batch
+    per run (tooltips don't change, so each item is fetched once; a miss is retried
+    after MISSING_RETRY_HOURS)."""
+    import tooltips
+    get = get or http_get
+    todo = [i for i in sorted(seen)
+            if (tips.get(str(i)) or {}).get("s") not in ("b", tooltips.SOURCE_UMBRAL_TIP)
+            and now - (tips.get(str(i)) or {}).get("ut", 0) > MISSING_RETRY_HOURS * 3600][:limit]
+    got = 0
+    for n, i in enumerate(todo):
+        if n:
+            sleep(UMBRAL_TIP_DELAY)
+        try:
+            body, _ = get(f"{UMBRAL_API}/item/{i}/tooltip", {"User-Agent": USER_AGENT}, retries=1, timeout=30)
+            lines, estimated = tooltips.from_umbral_tooltip(json.loads(body))
+        except HTTPError as e:
+            if e.status == 404:
+                lines, estimated = [], False
+            else:
+                print(f"Umbral Market tooltips: stopped after {n} items ({e}).", file=sys.stderr)
+                break
+        if lines:
+            tips[str(i)] = {"l": lines, "s": tooltips.SOURCE_UMBRAL_TIP, **({"e": 1} if estimated else {})}
+            got += 1
+        else:  # nothing there yet: keep what we have, try again later
+            old = tips.get(str(i)) or {"l": [], "s": "n"}
+            tips[str(i)] = {**old, "ut": now}
+    left = sum(1 for i in seen if (tips.get(str(i)) or {}).get("s") not in ("b", tooltips.SOURCE_UMBRAL_TIP))
+    print(f"Umbral Market full tooltips: {got} of {len(todo)} filled; {left} listed items still without a full tooltip.")
+    return got
+
+
 def umbral_names(payloads: dict[int, dict]) -> dict[int, list]:
     """Names and icons for every item listed in the given houses."""
     out: dict[int, list] = {}
@@ -632,6 +668,8 @@ def main() -> int:
     ap.add_argument("--no-fallback", action="store_true", help="skip the Umbral Market name fallback")
     ap.add_argument("--backfill", action="store_true", default=os.environ.get("BACKFILL") == "true",
                     help="seed daily history from Umbral Market's 90-day house history")
+    ap.add_argument("--max-umbral-tooltips", type=int, default=int(os.environ.get("MAX_UMBRAL_TOOLTIPS", "500")),
+                    help="full tooltips per run from Umbral Market for items Blizzard lacks")
     ap.add_argument("--refresh-retail", action="store_true", default=os.environ.get("REFRESH_RETAIL") == "true",
                     help="fetch retail launch history from Undermine Exchange again")
     ap.add_argument("--listings-cache", default=os.environ.get("LISTINGS_CACHE"),
@@ -829,10 +867,18 @@ def main() -> int:
             for payload in umbral_payloads.values():
                 for k, v in tooltips.umbral_levels(payload).items():
                     levels.setdefault(k, v)
-            want = {i: levels[i] for i in seen if i in levels and (tips.get(str(i)) or {}).get("s") != "b"}
+            want = {i: levels[i] for i in seen if i in levels
+                    and (tips.get(str(i)) or {}).get("s") not in ("b", tooltips.SOURCE_UMBRAL_TIP)}
             for k, lines in tooltips.from_umbral(want).items():
                 tips[str(k)] = {"l": lines, "s": tooltips.SOURCE_UMBRAL, "t": (tips.get(str(k)) or {}).get("t", 0)}
             print(f"Umbral Market tooltips: {len(want)} items without Blizzard data get levels.")
+
+        # Full tooltips for items Blizzard has no record of, from Umbral's tooltip API.
+        if not args.no_fallback and args.max_umbral_tooltips > 0:
+            try:
+                fill_umbral_tooltips(tips, seen, now, args.max_umbral_tooltips)
+            except Exception as e:  # an extra: never let it stop the price update
+                print(f"Umbral Market full tooltips failed: {e}", file=sys.stderr)
 
     # Latest snapshot: {item: [[min, mkt, median, units, listings] | null per house]}
     house_ids = [h for h, _ in houses]

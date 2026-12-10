@@ -3,10 +3,14 @@
 Source: Blizzard's Forever item endpoint (/data/wow/item/{id}, static-forever),
 whose preview_item block carries the tooltip as display strings: binding,
 armor, weapon damage, stats, spells (Use:/Equip:/Chance on hit:), required
-level, classes and the flavour text. Items Blizzard has no record of fall back
-to the item level and required level from Umbral Market's item list.
+level, classes and the flavour text. Items Blizzard has no record of get the
+full tooltip from Umbral Market's documented, free tooltip API (credit in the
+footer); for items Blizzard's API lacks, Umbral builds it from the Forever game
+client and marks it as an estimate ("e": 1). Until then they show the item level
+and required level from Umbral's item list.
 
-tooltips.json maps item id -> {"l": [[kind, text], ...], "s": source}. Kinds:
+tooltips.json maps item id -> {"l": [[kind, text], ...], "s": source, "e": 1 if estimated}.
+Sources: b Blizzard, ut Umbral tooltip, u Umbral levels only, n none yet. Kinds:
   b  binding / unique         (white)
   t  slot and type            (white, two columns joined by a tab)
   s  armor, damage, stats     (white)
@@ -20,6 +24,7 @@ from __future__ import annotations
 
 SOURCE_BLIZZARD = "b"
 SOURCE_UMBRAL = "u"
+SOURCE_UMBRAL_TIP = "ut"
 
 
 def _disp(x) -> str:
@@ -134,3 +139,43 @@ def umbral_levels(payload: dict) -> dict[int, dict]:
         except (TypeError, ValueError):
             continue
     return out
+
+
+def from_umbral_tooltip(payload: dict) -> tuple[list[list[str]], bool]:
+    """(lines, estimated) from Umbral's /item/{id}/tooltip answer.
+
+    Umbral lines: t text, r right-hand text, c colour (y yellow, g green, gr grey,
+    r red, b blue), k kind (sp spell, hr rule, money, desc flavour, set). The
+    item name and sell price are left out: the item window shows both already.
+    """
+    lines: list[list[str]] = []
+    for ln in payload.get("lines") or []:
+        if not isinstance(ln, dict):
+            continue
+        text = str(ln.get("t") or "").strip()
+        right = str(ln.get("r") or "").strip()
+        k, c = ln.get("k"), ln.get("c")
+        if not text or k in ("money", "hr"):
+            continue
+        if k == "desc":
+            kind = "f"
+            text = text.strip('"\u201c\u201d')
+        elif k == "set":
+            kind = "set"
+        elif k == "sp" or c == "g":
+            kind = "sp"
+        elif text.startswith(("Item Level", "Durability")) or c == "gr":
+            kind = "i"
+        elif text.startswith(("Binds", "Unique", "Quest Item", "Soulbound")):
+            kind = "b"
+        elif text.startswith(("Requires", "Classes:", "Races:")) or c == "r":
+            kind = "r"
+        elif right and not any(ch.isdigit() for ch in text):
+            kind = "t"  # slot and type, two columns
+        else:
+            kind = "s"
+        if right:
+            text = f"{text}\t{right}"
+        if [kind, text] not in lines:
+            lines.append([kind, text])
+    return lines, payload.get("src") == "client"
