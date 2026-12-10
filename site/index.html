@@ -31,6 +31,7 @@
     <button class="fk" role="tab" data-view="invest" aria-selected="false"><b>F4</b>Invest</button>
     <button class="fk" role="tab" data-view="craft" aria-selected="false"><b>F5</b>Crafting</button>
     <span class="spacer"></span>
+    <label class="realm" title="Region and ruleset the prices come from">Market <select id="realm"><option>US · Normal</option></select></label>
     <label title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales. Lowest buyout: the cheapest single unit. Median: the middle unit price when every listed unit is lined up by price.">Price <span class="info" aria-hidden="true">ⓘ</span>
       <select id="metric">
         <option value="1">Market value</option>
@@ -43,7 +44,8 @@
   <main>
     <div class="col-main">
       <section id="view-prices" class="view panel">
-        <h2 class="panel-head">Prices · all houses <span id="price-count"></span></h2>
+        <h2 class="panel-head">Prices · <span id="price-scope">all houses</span> <span id="price-count"></span></h2>
+        <div class="house-filter" data-house-filter="prices"></div>
         <details class="filters" id="filters" open>
           <summary>Filters <span id="f-active" class="dim"></span></summary>
           <form onsubmit="return false" aria-label="Item filters">
@@ -87,6 +89,7 @@
 
       <section id="view-gaps" class="view panel" hidden>
         <h2 class="panel-head">Faction gaps · after AH cut <span>5% faction · 15% Blackwater</span></h2>
+        <div class="house-filter" data-house-filter="gaps"></div>
         <div class="controls">
           <label>Route
             <select id="gap-route">
@@ -94,6 +97,9 @@
               <option value="all">Any house (Alliance alt needed for some)</option>
             </select>
           </label>
+          <label>Buy from <select id="gap-buy"><option value="any">Any house</option></select></label>
+          <button type="button" class="fk" id="gap-swap" title="Swap Buy from and Sell to" aria-label="Swap buy and sell houses">⇄</button>
+          <label>Sell to <select id="gap-sell"><option value="any">Any house</option></select></label>
           <label>At least <input id="gap-qty" type="number" min="1" value="5" style="width:4em"> listed where you sell</label>
         </div>
         <p class="note">Buy at the lowest buyout in one house, sell at market value in another, after that house's cut. Deposits and how fast it sells aren't counted.</p>
@@ -107,6 +113,7 @@
 
       <section id="view-watch" class="view panel" hidden>
         <h2 class="panel-head">Watchlist <span>saved in this browser</span></h2>
+        <div class="house-filter" data-house-filter="watch"></div>
         <div class="scroll">
           <table class="grid" id="watch-table">
             <thead></thead>
@@ -117,6 +124,7 @@
 
       <section id="view-invest" class="view panel" hidden>
         <h2 class="panel-head">Investment considerations <span id="invest-asof"></span></h2>
+        <div class="house-filter" data-house-filter="invest"></div>
         <div class="invest-strip" id="invest-strip"></div>
         <div class="controls">
           <label>House <select id="invest-house"></select></label>
@@ -142,6 +150,7 @@
 
       <section id="view-craft" class="view panel" hidden>
         <h2 class="panel-head">Crafting for profit <span id="craft-asof"></span></h2>
+        <div class="house-filter" data-house-filter="craft"></div>
         <div class="controls craft-profs" id="craft-profs" role="group" aria-label="Professions and your skill levels"></div>
         <div class="controls">
           <label>House <select id="craft-house"></select></label>

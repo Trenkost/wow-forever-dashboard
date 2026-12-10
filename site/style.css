@@ -141,7 +141,14 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
 .detail-bar form { margin-left: auto; padding: 4px 8px; }
 .detail-body { padding: 12px; }
 .detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-.detail-head img { width: 40px; height: 40px; border: 1px solid var(--border); }
+.detail-head img, .detail-head .noicon { width: 40px; height: 40px; border: 1px solid var(--border); display: block; }
+.detail-head .noicon { background: var(--surface-2); }
+.detail-head .wiki-icon { display: block; line-height: 0; position: relative; }
+.detail-head .wiki-icon:hover img, .detail-head .wiki-icon:hover .noicon, .detail-head .wiki-icon:focus-visible img, .detail-head .wiki-icon:focus-visible .noicon { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.detail-head .wiki-icon::after { content: "↗"; position: absolute; right: -4px; bottom: -4px; font-size: 10px; line-height: 1; padding: 1px 2px; background: var(--surface-0); color: var(--accent); border: 1px solid var(--border); opacity: 0; transition: opacity .12s; }
+.detail-head .wiki-icon:hover::after, .detail-head .wiki-icon:focus-visible::after { opacity: 1; }
+.detail-head .wiki-link { color: var(--accent); text-decoration: none; text-transform: none; }
+.detail-head .wiki-link:hover { text-decoration: underline; }
 .detail-head h2 { margin: 0; font-size: 20px; font-weight: 600; text-transform: uppercase; }
 .detail-head .meta { color: var(--text-secondary); font-size: 12px; text-transform: uppercase; }
 .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 12px 0; }
@@ -168,6 +175,14 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
 .legend .toggle[aria-pressed="false"] { color: var(--text-secondary); border-style: dashed; text-decoration: line-through; }
 .legend .toggle[aria-pressed="false"] i { opacity: .3; }
 .legend .classic-key { width: 8px; height: 8px; border: 0; background: var(--amber-soft); transform: rotate(45deg); }
+.pane-controls { padding-top: 0; justify-content: flex-start; }
+.legend .vol-key { width: 8px; height: 10px; border: 0; background: var(--text-secondary); }
+.legend .rsi-key { width: 18px; height: 0; border-top: 2px solid var(--text-secondary); }
+.chart-wrap .axis .baseline { stroke: var(--border); stroke-width: 1; }
+.chart-wrap .axis .rsi-band { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; opacity: .5; }
+.chart-wrap .axis .pane-label { fill: var(--text-secondary); font-size: 10.5px; }
+.chart-wrap .pane-empty { fill: var(--text-secondary); font-size: 11px; }
+.chart-wrap .rsi-note { margin: 6px 4px 0; }
 .chart-wrap { position: relative; padding: 0 4px 4px; }
 .chart-wrap svg { width: 100%; height: auto; display: block; }
 .chart-wrap .axis text { fill: var(--text-secondary); font-size: 10.5px; font-family: inherit; }
@@ -320,3 +335,10 @@ label[title], .panel-head[title] { cursor: help; }
 #launch-foot { font-size: 11px; }
 .panel.detail-wide { margin-top: 10px; }
 .classic-line.level { stroke-dasharray: 6 4; opacity: .8; }
+
+/* Per-tab house (faction) filter */
+.house-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px; border-bottom: 1px solid var(--border); font-size: 12px; }
+.house-filter:empty { display: none; }
+.house-filter .legend { flex-wrap: wrap; gap: 6px; }
+.house-filter .src-note { font-size: 11px; }
+.realm { margin-right: 10px; }

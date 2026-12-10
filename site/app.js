@@ -11,6 +11,10 @@ const state = {
   sort: { key: "units", dir: -1 }, metric: 1, shown: 100,
   shards: {}, watch: new Set(JSON.parse(localStorage.getItem("watch") || "[]")),
   chartHidden: new Set(JSON.parse(localStorage.getItem("chartHidden") || "[]")), // house ids (as strings) and "classic"
+  // Houses each tab (F1-F5) shows, by view name: house ids. Missing = all houses of the region and ruleset.
+  tabHouses: JSON.parse(localStorage.getItem("tabHouses") || "{}"), view: "prices", allHouses: [], rowsAll: [],
+  // Extra panes under the item price chart: listing volume (on by default) and RSI (off by default).
+  chartPanes: JSON.parse(localStorage.getItem("chartPanes") || '{"volume":true,"rsi":false}'),
   profs: new Set(JSON.parse(localStorage.getItem("profs") || "[]")), craft: null,
 };
 
@@ -37,32 +41,29 @@ async function load() {
     return;
   }
   const byId = Object.fromEntries((state.meta.houses || []).map(h => [h.id, h]));
-  state.houses = (state.latest.houses || []).map((id, idx) => ({
+  state.allHouses = (state.latest.houses || []).map((id, idx) => ({
     id, idx, name: byId[id]?.name || `House ${id}`, cut: byId[id]?.cut ?? 0.05, info: byId[id],
   }));
   // trends.json lists houses in its own order; map them onto latest.json's.
-  const tIdx = state.houses.map(h => (state.trends?.houses || []).indexOf(h.id));
-  state.rows = Object.entries(state.latest.items || {}).map(([id, per]) => {
+  const tIdx = state.allHouses.map(h => (state.trends?.houses || []).indexOf(h.id));
+  state.rowsAll = Object.entries(state.latest.items || {}).map(([id, per]) => {
     const info = state.items[id];
     const units = per.reduce((s, p) => s + (p ? p[3] : 0), 0);
     const t = state.trends?.items?.[id];
-    const chg = state.houses.map((h, i) => (t && tIdx[i] >= 0 && t[0][tIdx[i]] != null) ? t[0][tIdx[i]] / 10 : null);
-    const sparkHouse = t ? state.houses.find((h, i) => tIdx[i] === t[1]) : null;
+    const chg = state.allHouses.map((h, i) => (t && tIdx[i] >= 0 && t[0][tIdx[i]] != null) ? t[0][tIdx[i]] / 10 : null);
+    const sparkHouse = t ? state.allHouses.find((h, i) => tIdx[i] === t[1]) : null;
     return {
       id: +id, per, units, name: info ? info[0] : `Item ${id}`, quality: info ? info[1] : "COMMON", icon: info ? info[4] : "",
       cls: info ? info[2] || "" : "", sub: info ? info[3] || "" : "",
       chg, spark: t && t[2].length ? t[2] : null, sparkHouse,
     };
   });
-  if (!state.rows.length) {
+  if (!state.rowsAll.length) {
     status.textContent = state.meta.status ? `Waiting: ${state.meta.status}.` : "No listings in the last scan.";
     return;
   }
-  const t = state.latest.updatedAt || state.meta.updatedAt;
-  status.innerHTML = state.houses.map(h => {
-    const n = state.rows.reduce((c, r) => c + (r.per[h.idx] ? 1 : 0), 0);
-    return `<span class="h">${swatch(h)}${esc(h.name)} ${h.id} <span class="dim">${n.toLocaleString()} items</span></span>`;
-  }).join("") + `<span class="dim">US · NORMAL · UPDATED ${t ? timeAgo(t).toUpperCase() : "UNKNOWN"}</span>`;
+  initRealm();
+  applyMarket();
   initFilters(); renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket();
   // Market-wide heatmap loads on its own so it never delays the prices.
   getJSON("data/heatmap.json").then(hm => { state.heat = hm; renderMarketHeat(); }).catch(() => renderMarketHeat());
@@ -110,6 +111,73 @@ function sparkSvg(r, w = 84, h = 18) {
   const label = `7 day trend${r.sparkHouse ? `, ${r.sparkHouse.name}` : ""}`;
   return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><path d="${d}"/></svg>`;
 }
+// Where a house's prices come from: Blizzard's Forever auction API for one region and ruleset,
+// one house per faction (Blackwater is the neutral, cross-faction house).
+const RULESETS = { 1: "PvP", 2: "Normal", 3: "RP", 15: "RP-PvP" };
+const FACTION = { Horde: "Horde", Alliance: "Alliance", Blackwater: "Blackwater (neutral)" };
+function houseSource(h) {
+  const region = String(state.meta?.region || "us").toUpperCase(), rs = RULESETS[state.meta?.ruleset] || `Ruleset ${state.meta?.ruleset ?? "?"}`;
+  return `${region} · ${rs} · ${FACTION[h.name] || h.name}`;
+}
+function houseTitle(h) {
+  const region = String(state.meta?.region || "us").toUpperCase(), rs = RULESETS[state.meta?.ruleset] || `ruleset ${state.meta?.ruleset ?? "?"}`;
+  const side = h.name === "Blackwater" ? "neutral Blackwater house, open to both factions" : `${h.name} faction house`;
+  return `${h.name}: ${region} region, ${rs} ruleset, ${side} (house ${h.id}). ${Math.round(h.cut * 100)}% auction cut. Prices from Blizzard's WoW Forever auction API, scanned hourly.`;
+}
+const priceHouses = () => state.houses;
+// Hide the houses outside the chosen market from an item row: their prices read as not listed.
+function maskRow(r) {
+  const on = new Set(state.houses.map(h => h.idx));
+  const per = r.per.map((p, i) => on.has(i) ? p : null), chg = r.chg.map((c, i) => on.has(i) ? c : null);
+  return { ...r, per, chg, units: per.reduce((a, p) => a + (p ? p[3] : 0), 0),
+    sparkHouse: r.sparkHouse && on.has(r.sparkHouse.idx) ? r.sparkHouse : null, spark: r.sparkHouse && on.has(r.sparkHouse.idx) ? r.spark : null };
+}
+const marketName = hs => hs.length === state.allHouses.length ? "All houses" : hs.map(h => h.name).join(" + ");
+function marketLabel() {
+  const region = String(state.meta?.region || "us").toUpperCase(), rs = RULESETS[state.meta?.ruleset] || `Ruleset ${state.meta?.ruleset ?? "?"}`;
+  return `${region} · ${rs} · ${marketName(state.houses)}`;
+}
+// Top right: region and ruleset. The collector scans one (US · Normal), so it is the only choice for now.
+function initRealm() {
+  const sel = document.getElementById("realm");
+  const region = String(state.meta?.region || "us").toUpperCase(), rs = RULESETS[state.meta?.ruleset] || `Ruleset ${state.meta?.ruleset ?? "?"}`;
+  sel.innerHTML = `<option value="${esc(state.meta?.region || "us")}-${state.meta?.ruleset ?? 2}">${esc(region)} · ${esc(rs)}</option>`;
+  sel.title = `Prices on every tab come from the ${region} region, ${rs} ruleset: ` + state.allHouses.map(h => `${h.name} (house ${h.id})`).join(", ") +
+    ". Only this one is collected right now.";
+  const status = document.getElementById("status"), t = state.latest.updatedAt || state.meta.updatedAt;
+  status.innerHTML = state.allHouses.map(h => `<span class="h" title="${esc(houseTitle(h))}">${swatch(h)}${esc(houseSource(h))} <span class="dim">#${h.id}</span></span>`).join("") +
+    `<span class="dim">UPDATED ${t ? timeAgo(t).toUpperCase() : "UNKNOWN"}</span>`;
+}
+// The active tab's houses become state.houses, and rows hide prices from the other houses.
+function applyMarket() {
+  const want = new Set((state.tabHouses[state.view] || []).map(Number));
+  let hs = state.allHouses.filter(h => want.has(h.id));
+  if (!hs.length) hs = state.allHouses;
+  state.houses = hs;
+  state.rows = state.rowsAll.map(maskRow).filter(r => r.per.some(Boolean));
+  renderHouseFilters();
+}
+// Faction filter at the top of each tab: any combination of houses, at least one on.
+function renderHouseFilters() {
+  const on = new Set(state.houses.map(h => h.id));
+  document.querySelectorAll("[data-house-filter]").forEach(el => {
+    if (el.dataset.houseFilter !== state.view) return;
+    el.innerHTML = `<span class="dim">HOUSES</span><div class="legend" role="group" aria-label="Houses shown on this tab">${state.allHouses.map(h =>
+      `<button type="button" class="toggle" data-tab-house="${h.id}" aria-pressed="${on.has(h.id)}" title="${esc(houseTitle(h))}">${swatch(h)}${esc(FACTION[h.name] || h.name)} <span class="dim">#${h.id}</span></button>`).join("")}</div>
+      <span class="dim src-note">${esc(marketLabel())} · Blizzard WoW Forever auction API, scanned hourly</span>`;
+  });
+}
+// After a market change: rebuild every house picker (they list only the chosen houses) and redraw.
+function rerenderAll() {
+  for (const id of ["mover-house", "heat-market-house", "market-house", "invest-house", "craft-house"]) {
+    const el = document.getElementById(id); if (el) el.innerHTML = "";
+  }
+  fillHouseFilter(); renderPriceHouses(); onFiltersChanged();
+  renderTicker(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket(); renderMarketHeat();
+  if (state.view === "craft" || (state.craft && !state.craft.missing)) renderCraft();
+  const d = document.getElementById("detail");
+  if (d.open && state.detailId != null) openDetail(state.detailId);
+}
 function swatch(h) { return `<span class="sw" style="background:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"></span>`; }
 function starBtn(id) {
   const on = state.watch.has(id);
@@ -147,12 +215,12 @@ function renderMovers() {
 
 // ---------- prices table ----------
 function priceHeader() {
-  const cols = state.houses.map(h =>
-    `<th class="num" data-sort="p${h.idx}">${swatch(h)}${esc(h.name)}</th><th class="num hide-sm" data-sort="c${h.idx}">24h</th><th class="num hide-sm" data-sort="q${h.idx}">Qty</th>`).join("");
+  const cols = priceHouses().map(h =>
+    `<th class="num" data-sort="p${h.idx}" title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)}</th><th class="num hide-sm" data-sort="c${h.idx}">24h</th><th class="num hide-sm" data-sort="q${h.idx}">Qty</th>`).join("");
   return `<tr><th></th><th data-sort="name">Item</th>${cols}<th class="hide-sm">7d</th></tr>`;
 }
 function priceRow(r) {
-  const cells = state.houses.map(h => {
+  const cells = priceHouses().map(h => {
     const p = r.per[h.idx];
     return p ? `<td class="num">${money(p[state.metric])}</td><td class="num hide-sm">${chgText(r.chg[h.idx])}</td><td class="num dim hide-sm">${p[3].toLocaleString()}</td>`
              : `<td class="num dim">–</td><td class="num hide-sm"></td><td class="num dim hide-sm">–</td>`;
@@ -214,12 +282,15 @@ function parseMoney(text) {
 function filterTests() {
   const tests = [];
   const house = fVal("f-house"), hi = house === "any" ? null : +house;
-  const listed = r => r.per.map((p, i) => p ? i : -1).filter(i => i >= 0);
+  // Only the houses shown in the table count: an item listed only in a hidden house drops out.
+  const vis = priceHouses().map(h => h.idx);
+  const listed = r => vis.filter(i => r.per[i]);
+  tests.push(r => listed(r).length > 0);
   const price = r => hi != null ? r.per[hi]?.[state.metric] : Math.min(...listed(r).map(i => r.per[i][state.metric]));
-  const qty = r => hi != null ? r.per[hi]?.[3] : r.units;
-  const lists = r => hi != null ? r.per[hi]?.[4] : r.per.reduce((s, p) => s + (p ? p[4] : 0), 0);
+  const qty = r => hi != null ? r.per[hi]?.[3] : listed(r).reduce((s, i) => s + r.per[i][3], 0);
+  const lists = r => hi != null ? r.per[hi]?.[4] : listed(r).reduce((s, i) => s + r.per[i][4], 0);
   if (hi != null) tests.push(r => !!r.per[hi]);
-  if (fVal("f-all")) tests.push(r => r.per.every(Boolean));
+  if (fVal("f-all")) tests.push(r => vis.every(i => r.per[i]));
   const cls = fVal("f-class"), sub = fVal("f-sub"), qual = fNum("f-quality");
   if (cls) tests.push(r => r.cls === cls);
   if (sub) tests.push(r => r.sub === sub);
@@ -234,7 +305,7 @@ function filterTests() {
   const cmin = fNum("f-cmin"), cmax = fNum("f-cmax");
   if (cmin != null || cmax != null) {
     const ok = c => c != null && (cmin == null || c >= cmin) && (cmax == null || c <= cmax);
-    tests.push(r => hi != null ? ok(r.chg[hi]) : r.chg.some(ok));
+    tests.push(r => hi != null ? ok(r.chg[hi]) : vis.some(i => ok(r.chg[i])));
   }
   const spread = fNum("f-spread");
   if (spread != null) tests.push(r => {
@@ -268,8 +339,8 @@ function setFilters(values) {
   onFiltersChanged();
 }
 function initFilters() {
-  fEl("f-house").innerHTML = `<option value="any">Any (cheapest)</option>` +
-    state.houses.map(h => `<option value="${h.idx}">${esc(h.name)}</option>`).join("");
+  fillHouseFilter();
+  renderPriceHouses();
   const classes = [...new Set(state.rows.map(r => r.cls).filter(Boolean))].sort();
   fEl("f-class").innerHTML = `<option value="">All</option>` + classes.map(c => `<option>${esc(c)}</option>`).join("");
   let saved = {};
@@ -282,12 +353,22 @@ function initFilters() {
   fEl("f-reset").onclick = () => setFilters({});
   document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => setFilters(PRESETS[b.dataset.preset]));
 }
+function fillHouseFilter() {
+  const sel = fEl("f-house"), keep = sel.value;
+  sel.innerHTML = `<option value="any">Any shown (cheapest)</option>` +
+    priceHouses().map(h => `<option value="${h.idx}">${esc(h.name)}</option>`).join("");
+  sel.value = [...sel.options].some(o => o.value === keep) ? keep : "any";
+}
+function renderPriceHouses() {
+  const el = document.getElementById("price-scope");
+  if (el) el.textContent = state.houses.length === state.allHouses.length ? "all houses" : marketName(state.houses);
+}
 function renderPrices() {
   const table = document.getElementById("price-table");
   table.tHead.innerHTML = priceHeader();
   const rows = sortRows(filteredRows(), state.sort);
   table.tBodies[0].innerHTML = rows.slice(0, state.shown).map(priceRow).join("") ||
-    `<tr><td colspan="${3 + state.houses.length * 3}" class="dim">No items match.</td></tr>`;
+    `<tr><td colspan="${3 + priceHouses().length * 3}" class="dim">No items match.</td></tr>`;
   document.getElementById("price-count").textContent =
     `${Math.min(rows.length, state.shown).toLocaleString()} of ${rows.length.toLocaleString()}`;
   const more = document.getElementById("more");
@@ -328,12 +409,12 @@ function investIdx() {
   if (!sel.options.length) {
     sel.innerHTML = houses.map((id, i) => {
       const h = state.houses.find(x => x.id === id);
-      return `<option value="${i}">${esc(h ? h.name : `House ${id}`)}</option>`;
+      return h ? `<option value="${i}">${esc(h.name)}</option>` : "";
     }).join("");
     const gsel = document.getElementById("invest-group");
-    gsel.innerHTML += Object.keys(state.invest.groups || {}).map(g => `<option value="${g}">${esc(GROUP_NAMES[g] || g)}</option>`).join("");
+    if (gsel.options.length <= 1) gsel.innerHTML += Object.keys(state.invest.groups || {}).map(g => `<option value="${g}">${esc(GROUP_NAMES[g] || g)}</option>`).join("");
   }
-  return +sel.value || 0;
+  return sel.value === "" ? 0 : +sel.value;
 }
 function investItem(id, fallbackName) {
   const r = state.rows.find(x => x.id === +id);
@@ -406,13 +487,14 @@ function renderInvest() {
 }
 
 // ---------- faction gaps ----------
-function computeGaps(route, minQty) {
+function computeGaps(route, minQty, buyId = "any", sellId = "any") {
   const houses = state.houses.filter(h => route === "all" || h.name !== "Alliance");
   const out = [];
   for (const r of state.rows) {
     let best = null;
     for (const b of houses) for (const s of houses) {
       if (b === s) continue;
+      if ((buyId !== "any" && String(b.id) !== buyId) || (sellId !== "any" && String(s.id) !== sellId)) continue;
       const pb = r.per[b.idx], ps = r.per[s.idx];
       if (!pb || !ps || ps[3] < minQty) continue;
       const buy = pb[0], sell = ps[1] * (1 - s.cut), profit = sell - buy;
@@ -422,16 +504,31 @@ function computeGaps(route, minQty) {
   }
   return out.sort((x, y) => y.profit - x.profit);
 }
+// Route direction: "Buy from" and "Sell to" pickers, limited to the tab's houses (and the route).
+function fillGapDir() {
+  const route = document.getElementById("gap-route").value;
+  const hs = state.houses.filter(h => route === "all" || h.name !== "Alliance");
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem("gapDir") || "{}"); } catch { saved = {}; }
+  for (const [id, key] of [["gap-buy", "buy"], ["gap-sell", "sell"]]) {
+    const sel = document.getElementById(id), keep = sel.options.length ? sel.value : (saved[key] || "any");
+    sel.innerHTML = `<option value="any">Any house</option>` + hs.map(h => `<option value="${h.id}" title="${esc(houseTitle(h))}">${esc(h.name)}</option>`).join("");
+    sel.value = [...sel.options].some(o => o.value === keep) ? keep : "any";
+  }
+}
 function renderGaps() {
   const route = document.getElementById("gap-route").value;
   const minQty = +document.getElementById("gap-qty").value || 1;
-  const out = computeGaps(route, minQty);
+  fillGapDir();
+  const buy = document.getElementById("gap-buy").value, sell = document.getElementById("gap-sell").value;
+  localStorage.setItem("gapDir", JSON.stringify({ buy, sell }));
+  const out = computeGaps(route, minQty, buy, sell);
   document.querySelector("#gap-table tbody").innerHTML = out.slice(0, 200).map(g => `
     <tr data-id="${g.r.id}"><td>${itemCell(g.r)}</td>
       <td>${swatch(g.b)}${esc(g.b.name)}</td><td class="num">${money(g.buy)}</td>
       <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="num">${money(g.sell)}</td>
       <td class="num good">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td></tr>`).join("") ||
-    `<tr><td colspan="7" class="dim">No profitable gaps right now with these filters.</td></tr>`;
+    `<tr><td colspan="7" class="dim">${buy !== "any" && buy === sell ? "Buy from and Sell to are the same house. Pick two different houses, or Any." : "No profitable gaps right now with these filters."}</td></tr>`;
   // Side panel: best margins on the Horde route, at least 5 listed where you sell.
   const side = computeGaps("horde", 5).sort((x, y) => y.margin - x.margin).slice(0, 8);
   document.getElementById("side-flips").innerHTML = side.map(g =>
@@ -446,15 +543,19 @@ async function history(id) {
   if (!state.shards[shard]) state.shards[shard] = getJSON(`data/history/${shard}.json`).catch(() => ({}));
   return (await state.shards[shard])[id] || {};
 }
+// Wowhead's WoW Forever database: item pages describe the item as it exists in Forever.
+const wikiUrl = id => `https://www.wowhead.com/forever/item=${encodeURIComponent(id)}`;
+
 async function openDetail(id) {
   state.detailId = id;
-  const r = state.rows.find(x => x.id === id);
-  if (!r) return;
+  const raw = state.rows.find(x => x.id === id) || state.rowsAll.find(x => x.id === id);
+  if (!raw) return;
+  const r = maskRow(raw);
   const info = state.items[id];
   const sub = info ? [info[2], info[3]].filter(Boolean).join(" · ") : "Name not in Blizzard's Forever item data yet";
   const stats = state.houses.map(h => {
     const p = r.per[h.idx];
-    return `<div class="stat"><div class="label"><span>${swatch(h)}${esc(h.name)}</span><span class="dim">${Math.round(h.cut * 100)}% cut</span></div>
+    return `<div class="stat"><div class="label"><span title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)} <span class="dim">${esc(houseSource(h).split(" · ").slice(0, 2).join(" · "))}</span></span><span class="dim">${Math.round(h.cut * 100)}% cut</span></div>
       <div class="value" title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales.">${p ? money(p[1]) : "Not listed"}</div>
       ${p ? `<div class="value-cap dim" title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales.">Market value <span class="info" aria-hidden="true">ⓘ</span></div>` : ""}
       ${p ? `<dl>${p[5] != null ? `<dt title="Average price of the cheapest 15% of units listed now">Listings value</dt><dd>${money(p[5])}</dd>
@@ -463,11 +564,12 @@ async function openDetail(id) {
         <dt>Units</dt><dd>${p[3].toLocaleString()}</dd><dt>Listings</dt><dd>${p[4].toLocaleString()}</dd></dl>` : ""}</div>`;
   }).join("");
   const units = r.per.reduce((s, p) => s + (p ? p[3] : 0), 0);
+  const wiki = wikiUrl(id);
   const body = document.getElementById("detail-body");
   body.innerHTML = `
-    <div class="detail-head">${r.icon ? `<img src="${esc(r.icon)}" alt="">` : ""}
+    <div class="detail-head"><a class="wiki-icon" href="${wiki}" target="_blank" rel="noopener noreferrer" title="Open ${esc(r.name)} on Wowhead (WoW Forever database)" aria-label="Open ${esc(r.name)} on Wowhead, WoW Forever database, in a new tab">${r.icon ? `<img src="${esc(r.icon)}" alt="">` : `<span class="noicon"></span>`}</a>
       <div><h2 id="detail-title" class="q-${esc(r.quality)}">${esc(r.name)}</h2>
-        <div class="meta">${id}${sub ? " · " + esc(sub) : ""} · ${units.toLocaleString()} units across ${state.houses.length} houses</div></div>
+        <div class="meta">${id}${sub ? " · " + esc(sub) : ""} · ${units.toLocaleString()} units in <span class="market-tag-inline" title="${esc(state.houses.map(houseTitle).join("\n"))}">${esc(marketLabel())}</span> · <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">Wowhead ↗</a></div></div>
       <span style="margin-left:auto">${starBtn(id)}</span></div>
     <div class="stat-row">${stats}</div>
     ${investNote(id)}
@@ -475,8 +577,14 @@ async function openDetail(id) {
       <section class="panel">
         <h3 class="panel-head" title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales. Daily points (All range) average that day's hourly values.">Market value by house <span>hover for values · ⓘ</span></h3>
         <div class="chart-controls">
-          <div class="legend" role="group" aria-label="Show houses">${state.houses.map(h => `<button class="toggle" data-series="${h.id}" aria-pressed="${!state.chartHidden.has(String(h.id))}"><i style="border-color:${HOUSE_STYLE[h.name]?.color};${HOUSE_STYLE[h.name]?.dash ? "border-top-style:dashed" : ""}"></i>${esc(h.name)}</button>`).join("")}${classicRef(id).length ? `<button class="toggle" data-series="classic" aria-pressed="${!state.chartHidden.has("classic")}"><i class="classic-key"></i>Classic</button>` : ""}</div>
+          <div class="legend" role="group" aria-label="Show houses">${state.houses.map(h => `<button class="toggle" data-series="${h.id}" aria-pressed="${!state.chartHidden.has(String(h.id))}" title="${esc(houseTitle(h))}"><i style="border-color:${HOUSE_STYLE[h.name]?.color};${HOUSE_STYLE[h.name]?.dash ? "border-top-style:dashed" : ""}"></i>${esc(h.name)}</button>`).join("")}${classicRef(id).length ? `<button class="toggle" data-series="classic" aria-pressed="${!state.chartHidden.has("classic")}"><i class="classic-key"></i>Classic</button>` : ""}</div>
           <div class="seg" role="group" aria-label="Range">${["1d", "7d", "14d", "All"].map((k, i) => `<button class="fk" data-range="${k}" aria-pressed="${i === 1}">${k}</button>`).join("")}</div>
+        </div>
+        <div class="chart-controls pane-controls">
+          <div class="legend" role="group" aria-label="Extra panes">
+            <button class="toggle" data-pane="volume" aria-pressed="${!!state.chartPanes.volume}" title="Bars under the price lines: units listed at each scan, stacked by house"><i class="vol-key"></i>Volume</button>
+            <button class="toggle" data-pane="rsi" aria-pressed="${!!state.chartPanes.rsi}" title="Relative Strength Index, 14 points: average gains vs average losses in market value, 0 to 100. Above 70 the price has risen fast (overbought), below 30 it has fallen fast (oversold)"><i class="rsi-key"></i>RSI 14</button>
+          </div>
         </div>
         <div class="chart-wrap" id="chart"></div>
         <details class="table-view"><summary>Show as table</summary><div class="scroll" id="chart-table"></div></details>
@@ -726,7 +834,7 @@ function investNote(id) {
   if (!it) return "";
   const calls = state.invest.houses.map((hid, i) => {
     const s = it.s[i], h = state.houses.find(x => x.id === hid);
-    return s ? `${esc(h ? h.name : hid)}: <span class="call ${CALLS[s.label].cls}">${CALLS[s.label].text}</span>` : "";
+    return s && h ? `${esc(h ? h.name : hid)}: <span class="call ${CALLS[s.label].cls}">${CALLS[s.label].text}</span>` : "";
   }).filter(Boolean).join(" · ");
   return `<p class="note invest-note"><b>${esc(GROUP_NAMES[it.group] || it.group)}.</b> ${esc(it.note)} ${calls}</p>
     <div class="note"><b>Same point after launch</b>${samePeriod(it, id)}</div>
@@ -772,6 +880,28 @@ function seriesFor(hist, range) {
   });
 }
 
+// Wilder's RSI over a series of points: null until `n` changes have been seen.
+const RSI_N = 14;
+function rsi(pts, n = RSI_N) {
+  const out = new Array(pts.length).fill(null);
+  if (pts.length <= n) return out;
+  let g = 0, l = 0;
+  for (let i = 1; i <= n; i++) { const d = pts[i].mkt - pts[i - 1].mkt; d > 0 ? g += d : l -= d; }
+  g /= n; l /= n;
+  const val = () => l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l);
+  out[n] = val();
+  for (let i = n + 1; i < pts.length; i++) {
+    const d = pts[i].mkt - pts[i - 1].mkt;
+    g = (g * (n - 1) + Math.max(d, 0)) / n;
+    l = (l * (n - 1) + Math.max(-d, 0)) / n;
+    out[i] = val();
+  }
+  return out;
+}
+function unitsShort(v) {
+  return v >= 1e6 ? `${+(v / 1e6).toFixed(1)}M` : v >= 1e4 ? `${Math.round(v / 1e3)}k` : v >= 1e3 ? `${+(v / 1e3).toFixed(1)}k` : `${Math.round(v)}`;
+}
+
 function drawChart(hist, range) {
   const el = document.getElementById("chart");
   const series = seriesFor(hist, range).filter(s => !state.chartHidden.has(String(s.house.id)));
@@ -789,7 +919,13 @@ function drawChart(hist, range) {
     tableEl.innerHTML = "";
     return;
   }
-  const W = 800, H = 280, m = { l: 70, r: 84, t: 12, b: 28 };
+  const panes = state.chartPanes;
+  const W = 800, m = { l: 70, r: 84, t: 12, b: 28 };
+  // Panes stack under the price lines and share its time axis; each has its own y scale.
+  const pB = m.t + (panes.volume || panes.rsi ? 220 : 240);           // price pane bottom
+  const vT = pB + 16, vB = panes.volume ? vT + 64 : pB;               // volume pane
+  const rT = vB + 16, rB = panes.rsi ? rT + 76 : vB;                  // RSI pane
+  const bottom = rB, H = bottom + m.b;
   const t1 = Math.max(...withLead.map(p => p.t), span ? Date.now() / 1000 : -Infinity);
   const t0 = span ? t1 - span : Math.min(...all.map(p => p.t));
   // Prices sit far from zero, so the axis spans the data (padded) with round steps instead of starting at 0.
@@ -801,7 +937,7 @@ function drawChart(hist, range) {
   const yMin = Math.max(0, Math.floor((vMin - step * 0.3) / step) * step);
   const yMax = Math.ceil((vMax + step * 0.3) / step) * step;
   const x = t => m.l + (t1 === t0 ? 0 : (t - t0) / (t1 - t0)) * (W - m.l - m.r);
-  const y = v => H - m.b - ((v - yMin) / (yMax - yMin)) * (H - m.t - m.b);
+  const y = v => pB - ((v - yMin) / (yMax - yMin)) * (pB - m.t);
   // Break the line across missing scans: 2 hours between hourly points, 2 days around daily ones.
   const joined = (a, b) => b.t - a.t <= (a.daily || b.daily ? 2 * 86400 : 2 * 3600);
   const yTicks = [];
@@ -820,7 +956,7 @@ function drawChart(hist, range) {
   for (const ev of state.invest?.events || []) {
     const t = Date.parse(ev.date + "T00:00:00Z") / 1000;
     if (t < t0 || t > t1) continue;
-    svg += `<g class="event"><line x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H - m.b}"/><text x="${x(t) + 4}" y="${m.t + 10}">${esc(ev.name)}</text></g>`;
+    svg += `<g class="event"><line x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${bottom}"/><text x="${x(t) + 4}" y="${m.t + 10}">${esc(ev.name)}</text></g>`;
   }
   const ends = [];
   for (const s of series) {
@@ -844,17 +980,78 @@ function drawChart(hist, range) {
     const last = ref[ref.length - 1];
     ends.push({ y: y(last.mkt), x: cx(last), name: last.source === "write-up" ? "Classic*" : "Classic" });
   }
+  // Listing volume: units listed at each scan, stacked by house in fixed house order.
+  const times = [...new Set(all.map(p => p.t))].sort((a, b) => a - b);
+  const byT = new Map(series.map(s => [s.house.id, new Map(s.pts.filter(p => !p.lead).map(p => [p.t, p]))]));
+  if (panes.volume) {
+    const tot = times.map(t => series.reduce((a, s) => a + (byT.get(s.house.id).get(t)?.qty || 0), 0));
+    const vStep = niceStep(Math.max(...tot, 1) / 2), vMax = Math.max(vStep, Math.ceil(Math.max(...tot, 1) / vStep) * vStep);
+    const vy = v => vB - v / vMax * (vB - vT);
+    let gap = Infinity;
+    for (let i = 1; i < times.length; i++) gap = Math.min(gap, x(times[i]) - x(times[i - 1]));
+    const bw = Math.max(1, Math.min(10, (isFinite(gap) ? gap : 20) - 1));
+    svg += `<g class="axis"><line class="gridline" x1="${m.l}" x2="${W - m.r}" y1="${vT}" y2="${vT}"/><line class="baseline" x1="${m.l}" x2="${W - m.r}" y1="${vB}" y2="${vB}"/>
+      <text x="${m.l - 8}" y="${vT + 4}" text-anchor="end">${unitsShort(vMax)}</text><text x="${m.l - 8}" y="${vB}" text-anchor="end">0</text>
+      <text class="pane-label" x="${W - m.r + 6}" y="${vT + 9}">Units listed</text></g><g clip-path="url(#plot-clip)">`;
+    times.forEach(t => {
+      let base = 0;
+      for (const s of series) {
+        const q = byT.get(s.house.id).get(t)?.qty || 0;
+        if (!q) continue;
+        const st = HOUSE_STYLE[s.house.name] || { color: "var(--accent)" };
+        const y0 = vy(base), y1 = vy(base + q);
+        // A thin surface gap between stacked segments, when the segment is tall enough to keep it.
+        svg += `<rect x="${(x(t) - bw / 2).toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0.5, y0 - y1 - (base && y0 - y1 > 3 ? 1 : 0)).toFixed(1)}" fill="${st.color}" opacity="${st.dash ? .7 : .85}"/>`;
+        base += q;
+      }
+    });
+    svg += `</g>`;
+  }
+  // RSI: per visible house, over the points in this range. Needs RSI_N + 1 points to start.
+  const rsiBy = new Map(), depth = new Map(state.houses.map(h => [h.id, marketDepth(hist, h)]));
+  let rsiNote = "";
+  if (panes.rsi) {
+    const ry = v => rB - v / 100 * (rB - rT);
+    svg += `<g class="axis">${[0, 30, 50, 70, 100].map(v => `<line class="${v === 30 || v === 70 ? "rsi-band" : v === 0 ? "baseline" : "gridline"}" x1="${m.l}" x2="${W - m.r}" y1="${ry(v)}" y2="${ry(v)}"/>`).join("")}
+      ${[30, 70].map(v => `<text x="${m.l - 8}" y="${ry(v) + 4}" text-anchor="end">${v}</text>`).join("")}
+      <text class="pane-label" x="${W - m.r + 6}" y="${rT + 9}">RSI ${RSI_N}</text></g>`;
+    const drawn = [];
+    for (const s of series) {
+      const pts = s.pts, r = rsi(pts);
+      if (!r.some(v => v != null)) continue;
+      const st = HOUSE_STYLE[s.house.name] || { color: "var(--accent)", dash: "" };
+      const low = depth.get(s.house.id) !== "real";
+      let d = "", prev = null;
+      pts.forEach((p, i) => {
+        if (r[i] == null) { prev = null; return; }
+        d += `${prev && joined(prev, p) ? "L" : "M"}${x(p.t).toFixed(1)},${ry(r[i]).toFixed(1)}`;
+        prev = p;
+      });
+      svg += `<path clip-path="url(#plot-clip)" d="${d}" fill="none" stroke="${st.color}" stroke-width="1.5" stroke-linejoin="round" ${st.dash ? `stroke-dasharray="${st.dash}"` : ""} opacity="${low ? .45 : 1}"/>`;
+      rsiBy.set(s.house.id, new Map(pts.map((p, i) => [p.t, r[i]]).filter(([, v]) => v != null)));
+      drawn.push({ name: s.house.name, low: depth.get(s.house.id) });
+    }
+    if (!drawn.length) {
+      svg += `<text class="pane-empty" x="${(m.l + W - m.r) / 2}" y="${(rT + rB) / 2 + 4}" text-anchor="middle">Not enough history in this range: RSI needs ${RSI_N + 1} points per house. Try a longer range.</text>`;
+    } else {
+      const thin = drawn.filter(d => d.low === "thin").map(d => d.name), unk = drawn.filter(d => d.low === "unknown").map(d => d.name);
+      const list = a => a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0];
+      rsiNote = `RSI ${RSI_N} uses the last ${RSI_N} price changes in this range${range === "All" ? " (daily points before hourly scans began, hourly after)" : " (hourly)"}. Above 70 means the price rose fast, below 30 it fell fast.` +
+        (thin.length ? ` <b>Low confidence for ${esc(list(thin))}</b>: a thin market (under 2 sold a day, or under 30% of leaving listings bought), where one listing can move the price, so the line is faded.` : "") +
+        (unk.length ? ` <b>Low confidence for ${esc(list(unk))}</b>: no sales data yet to judge demand, so the line is faded.` : "");
+    }
+  }
   // Direct labels at line ends, nudged apart so they never overlap.
   ends.sort((a, b) => a.y - b.y);
   for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
   svg += ends.map(e => `<text x="${W - m.r + 6}" y="${e.y + 4}" font-size="11" fill="var(--text-primary)">${esc(e.name)}</text>`).join("");
-  svg += `<line id="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--text-secondary)" stroke-width="1" opacity="0"/>`;
-  svg += `<g id="xh-dots"></g><rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="hit"/></svg><div class="tip" hidden></div>`;
+  svg += `<line id="xh" y1="${m.t}" y2="${bottom}" stroke="var(--text-secondary)" stroke-width="1" opacity="0"/>`;
+  svg += `<g id="xh-dots"></g><rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${bottom - m.t}" fill="transparent" id="hit"/></svg><div class="tip" hidden></div>`;
+  if (rsiNote) svg += `<p class="note rsi-note">${rsiNote}</p>`;
   el.innerHTML = svg;
 
   // Crosshair + tooltip
   const svgEl = el.querySelector("svg"), tip = el.querySelector(".tip"), xh = el.querySelector("#xh"), dots = el.querySelector("#xh-dots");
-  const times = [...new Set(all.map(p => p.t))].sort((a, b) => a - b);
   svgEl.querySelector("#hit").addEventListener("mousemove", ev => {
     const box = svgEl.getBoundingClientRect();
     const px = (ev.clientX - box.left) * W / box.width;
@@ -866,9 +1063,11 @@ function drawChart(hist, range) {
       const p = s.pts.find(q => q.t === t);
       const c = HOUSE_STYLE[s.house.name]?.color;
       if (p) dotSvg += `<circle cx="${x(t)}" cy="${y(p.mkt)}" r="4" fill="${c}" stroke="var(--surface-1)" stroke-width="2"/>`;
-      rows += `<div class="row"><span><i style="background:${c}"></i> ${esc(s.house.name)}</span><span>${p ? moneyText(p.mkt) + ` · ${p.qty.toLocaleString()} units` : "no data"}</span></div>`;
+      const rv = rsiBy.get(s.house.id)?.get(t);
+      rows += `<div class="row"><span><i style="background:${c}"></i> ${esc(s.house.name)}</span><span>${p ? moneyText(p.mkt) + ` · ${p.qty.toLocaleString()} units` + (rv != null ? ` · RSI ${Math.round(rv)}${depth.get(s.house.id) !== "real" ? "*" : ""}` : "") : "no data"}</span></div>`;
     }
     dots.innerHTML = dotSvg;
+    if (rows.includes("*</span>")) rows += `<div class="dim" style="margin-top:3px">* RSI low confidence: thin market or no sales data</div>`;
     tip.innerHTML = `<div style="margin-bottom:3px;color:var(--text-secondary)">${new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: range === "All" ? undefined : "numeric" })}</div>${rows}`;
     tip.hidden = false;
     const left = x(t) * box.width / W;
@@ -880,9 +1079,10 @@ function drawChart(hist, range) {
   // Table view of the same points
   const rowsByT = times.slice().reverse().map(t => `<tr><td>${new Date(t * 1000).toLocaleString()}</td>${series.map(s => {
     const p = s.pts.find(q => q.t === t);
-    return `<td class="num">${p ? money(p.mkt) : "–"}</td><td class="num dim">${p ? p.qty.toLocaleString() : ""}</td>`;
+    const rv = rsiBy.get(s.house.id)?.get(t);
+    return `<td class="num">${p ? money(p.mkt) : "–"}</td><td class="num dim">${p ? p.qty.toLocaleString() : ""}</td>${panes.rsi ? `<td class="num dim">${rv != null ? Math.round(rv) : ""}</td>` : ""}`;
   }).join("")}</tr>`).join("");
-  tableEl.innerHTML = `<table class="grid"><thead><tr><th>Time</th>${series.map(s => `<th class="num">${esc(s.house.name)}</th><th class="num">Qty</th>`).join("")}</tr></thead><tbody>${rowsByT}</tbody></table>`;
+  tableEl.innerHTML = `<table class="grid"><thead><tr><th>Time</th>${series.map(s => `<th class="num">${esc(s.house.name)}</th><th class="num">Qty</th>${panes.rsi ? `<th class="num">RSI</th>` : ""}`).join("")}</tr></thead><tbody>${rowsByT}</tbody></table>`;
 }
 function niceStep(v) {
   const p = Math.pow(10, Math.floor(Math.log10(v)));
@@ -1042,13 +1242,20 @@ function velocityStats(e, hid) {
   };
 }
 function num1(v) { return v == null ? `<span class="dim">–</span>` : v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1); }
+function houseVelocity(hist, h) {
+  const sd = seedFor(hist[h.id], h.id);
+  if (!sd) return velocityStats(hist[h.id], h.id);
+  return { seed: sd[5], hours: ownHours(h.id), soldDay: sd[1], valueDay: sd[4] != null ? sd[1] * sd[4] : null, avg: sd[4],
+    through: sd[2], expiredShare: sd[3] };
+}
+// Same rule as the Investments "Thin" label: under 2 sold a day, or under 30% of leaving listings bought.
+function marketDepth(hist, h) {
+  const v = houseVelocity(hist, h);
+  if (!v || v.soldDay == null) return "unknown";
+  return v.soldDay < 2 || (v.through != null && v.through < 0.3) ? "thin" : "real";
+}
 function velocityPanel(hist) {
-  const per = state.houses.map(h => {
-    const sd = seedFor(hist[h.id], h.id);
-    if (!sd) return velocityStats(hist[h.id], h.id);
-    return { seed: sd[5], hours: ownHours(h.id), soldDay: sd[1], valueDay: sd[4] != null ? sd[1] * sd[4] : null, avg: sd[4],
-      through: sd[2], expiredShare: sd[3] };
-  });
+  const per = state.houses.map(h => houseVelocity(hist, h));
   if (per.every(x => !x)) return `<p class="note">Velocity starts building two hourly updates after this feature went live. Check back in a few hours.</p>`;
   const SEEDED = new Set(["Sold per day", "Gold traded per day", "Avg sale price", "Sell-through"]);
   const cell = (f, label) => per.map(x => `<td class="num">${!x || (x.seed && !SEEDED.has(label)) ? `<span class="dim">–</span>`
@@ -1068,7 +1275,7 @@ function velocityPanel(hist) {
     ["Cancelled per day", "Units pulled without selling, including reposts at a lower price", x => num1(x.cancelledDay)],
   ];
   const hrs = per.map(x => x ? x.hours : 0);
-  return `<div class="scroll"><table class="grid vel"><thead><tr><th></th>${state.houses.map(h => `<th class="num">${swatch(h)}${esc(h.name)}</th>`).join("")}</tr></thead>
+  return `<div class="scroll"><table class="grid vel"><thead><tr><th></th>${state.houses.map(h => `<th class="num" title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)}</th>`).join("")}</tr></thead>
     <tbody>${rows.map(([label, tip, f]) => `<tr><th scope="row" title="${esc(tip)}">${label}</th>${cell(f, label)}</tr>`).join("")}</tbody></table></div>
     <p class="note">Based on ${hrs.map((n, i) => `${n} h in ${esc(state.houses[i].name)}`).join(", ")} of snapshots. Hourly snapshots miss anything listed and bought within the same hour, so sales are a floor.${per.some(x => x?.seed)
       ? ` Houses with under ${SEED_MIN_HOURS} h show outside sales figures instead, tagged by source, until our own tracking takes over: WoWAuctions (that house, last 7 days) or TSM (US region, via <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>).` : ""}</p>`;
@@ -1095,7 +1302,7 @@ function renderMarket() {
   const el = document.getElementById("side-market");
   const m = state.market;
   const sel = document.getElementById("market-house");
-  if (!sel.options.length) sel.innerHTML = `<option value="all">All houses</option>` +
+  if (!sel.options.length) sel.innerHTML = (state.houses.length > 1 ? `<option value="all">All shown</option>` : "") +
     state.houses.map(h => `<option value="${h.id}">${esc(h.name)}</option>`).join("");
   const ids = sel.value === "all" ? state.houses.map(h => String(h.id)) : [sel.value];
   // Houses with under 72 h of our own tracking: an estimate from outside sales figures.
@@ -1239,6 +1446,8 @@ async function renderCraft() {
 const tabButtons = document.querySelectorAll('.tabs [role="tab"]');
 function showView(btn) {
   tabButtons.forEach(x => x.setAttribute("aria-selected", x === btn));
+  state.view = btn.dataset.view;
+  if (state.allHouses.length) { applyMarket(); rerenderAll(); }
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== `view-${btn.dataset.view}`);
   // The side panels (flips, movers, heat, gold traded, watchlist) belong to Prices; other tabs get the full width.
   document.querySelector(".col-side").hidden = btn.dataset.view !== "prices";
@@ -1278,7 +1487,7 @@ function acRender() {
   acActive = acItems.length ? 0 : -1;
   if (!acItems.length) return acClose(acInput.value.trim() ? `<li class="ac-empty" role="presentation">No items match.</li>` : "");
   acList.innerHTML = acItems.map((r, i) => {
-    const listed = r.per.map((p, k) => p ? [p[1], state.houses[k]] : null).filter(Boolean).sort((a, b) => a[0] - b[0]);
+    const listed = r.per.map((p, k) => p ? [p[1], state.allHouses[k]] : null).filter(Boolean).sort((a, b) => a[0] - b[0]);
     const icon = r.icon ? `<img src="${esc(r.icon)}" alt="" loading="lazy">` : `<span class="noicon"></span>`;
     return `<li id="ac-${i}" role="option" data-ac="${r.id}" aria-selected="${i === acActive}">
       ${icon}<span class="ac-name q-${esc(r.quality)}">${esc(r.name)}</span><span class="dim">${r.id}</span>
@@ -1320,6 +1529,13 @@ acList.addEventListener("mousedown", e => {
 document.getElementById("metric").addEventListener("change", e => { state.metric = +e.target.value; renderPrices(); renderWatch(); });
 document.getElementById("more").onclick = () => { state.shown += 200; renderPrices(); };
 document.getElementById("gap-route").onchange = renderGaps;
+document.getElementById("gap-buy").onchange = renderGaps;
+document.getElementById("gap-sell").onchange = renderGaps;
+document.getElementById("gap-swap").onclick = () => {
+  const b = document.getElementById("gap-buy"), s = document.getElementById("gap-sell"), v = b.value;
+  b.value = s.value; s.value = v;
+  renderGaps();
+};
 document.getElementById("mover-house").onchange = renderMovers;
 document.getElementById("heat-market-house").onchange = renderMarketHeat;
 document.getElementById("market-house").onchange = renderMarket;
@@ -1360,6 +1576,24 @@ document.addEventListener("click", e => {
     on ? state.chartHidden.delete(k) : state.chartHidden.add(k);
     ser.setAttribute("aria-pressed", on);
     localStorage.setItem("chartHidden", JSON.stringify([...state.chartHidden]));
+    state.redrawDetail?.();
+    return;
+  }
+  const tabHouse = e.target.closest("[data-tab-house]");
+  if (tabHouse) {
+    const id = +tabHouse.dataset.tabHouse, cur = new Set(state.houses.map(h => h.id));
+    if (cur.has(id)) { if (cur.size === 1) return; cur.delete(id); } else cur.add(id);  // keep at least one house
+    state.tabHouses[state.view] = cur.size === state.allHouses.length ? undefined : [...cur];
+    localStorage.setItem("tabHouses", JSON.stringify(state.tabHouses));
+    applyMarket(); rerenderAll();
+    return;
+  }
+  const pane = e.target.closest("#detail [data-pane]");
+  if (pane) {
+    const k = pane.dataset.pane;
+    state.chartPanes[k] = !state.chartPanes[k];
+    pane.setAttribute("aria-pressed", state.chartPanes[k]);
+    localStorage.setItem("chartPanes", JSON.stringify(state.chartPanes));
     state.redrawDetail?.();
     return;
   }
