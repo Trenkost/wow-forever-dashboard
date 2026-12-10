@@ -993,8 +993,7 @@ function renderProfChips() {
   const list = state.craft?.professions?.length ? state.craft.professions : PROFESSIONS;
   document.getElementById("craft-profs").innerHTML = `<span class="dim">PROFESSIONS</span>` + list.map(p => {
     const on = state.profs.has(p);
-    return `<span class="prof"><button class="fk chip" data-prof="${esc(p)}" aria-pressed="${on}">${esc(p)}</button>${on
-      ? `<label class="lvl" title="Your current ${esc(p)} skill"><span class="sr-only">${esc(p)} skill</span><input type="number" min="1" max="300" placeholder="skill" data-level="${esc(p)}" value="${state.levels[p] ?? ""}"></label>` : ""}</span>`;
+    return `<span class="prof"><button class="fk chip" data-prof="${esc(p)}" aria-pressed="${on}">${esc(p)}</button><label class="lvl" title="Your current ${esc(p)} skill. Typing a level also picks the profession."><span class="sr-only">${esc(p)} skill</span><input type="number" min="1" max="300" placeholder="lvl" data-level="${esc(p)}" value="${state.levels[p] ?? ""}"></label></span>`;
   }).join("");
 }
 // [skill needed | null, yellow, grey] -> difficulty at level L: 0 orange, 1 yellow, 2 green, 3 grey, null unknown
@@ -1044,7 +1043,8 @@ async function renderCraft() {
       return !onlyCraftable || L == null || !sk || sk[0] == null || L >= sk[0];
     })
     .filter(({ x }) => !(complete && (x[6] & 3)))
-    .filter(({ x }) => !selling || (x[3] != null && x[3] >= 1))
+    // Sales data builds up over the first hours; until a house has it, keep every recipe.
+    .filter(({ x }) => !selling || x[3] == null || x[3] >= 1)
     .filter(({ x }) => x[2] == null ? !complete : x[2] >= minProfit)
     .sort((a, b) => (b.x[5] ?? -Infinity) - (a.x[5] ?? -Infinity) || (b.x[2] ?? -Infinity) - (a.x[2] ?? -Infinity));
   const DIFF = [["orange", "Orange: always a skill-up"], ["yellow", "Yellow: usually a skill-up"], ["green", "Green: sometimes a skill-up"], ["grey", "Grey: no skill-up"]];
@@ -1057,7 +1057,7 @@ async function renderCraft() {
     const item = { id: product, name: info?.[0] || rec[0], quality: info?.[1] || "COMMON", icon: info?.[4] || "" };
     const mats = reagents.map(([id, q]) => `${q}× ${esc(name(id))} <span class="dim">${prices[id] != null ? moneyText(prices[id]) : "no price"}</span>`).join(" · ");
     const margin = x[2] != null && x[0] ? x[2] / x[0] : null;
-    const flag = x[6] & 4 ? `<span class="dim" title="No sales data yet">?</span>` : "";
+    const flag = x[6] & 4 ? `<span class="dim" title="No sales data for this house yet; it builds up over the first few hours">no data yet</span>` : "";
     return `<tr data-id="${product}"><td><div>${itemCell(item)}${makes !== 1 ? ` <span class="dim">×${makes}</span>` : ""}</div><div class="mats">${mats}</div></td>
       <td class="dim hide-sm">${esc(prof)}</td><td class="num">${skillCell}</td><td class="num">${money(x[0])}</td><td class="num">${x[1] == null ? `<span class="dim">not listed</span>` : money(x[1])}</td>
       <td class="num ${x[2] > 0 ? "good" : ""}">${x[2] == null ? "–" : (x[2] < 0 ? "−" + money(-x[2]) : money(x[2]))}</td>
@@ -1100,8 +1100,14 @@ document.getElementById("craft-profs").addEventListener("input", e => {
   const box = e.target.closest("[data-level]");
   if (!box) return;
   const v = parseInt(box.value, 10);
-  if (v > 0) state.levels[box.dataset.level] = v; else delete state.levels[box.dataset.level];
+  const p = box.dataset.level;
+  if (v > 0) state.levels[p] = v; else delete state.levels[p];
   localStorage.setItem("profLevels", JSON.stringify(state.levels));
+  if (v > 0 && !state.profs.has(p)) {  // typing a level picks the profession, without redrawing the box
+    state.profs.add(p);
+    localStorage.setItem("profs", JSON.stringify([...state.profs]));
+    document.querySelector(`#craft-profs [data-prof="${CSS.escape(p)}"]`)?.setAttribute("aria-pressed", "true");
+  }
   renderCraft();
 });
 document.getElementById("craft-min").oninput = renderCraft;
