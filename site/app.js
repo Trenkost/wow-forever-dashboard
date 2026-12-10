@@ -400,7 +400,7 @@ function renderInvest() {
       <li><b>Demand:</b> from hourly snapshots, listings that left the house are split into sold, expired and cancelled. <b>Real</b> = at least 2 sold a day and 30%+ of leaving listings bought, with more sold than expired. <b>Thin</b> = anything less. A rise on a thin market is often cheap listings expiring, not buyers, so it never gets a Hold call.</li>
       <li><b>Confidence</b> (H, M, L) rises with 21+ days of history, 50+ units listed, a Classic reference price, a call that matches the research, and real demand.</li>
       <li><b>vs Classic:</b> this price divided by Classic's price at the same point after launch (EU, published estimates). Under 1 means cheaper than Classic was. * = from write-ups, not a scraped price series.</li>
-      <li><b>Same point after launch</b> (item detail): Classic's price on the same day after its launch, drawn as ◆ on the chart, and what the same kind of item did after retail launches.</li>
+      <li><b>Same point after launch</b> (item detail): Classic's price on the same day after its launch, and what the same kind of item did after retail launches. The "Same point after launch" chart draws all of them by days since each launch, against their first week, with a toggle per line.</li>
       <li><b>Groups:</b> ${Object.entries(inv.groups || {}).map(([g, t]) => `${esc(GROUP_NAMES[g] || g)}: ${esc(t)}`).join(" ")}</li></ul>
     <p class="note">Sources: ${(inv.sources || []).map(x => `<a href="${esc(x.url)}" rel="noopener" target="_blank">${esc(x.name)}</a>`).join(" · ")}</p>`;
 }
@@ -513,6 +513,7 @@ async function openDetail(id) {
   state.redrawDetail = null;
   const hist = await history(id);
   if (token !== state.detailToken) return;
+  drawLaunchChart(hist, id);
   document.getElementById("velocity").innerHTML = velocityPanel(hist);
   document.getElementById("listings").innerHTML = listingsPanel(hist, r);
   initItemHeat(hist, r);
@@ -596,6 +597,125 @@ function retailSpark(pts, day) {
     <line x1="${x(day)}" x2="${x(day)}" y1="0" y2="${H}" class="today"/><path d="${d}"/>
     ${at ? `<circle cx="${x(at[0])}" cy="${y(at[1])}" r="3"/>` : ""}</svg>`;
 }
+// ---------- launch comparison chart ----------
+// Price vs launch week, by days since each version's own launch: Forever per house,
+// Classic (in Forever's index, since Classic gold and Forever gold compare directly) and
+// retail items of the same kind (each against its own launch week: retail gold doesn't compare).
+state.launchHidden = new Set();
+const LC_TICKS = [5, 10, 25, 50, 100, 200, 400, 800, 1600, 3200];
+function launchSeries(hist, id) {
+  const it = state.invest?.items?.[id], launch = state.invest?.launches?.forever;
+  if (!it || !launch) return null;
+  const l0 = Math.floor(Date.parse(launch + "T00:00:00Z") / 86400000);
+  const today = foreverDay();
+  const out = [];
+  const bases = [];
+  for (const h of state.houses) {
+    const e = hist[h.id];
+    if (!e) continue;
+    // Daily rollups, with days that still have hourly points averaged from those instead.
+    const days = new Map((e.d || []).map(p => [p[0], [p[2], 1]]));
+    const hourly = new Map();
+    for (const p of e.h || []) {
+      const d = Math.floor(p[0] / 24), a = hourly.get(d) || [0, 0];
+      a[0] += p[2]; a[1] += 1; hourly.set(d, a);
+    }
+    for (const [d, a] of hourly) days.set(d, a);
+    const pts = [...days.entries()].map(([d, [sum, n]]) => [d - l0, sum / n]).filter(p => p[0] >= 0 && p[1] > 0).sort((a, b) => a[0] - b[0]);
+    if (pts.length < 2) continue;
+    const first = pts[0][0];
+    const week = pts.filter(p => p[0] < first + 7);
+    const base = week.reduce((a, p) => a + p[1], 0) / week.length;
+    bases.push(base);
+    out.push({ key: `f${h.id}`, name: `Forever · ${h.name}`, short: h.name, kind: "forever", color: HOUSE_STYLE[h.name]?.color || "var(--accent)",
+      dash: HOUSE_STYLE[h.name]?.dash || "", base, late: first > 2 ? first : 0,
+      pts: pts.map(p => ({ d: p[0], v: p[1] / base * 100, price: p[1] })) });
+  }
+  if (!out.length) return null;
+  const fBase = bases.reduce((a, b) => a + b, 0) / bases.length;
+  if ((it.cp || []).length) {
+    const wu = it.cp.some(p => p[2] === "write-up");
+    out.push({ key: "classic", name: `Classic${wu ? " (from write-ups)" : ""}`, short: wu ? "Classic*" : "Classic", kind: "classic",
+      pts: it.cp.map(([d, price]) => ({ d, v: price / fBase * 100, price })).sort((a, b) => a.d - b.d) });
+  }
+  const dashes = ["6 3", "2 3", "8 3 2 3", "1 2"];
+  (state.retailLaunches?.series || []).filter(r => r.group === it.group && r.pts.length).forEach((r, k) => {
+    const week = r.pts.filter(p => p[0] >= 0 && p[0] <= 6);
+    if (!week.length) return;
+    const base = week.reduce((a, p) => a + p[1], 0) / week.length;
+    const abbr = { Dragonflight: "DF", "The War Within": "TWW", Midnight: "MN" }[r.expansion] ||
+      String(r.expansion || "").split(/\s+/).map(w => w[0]).join("").toUpperCase();
+    out.push({ key: `r${k}`, name: `Retail · ${r.name} (${r.expansion}, launched ${r.launch})`, short: `${abbr}: ${r.name}`, kind: "retail", dash: dashes[k % dashes.length],
+      pts: r.pts.filter(p => p[0] >= 0).map(p => ({ d: p[0], v: p[1] / base * 100, price: p[1] })) });
+  });
+  return { series: out, today, fBase };
+}
+function drawLaunchChart(hist, id) {
+  const el = document.getElementById("launch-chart");
+  if (!el) return;
+  const data = launchSeries(hist, id);
+  if (!data) { el.innerHTML = `<p class="note">Needs Forever history from launch to compare.</p>`; return; }
+  const { series, today } = data;
+  const legend = document.getElementById("launch-legend");
+  legend.innerHTML = series.map(s => `<button class="toggle" data-lc="${s.key}" aria-pressed="${!state.launchHidden.has(s.key)}" title="${esc(s.name)}">
+    <i class="lc-key ${s.kind}" style="${s.color ? `border-color:${s.color};` : ""}${s.dash ? "border-top-style:dashed;" : ""}"></i>${esc(s.short)}</button>`).join("");
+  legend.querySelectorAll("[data-lc]").forEach(b => b.onclick = () => {
+    const k = b.dataset.lc;
+    state.launchHidden.has(k) ? state.launchHidden.delete(k) : state.launchHidden.add(k);
+    drawLaunchChart(hist, id);
+  });
+  const shown = series.filter(s => !state.launchHidden.has(s.key));
+  const end = Math.min(180, Math.max(45, (today ?? 30) + 21));
+  const all = shown.flatMap(s => s.pts.filter(p => p.d <= end));
+  if (!all.length) { el.innerHTML = `<p class="note">All lines are hidden. Click a name above to show it.</p>`; return; }
+  const W = 800, H = 280, m = { l: 52, r: 120, t: 14, b: 30 };
+  const lv = all.map(p => Math.log(p.v));
+  let lo = Math.min(...lv, Math.log(100)), hi = Math.max(...lv, Math.log(100));
+  const pad = (hi - lo) * 0.08 || 0.2; lo -= pad; hi += pad;
+  const x = d => m.l + d / end * (W - m.l - m.r);
+  const y = v => H - m.b - (Math.log(v) - lo) / (hi - lo) * (H - m.t - m.b);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Price compared with launch week, by days since launch"><g class="axis">`;
+  for (const t of LC_TICKS) if (Math.log(t) >= lo && Math.log(t) <= hi)
+    svg += `<line class="gridline${t === 100 ? " base" : ""}" x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/><text x="${m.l - 6}" y="${y(t) + 4}" text-anchor="end">${t === 100 ? "launch" : (t / 100) + "×"}</text>`;
+  for (let d = 0; d <= end; d += end > 90 ? 30 : 15) svg += `<text x="${x(d)}" y="${H - 10}" text-anchor="middle">day ${d}</text>`;
+  svg += `</g>`;
+  if (today != null && today <= end) svg += `<g class="event"><line x1="${x(today)}" x2="${x(today)}" y1="${m.t}" y2="${H - m.b}"/><text x="${x(today) + 4}" y="${H - m.b - 6}">Forever today · day ${today}</text></g>`;
+  const ends = [];
+  for (const s of shown) {
+    const pts = s.pts.filter(p => p.d <= end);
+    if (!pts.length) continue;
+    const tip = p => `${s.name}, day ${p.d}: ${moneyText(p.price)} (${Math.round(p.v)}% of launch week)`;
+    if (s.kind === "classic") {
+      if (pts.length > 1) svg += `<path class="classic-line" d="${pts.map((p, i) => `${i ? "L" : "M"}${x(p.d).toFixed(1)},${y(p.v).toFixed(1)}`).join("")}"/>`;
+      svg += pts.map(p => `<g class="classic-pt"><rect x="${x(p.d) - 5}" y="${y(p.v) - 5}" width="10" height="10" transform="rotate(45 ${x(p.d)} ${y(p.v)})"/><title>${esc(tip(p))}</title></g>`).join("");
+    } else {
+      let d = "", prev = null;
+      for (const p of pts) { d += `${prev && p.d - prev.d <= 3 ? "L" : "M"}${x(p.d).toFixed(1)},${y(p.v).toFixed(1)}`; prev = p; }
+      svg += `<path class="lc-line ${s.kind}" d="${d}" ${s.color ? `stroke="${s.color}"` : ""} ${s.dash ? `stroke-dasharray="${s.dash}"` : ""}><title>${esc(s.name)}</title></path>`;
+      svg += pts.map(p => `<circle class="lc-hit" cx="${x(p.d)}" cy="${y(p.v)}" r="5"><title>${esc(tip(p))}</title></circle>`).join("");
+    }
+    const last = pts[pts.length - 1];
+    if (s.kind === "classic") svg += `<text class="lc-end classic" x="${x(last.d) + 10}" y="${y(last.v) + 4}">${esc(s.short)} day ${last.d}</text>`;
+    else ends.push({ y: y(last.v), name: s.short, kind: s.kind });
+  }
+  ends.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 13) ends[i].y = ends[i - 1].y + 13;
+  svg += ends.map(e => `<text class="lc-end ${e.kind}" x="${W - m.r + 6}" y="${e.y + 4}">${esc(e.name)}</text>`).join("");
+  el.innerHTML = svg + `</svg>`;
+  const late = series.filter(s => s.late);
+  document.getElementById("launch-foot").innerHTML =
+    `Each line is price ÷ its own first week (log scale). Classic uses Forever's first week as its base, so the gap between ◆ and the Forever lines is the real price gap.` +
+    (late.length ? ` Forever history here starts on day ${late[0].late}, so its base is that week.` : "") +
+    ` Hover a point for gold values.`;
+}
+function launchPanel(id) {
+  if (!state.invest?.items?.[id]) return "";
+  return `<section class="panel launch-panel">
+    <h3 class="panel-head">Same point after launch <span>Forever vs Classic vs Retail</span></h3>
+    <div class="chart-controls"><div class="legend" id="launch-legend" role="group" aria-label="Show lines"></div></div>
+    <div class="chart-wrap" id="launch-chart"><p class="note">Loading…</p></div>
+    <p class="note" id="launch-foot"></p></section>`;
+}
 function investNote(id) {
   const it = state.invest?.items?.[id];
   if (!it) return "";
@@ -604,7 +724,8 @@ function investNote(id) {
     return s ? `${esc(h ? h.name : hid)}: <span class="call ${CALLS[s.label].cls}">${CALLS[s.label].text}</span>` : "";
   }).filter(Boolean).join(" · ");
   return `<p class="note invest-note"><b>${esc(GROUP_NAMES[it.group] || it.group)}.</b> ${esc(it.note)} ${calls}</p>
-    <div class="note"><b>Same point after launch</b>${samePeriod(it)}</div>`;
+    <div class="note"><b>Same point after launch</b>${samePeriod(it)}</div>
+    ${launchPanel(id)}`;
 }
 
 // Best route for this item across every house pair, plus the best Horde-only one if different.
@@ -990,8 +1111,7 @@ function renderProfChips() {
   const list = state.craft?.professions?.length ? state.craft.professions : PROFESSIONS;
   document.getElementById("craft-profs").innerHTML = `<span class="dim">PROFESSIONS</span>` + list.map(p => {
     const on = state.profs.has(p);
-    return `<span class="prof"><button class="fk chip" data-prof="${esc(p)}" aria-pressed="${on}">${esc(p)}</button>${on
-      ? `<label class="lvl" title="Your current ${esc(p)} skill"><span class="sr-only">${esc(p)} skill</span><input type="number" min="1" max="300" placeholder="skill" data-level="${esc(p)}" value="${state.levels[p] ?? ""}"></label>` : ""}</span>`;
+    return `<span class="prof"><button class="fk chip" data-prof="${esc(p)}" aria-pressed="${on}">${esc(p)}</button><label class="lvl" title="Your current ${esc(p)} skill. Typing a level also picks the profession."><span class="sr-only">${esc(p)} skill</span><input type="number" min="1" max="300" placeholder="lvl" data-level="${esc(p)}" value="${state.levels[p] ?? ""}"></label></span>`;
   }).join("");
 }
 // [skill needed | null, yellow, grey] -> difficulty at level L: 0 orange, 1 yellow, 2 green, 3 grey, null unknown
@@ -1041,7 +1161,8 @@ async function renderCraft() {
       return !onlyCraftable || L == null || !sk || sk[0] == null || L >= sk[0];
     })
     .filter(({ x }) => !(complete && (x[6] & 3)))
-    .filter(({ x }) => !selling || (x[3] != null && x[3] >= 1))
+    // Sales data builds up over the first hours; until a house has it, keep every recipe.
+    .filter(({ x }) => !selling || x[3] == null || x[3] >= 1)
     .filter(({ x }) => x[2] == null ? !complete : x[2] >= minProfit)
     .sort((a, b) => (b.x[5] ?? -Infinity) - (a.x[5] ?? -Infinity) || (b.x[2] ?? -Infinity) - (a.x[2] ?? -Infinity));
   const DIFF = [["orange", "Orange: always a skill-up"], ["yellow", "Yellow: usually a skill-up"], ["green", "Green: sometimes a skill-up"], ["grey", "Grey: no skill-up"]];
@@ -1054,7 +1175,7 @@ async function renderCraft() {
     const item = { id: product, name: info?.[0] || rec[0], quality: info?.[1] || "COMMON", icon: info?.[4] || "" };
     const mats = reagents.map(([id, q]) => `${q}× ${esc(name(id))} <span class="dim">${prices[id] != null ? moneyText(prices[id]) : "no price"}</span>`).join(" · ");
     const margin = x[2] != null && x[0] ? x[2] / x[0] : null;
-    const flag = x[6] & 4 ? `<span class="dim" title="No sales data yet">?</span>` : "";
+    const flag = x[6] & 4 ? `<span class="dim" title="No sales data for this house yet; it builds up over the first few hours">no data yet</span>` : "";
     return `<tr data-id="${product}"><td><div>${itemCell(item)}${makes !== 1 ? ` <span class="dim">×${makes}</span>` : ""}</div><div class="mats">${mats}</div></td>
       <td class="dim hide-sm">${esc(prof)}</td><td class="num">${skillCell}</td><td class="num">${money(x[0])}</td><td class="num">${x[1] == null ? `<span class="dim">not listed</span>` : money(x[1])}</td>
       <td class="num ${x[2] > 0 ? "good" : ""}">${x[2] == null ? "–" : (x[2] < 0 ? "−" + money(-x[2]) : money(x[2]))}</td>
@@ -1158,8 +1279,14 @@ document.getElementById("craft-profs").addEventListener("input", e => {
   const box = e.target.closest("[data-level]");
   if (!box) return;
   const v = parseInt(box.value, 10);
-  if (v > 0) state.levels[box.dataset.level] = v; else delete state.levels[box.dataset.level];
+  const p = box.dataset.level;
+  if (v > 0) state.levels[p] = v; else delete state.levels[p];
   localStorage.setItem("profLevels", JSON.stringify(state.levels));
+  if (v > 0 && !state.profs.has(p)) {  // typing a level picks the profession, without redrawing the box
+    state.profs.add(p);
+    localStorage.setItem("profs", JSON.stringify([...state.profs]));
+    document.querySelector(`#craft-profs [data-prof="${CSS.escape(p)}"]`)?.setAttribute("aria-pressed", "true");
+  }
   renderCraft();
 });
 document.getElementById("craft-min").oninput = renderCraft;
