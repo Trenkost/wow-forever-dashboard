@@ -395,6 +395,70 @@ def umbral_names(region: str, ruleset: int, house_names: list[str]) -> dict[int,
     return out
 
 
+# --------------------------------------------------------------------------
+# Velocity, listings and sales per day (see velocity.py)
+# --------------------------------------------------------------------------
+
+LADDER_LEVELS = 25  # price levels of current listings kept per item and house
+
+
+def track_velocity(history: dict, cache: dict, coverage: dict, hid: int, auctions: list[dict],
+                   last_mod: str | None, hour: int) -> None:
+    import velocity
+    snap = velocity.snapshot_hour(last_mod, hour)
+    prev = cache.get(hid)
+    if prev and prev.get("lm") == last_mod:
+        return  # same snapshot as last run: nothing new to compare
+    usable = prev is not None and 1 <= snap - prev["hour"] <= velocity.MAX_GAP_HOURS
+    state, flows = velocity.diff(prev["state"] if usable else None, velocity.compact(auctions), snap)
+    cache[hid] = {"hour": snap, "lm": last_mod, "state": state}
+    if not usable:
+        print(f"House {hid}: no usable previous snapshot; velocity starts next hour.")
+        return
+    day = snap // 24
+    velocity.add_coverage(coverage, hid, day)
+    for item_id, flow in flows.items():
+        entry = history[item_id % SHARDS].setdefault(str(item_id), {}).setdefault(str(hid), {})
+        velocity.merge_rows(entry, day, flow)
+    print(f"House {hid}: velocity for {len(flows)} items "
+          f"({sum(f[0] for f in flows.values()):,} units sold, {sum(f[3] for f in flows.values()):,} expired).")
+
+
+def set_listings(history: dict, ladders_by_house: dict) -> None:
+    """Store the cheapest price levels of current listings in each item's history entry."""
+    for shard in history.values():
+        for entry in shard.values():
+            for hid in ladders_by_house:
+                e = entry.get(str(hid))
+                if e:
+                    e.pop("l", None)
+    for hid, lad in ladders_by_house.items():
+        for item_id, levels in lad.items():
+            entry = history[item_id % SHARDS].setdefault(str(item_id), {}).setdefault(str(hid), {})
+            entry["l"] = levels[:LADDER_LEVELS]
+
+
+def sold_per_day(history: dict, coverage: dict, house_ids: list[int], today: int, days: int = 7) -> dict:
+    """{house: {item: units sold per day}} over the last `days` days, or None per house
+    with under 6 hours of velocity data."""
+    out = {}
+    for hid in house_ids:
+        hours = sum(n for d, n in coverage.get(str(hid), []) if d > today - days)
+        if hours < 6:
+            out[hid] = None
+            continue
+        per = {}
+        for shard in history.values():
+            for item_id, entry in shard.items():
+                rows = (entry.get(str(hid)) or {}).get("v")
+                if rows:
+                    sold = sum(r[1] for r in rows if r[0] > today - days)
+                    if sold:
+                        per[int(item_id)] = sold * 24 / hours
+        out[hid] = per
+    return out
+
+
 def write_json(path: Path, obj) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(obj, separators=(",", ":")))
@@ -411,6 +475,9 @@ def main() -> int:
     ap.add_argument("--no-fallback", action="store_true", help="skip the Umbral Market name fallback")
     ap.add_argument("--backfill", action="store_true", default=os.environ.get("BACKFILL") == "true",
                     help="seed daily history from Umbral Market's 90-day house history")
+    ap.add_argument("--listings-cache", default=os.environ.get("LISTINGS_CACHE"),
+                    help="file holding last hour's listings between runs (enables velocity)")
+    ap.add_argument("--max-recipe-calls", type=int, default=int(os.environ.get("MAX_RECIPE_CALLS", "1500")))
     args = ap.parse_args()
 
     out = Path(args.site) / "data"
@@ -429,6 +496,19 @@ def main() -> int:
     client_secret = os.environ.get("BLIZZARD_CLIENT_SECRET")
     now = int(time.time())
     hour = now // 3600
+
+    import crafting
+    import velocity
+    cache = velocity.load_cache(args.listings_cache)
+    coverage = dict(meta.get("velocity") or {})
+    ladders_by_house: dict[int, dict] = {}
+    recipe_book = {}
+    if args.base_url and meta:
+        try:
+            body, _ = http_get(args.base_url.rstrip("/") + f"/data/recipes.json?t={now}", timeout=60)
+            recipe_book = json.loads(body)
+        except HTTPError:
+            recipe_book = {}
 
     latest_prev = {}
     if args.base_url and meta:
@@ -457,6 +537,12 @@ def main() -> int:
                 continue
             stats = item_stats(auctions)
             fresh = last_mod != prev.get("lastModified") or not prev
+            ladders_by_house[hid] = crafting.ladders(auctions)
+            if args.listings_cache:
+                try:
+                    track_velocity(history, cache, coverage, hid, auctions, last_mod, hour)
+                except Exception as e:  # velocity is an extra: never let it stop the price update
+                    print(f"Velocity for house {hid} failed: {e}", file=sys.stderr)
             print(f"House {hid} {name}: {len(auctions)} listings, {len(stats)} items, "
                   f"Last-Modified {last_mod} ({'new' if fresh else 'unchanged'})")
             stats_by_house[hid] = stats
@@ -473,8 +559,13 @@ def main() -> int:
         meta = {
             "region": args.region, "ruleset": args.ruleset, "updatedAt": now,
             "houses": [house_meta[h] for h, _ in houses if h in house_meta],
-            "shards": SHARDS,
+            "shards": SHARDS, "velocity": coverage,
         }
+        set_listings(history, ladders_by_house)
+        try:
+            recipe_book = crafting.refresh(api, recipe_book, now, args.max_recipe_calls, HTTPError)
+        except Exception as e:
+            print(f"Recipe refresh failed: {e}", file=sys.stderr)
 
         # Item names and icons for anything new.
         seen = set()
@@ -552,6 +643,7 @@ def main() -> int:
         for entry in shard.values():
             for house_entry in entry.values():
                 prune_history(house_entry, hour)
+                velocity.prune_rows(house_entry, hour // 24)
 
     trends = {}
     for item_id in latest["items"]:
@@ -567,6 +659,18 @@ def main() -> int:
         write_json(out / "invest.json", invest.build(history, SHARDS, house_ids, hour // 24, invest.load_notes()))
     except Exception as e:
         print(f"Investment signals failed: {e}", file=sys.stderr)
+
+    # Crafting profit per house: recipes x current listings x sales per day.
+    if recipe_book.get("recipes"):
+        write_json(out / "recipes.json", recipe_book)
+    if recipe_book.get("recipes") and ladders_by_house:
+        try:
+            sold = sold_per_day(history, coverage, house_ids, hour // 24)
+            cuts = {h["id"]: h.get("cut", 0.05) for h in meta.get("houses", [])}
+            write_json(out / "crafting.json", crafting.build(recipe_book, ladders_by_house, sold, cuts, house_ids, hour))
+        except Exception as e:
+            print(f"Crafting profit failed: {e}", file=sys.stderr)
+    velocity.save_cache(args.listings_cache, cache)
 
     write_json(out / "meta.json", meta)
     write_json(out / "trends.json", {"houses": house_ids, "hour": hour, "items": trends})

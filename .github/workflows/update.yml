@@ -34,6 +34,15 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Last hour's listings, kept between runs so each hour can be compared with
+      # the one before (sold, expired, cancelled, undercut). Losing it only skips
+      # one hour of velocity data.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .cache/listings.json.gz
+          key: listings-${{ github.run_id }}
+          restore-keys: listings-
+
       - name: Collect auction house data
         env:
           BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
@@ -43,7 +52,14 @@ jobs:
           RULESET: "2"                                    # 2 = Normal
           HOUSES: "114:Horde,111:Alliance,117:Blackwater"  # Normal-ruleset houses
           BACKFILL: ${{ inputs.backfill == true && 'true' || 'false' }}
+          LISTINGS_CACHE: .cache/listings.json.gz
         run: python collector/collect.py --site site
+
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('.cache/listings.json.gz') != ''
+        with:
+          path: .cache/listings.json.gz
+          key: listings-${{ github.run_id }}-${{ github.run_attempt }}
 
       - uses: actions/upload-pages-artifact@v5
         with:
