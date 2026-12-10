@@ -700,6 +700,8 @@ def main() -> int:
     ap.add_argument("--max-recipe-calls", type=int, default=int(os.environ.get("MAX_RECIPE_CALLS", "1500")))
     ap.add_argument("--wait-for-fresh", type=float, default=float(os.environ.get("WAIT_FOR_FRESH_MINUTES", "0")),
                     help="minutes to keep re-checking a house that Blizzard hasn't republished yet")
+    ap.add_argument("--gapfill-dir", default=os.environ.get("GAPFILL_DIR"),
+                    help="folder with points.json from collector/gapfill.py to merge into history")
     args = ap.parse_args()
 
     out = Path(args.site) / "data"
@@ -719,6 +721,12 @@ def main() -> int:
     if args.backfill:
         from backfill import backfill_history
         backfill_history(history, houses, args.region, SHARDS, http_get, USER_AGENT)
+
+    gap_points = Path(args.gapfill_dir) / "points.json" if args.gapfill_dir else None
+    if gap_points and gap_points.exists():
+        from gapfill import merge_gapfill
+        added = merge_gapfill(history, json.loads(gap_points.read_text()), SHARDS)
+        print(f"Gap fill: merged {added} hourly points from Umbral Market.")
 
     client_id = os.environ.get("BLIZZARD_CLIENT_ID")
     client_secret = os.environ.get("BLIZZARD_CLIENT_SECRET")
