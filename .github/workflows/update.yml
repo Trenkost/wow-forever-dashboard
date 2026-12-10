@@ -2,7 +2,7 @@ name: Update prices and deploy
 
 on:
   schedule:
-    - cron: "35 * * * *"   # hourly, ~5 min after Blizzard publishes (~:30); GitHub may start a few minutes late
+    - cron: "31 * * * *"   # hourly, just after Blizzard publishes (~:30); GitHub may start a few minutes late
   workflow_dispatch:
     inputs:
       backfill:
@@ -27,7 +27,7 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -55,6 +55,8 @@ jobs:
           REGION: us
           RULESET: "2"                                    # 2 = Normal
           HOUSES: "114:Horde,111:Alliance,117:Blackwater"  # Normal-ruleset houses
+          # On scheduled runs, wait up to 15 min for Blizzard's new snapshot if it's late.
+          WAIT_FOR_FRESH_MINUTES: ${{ github.event_name == 'schedule' && '15' || '0' }}
           BACKFILL: ${{ inputs.backfill == true && 'true' || 'false' }}
           UNDERMINE_API_KEY: ${{ secrets.UNDERMINE_API_KEY }}
           REFRESH_RETAIL: ${{ inputs.refresh_retail == true && 'true' || 'false' }}
