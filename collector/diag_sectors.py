@@ -79,6 +79,14 @@ def live(b, info):
 
 
 report("BEFORE, live site (base rows only, as the map runs now)", live, False)
+liq = fetch("liquidity.json")
+print("liquidity keys:", list(liq)[:6])
+for hi, hid in enumerate(houses):
+    top = sorted(((p[hi][1] * p[hi][3], k, p[hi]) for k, b, p in rows if k == b and hi < len(p) and p[hi]), reverse=True)[:8]
+    print(NAMES[hid], "top entries [min, mkt, median, units, listings]:")
+    for v, k, p in top:
+        other = [x[1] if x else None for x in latest["items"][k]]
+        print(f"   {v / 1e4:>14,.0f}g  {(items.get(k) or ['?'])[0]} {p}  mkt per house {other}")
 report("BEFORE, suffix gear counted by its variants", live, True)
 
 todo = sorted({b for k, b, per in rows if not (items.get(b) or [0, 0, ""])[2]}, key=int)
@@ -100,7 +108,7 @@ def classic_item(i):
 
 
 with ThreadPoolExecutor(8) as pool:
-    got = dict(pool.map(lambda i: (i, classify.lookup(int(i), classic_item, http_get)), todo[:3000]))
+    got = dict(pool.map(lambda i: (i, classify.lookup(int(i), classic_item, http_get)), todo))
 src = {"b": 0, "w": 0, "": 0}
 for i, (cs, s) in got.items():
     src[s] += 1

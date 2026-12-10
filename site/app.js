@@ -311,11 +311,13 @@ function tradeSpread(r) {
 // Tile size = market value listed (market value × units) or gold traded a day (sold a day × market value);
 // colour = 24h change weighted by market value. Uses the Sectors tab's houses.
 const SEC = { path: [], sort: "cap", dir: -1, hl: null, MAX_KIDS: 40, MAX_ROWS: 400, period: localStorage.getItem("secPeriod") || "7d" };
+// Sectors count each item once: suffix gear as its combined row (every suffix together, with its
+// sales data), which Prices leaves out since it lists each suffix on its own.
+function sectorItems() { return state.rowsAll.filter(r => !r.base).map(maskRow).filter(r => r.per.some(Boolean)); }
 function sectorRows() {
   const hs = state.houses;
   const out = [];
-  for (const r of state.rows) {
-    if (r.base) continue;
+  for (const r of sectorItems()) {
     let units = 0, cap = 0, sold = 0, vol = 0, wchg = 0, wsum = 0, wthru = 0, tsum = 0;
     const trend = SEC.period === "7d" ? r.chg7 || [] : r.chg;
     for (const h of hs) {
@@ -465,8 +467,7 @@ const SECTORS = 5, MOVERS = 5;
 function sectorTape() {
   const hs = state.houses, haveLiq = !!state.liq;
   const sectors = new Map();
-  for (const r of state.rows) {
-    if (r.base) continue;   // suffix variants are already inside their base item
+  for (const r of sectorItems()) {
     let cap = 0, wchg = 0, wsum = 0;
     for (const h of hs) {
       const p = r.per[h.idx];

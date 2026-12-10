@@ -970,7 +970,7 @@ def main() -> int:
 
         # Category for items named without one (the Umbral fallback): Blizzard's Classic Era item data,
         # then Wowhead's Classic XML (classify.py). A failed item is retried after a week; the try time
-        # rides in items[id][5], which the dashboard ignores.
+        # is kept in items_missing.json as "c<id>" (items[id][5] is the item level).
         if not args.no_fallback:
             try:
                 import classify
@@ -986,20 +986,19 @@ def main() -> int:
                 cls_todo = [
                     i for i in sorted(seen)
                     if str(i) in items and not items[str(i)][2]
-                    and now - (items[str(i)][5] if len(items[str(i)]) > 5 else 0) > MISSING_RETRY_HOURS * 3600
+                    and now - missing.get(f"c{i}", 0) > MISSING_RETRY_HOURS * 3600
                 ][: args.max_class_lookups]
                 if cls_todo:
                     with ThreadPoolExecutor(8) as pool:
                         got = list(pool.map(lambda i: (i, classify.lookup(i, classic_item, http_get)), cls_todo))
                     by_src = {"b": 0, "w": 0}
                     for i, (cs, src) in got:
-                        row = items[str(i)][:5]
                         if cs:
-                            row[2], row[3] = cs
+                            items[str(i)][2], items[str(i)][3] = cs
+                            missing.pop(f"c{i}", None)
                             by_src[src] += 1
                         else:
-                            row.append(now)
-                        items[str(i)] = row
+                            missing[f"c{i}"] = now
                     left = sum(1 for i in seen if str(i) in items and not items[str(i)][2])
                     print(f"Item categories: {by_src['b']} from Blizzard Classic data, {by_src['w']} from Wowhead, "
                           f"{len(cls_todo) - sum(by_src.values())} not found; {left} listed items still without a category.")
