@@ -256,7 +256,7 @@ def load_published(base_url: str | None) -> dict:
     Any failure other than "the site has no data yet" aborts the run, so a
     transient error can never wipe the stored history.
     """
-    state = {"meta": {}, "items": {}, "missing": {}, "history": {i: {} for i in range(SHARDS)}}
+    state = {"meta": {}, "items": {}, "missing": {}, "tooltips": {}, "history": {i: {} for i in range(SHARDS)}}
     if not base_url:
         print("No published site URL given; starting with empty history.")
         return state
@@ -275,6 +275,11 @@ def load_published(base_url: str | None) -> dict:
         raise
     state["items"] = fetch("items.json")
     state["missing"] = fetch("items_missing.json")
+    try:  # added later than the rest: a site without it starts empty
+        state["tooltips"] = fetch("tooltips.json")
+    except HTTPError as e:
+        if e.status != 404:
+            raise
     with ThreadPoolExecutor(8) as pool:
         shards = list(pool.map(lambda i: fetch(f"history/{i}.json"), range(SHARDS)))
     state["history"] = dict(enumerate(shards))
@@ -306,14 +311,30 @@ def scan_house(api: Blizzard, ruleset: int, house: int) -> tuple[list[dict], str
     return auctions, headers.get("Last-Modified")
 
 
-def lookup_item(api: Blizzard, item_id: int) -> list | None:
-    """[name, quality, class, subclass, icon_url] or None if Blizzard has no record."""
+def fetch_tooltip(api: Blizzard, item_id: int) -> list | None:
+    """Tooltip lines for an item already named, or None if Blizzard has no record."""
+    import tooltips
     try:
         item, _ = api.get(f"/data/wow/item/{item_id}", "static-forever")
     except HTTPError as e:
         if e.status == 404:
             return None
         raise
+    return tooltips.from_blizzard(item)
+
+
+def lookup_item(api: Blizzard, item_id: int, tips: dict | None = None) -> list | None:
+    """[name, quality, class, subclass, icon_url] or None if Blizzard has no record.
+    With tips, also stores the item's tooltip lines there (tooltips.py)."""
+    try:
+        item, _ = api.get(f"/data/wow/item/{item_id}", "static-forever")
+    except HTTPError as e:
+        if e.status == 404:
+            return None
+        raise
+    if tips is not None:
+        import tooltips
+        tips[str(item_id)] = {"l": tooltips.from_blizzard(item), "s": tooltips.SOURCE_BLIZZARD}
     icon = ""
     try:
         media, _ = api.get(f"/data/wow/media/item/{item_id}", "static-forever")
@@ -606,6 +627,7 @@ def main() -> int:
     ap.add_argument("--region", default=os.environ.get("REGION", "us"))
     ap.add_argument("--ruleset", type=int, default=int(os.environ.get("RULESET", "2")))
     ap.add_argument("--houses", default=os.environ.get("HOUSES", "114:Horde,111:Alliance,117:Blackwater"))
+    ap.add_argument("--max-tooltip-lookups", type=int, default=int(os.environ.get("MAX_TOOLTIP_LOOKUPS", "1500")))
     ap.add_argument("--max-item-lookups", type=int, default=int(os.environ.get("MAX_ITEM_LOOKUPS", "3000")))
     ap.add_argument("--no-fallback", action="store_true", help="skip the Umbral Market name fallback")
     ap.add_argument("--backfill", action="store_true", default=os.environ.get("BACKFILL") == "true",
@@ -625,6 +647,7 @@ def main() -> int:
     meta = state["meta"] or {}
     items: dict = state["items"]
     missing: dict = state["missing"]
+    tips: dict = state["tooltips"]
     history: dict = state["history"]
 
     if args.backfill:
@@ -743,7 +766,7 @@ def main() -> int:
         ][: args.max_item_lookups]
         if todo:
             with ThreadPoolExecutor(8) as pool:
-                results = list(pool.map(lambda i: (i, lookup_item(api, i)), todo))
+                results = list(pool.map(lambda i: (i, lookup_item(api, i, tips)), todo))
             found = 0
             for i, info in results:
                 if info:
@@ -753,6 +776,25 @@ def main() -> int:
                 else:
                     missing[str(i)] = now
             print(f"Item lookups: {found} found, {len(todo) - found} missing from Blizzard's item data.")
+
+        # Tooltip text for items named before tooltips were collected (or by the
+        # fallback): a capped batch per run until every listed item has one.
+        tip_todo = [
+            i for i in sorted(seen)
+            if str(i) in items and (str(i) not in tips or (tips[str(i)].get("s") != "b"
+                                                           and now - tips[str(i)].get("t", 0) > MISSING_RETRY_HOURS * 3600))
+        ][: args.max_tooltip_lookups]
+        if tip_todo:
+            with ThreadPoolExecutor(8) as pool:
+                got = list(pool.map(lambda i: (i, fetch_tooltip(api, i)), tip_todo))
+            n = 0
+            for i, lines in got:
+                if lines is not None:
+                    tips[str(i)] = {"l": lines, "s": "b"}
+                    n += 1
+                else:  # not in Blizzard's data: keep any fallback lines, retry in a week
+                    tips[str(i)] = {"l": (tips.get(str(i)) or {}).get("l") or [], "s": (tips.get(str(i)) or {}).get("s") or "n", "t": now}
+            print(f"Tooltip lookups: {n} of {len(tip_todo)} found in Blizzard's item data.")
 
         # Blizzard's Forever item data is missing many items. Fill names and
         # icons for those from Umbral Market's per-house item lists.
@@ -779,6 +821,18 @@ def main() -> int:
                     icons += 1
             still = sum(1 for i in seen if str(i) not in items)
             print(f"Umbral Market fallback: {filled} names and {icons} icons filled; {still} items still unnamed.")
+
+        # Items Blizzard lacks get a minimal tooltip (levels) from Umbral's item lists.
+        if umbral_payloads:
+            import tooltips
+            levels: dict = {}
+            for payload in umbral_payloads.values():
+                for k, v in tooltips.umbral_levels(payload).items():
+                    levels.setdefault(k, v)
+            want = {i: levels[i] for i in seen if i in levels and (tips.get(str(i)) or {}).get("s") != "b"}
+            for k, lines in tooltips.from_umbral(want).items():
+                tips[str(k)] = {"l": lines, "s": tooltips.SOURCE_UMBRAL, "t": (tips.get(str(k)) or {}).get("t", 0)}
+            print(f"Umbral Market tooltips: {len(want)} items without Blizzard data get levels.")
 
     # Latest snapshot: {item: [[min, mkt, median, units, listings] | null per house]}
     house_ids = [h for h, _ in houses]
@@ -883,6 +937,7 @@ def main() -> int:
     write_json(out / "latest.json", latest)
     write_json(out / "items.json", items)
     write_json(out / "items_missing.json", missing)
+    write_json(out / "tooltips.json", tips)
     for i in range(SHARDS):
         write_json(out / "history" / f"{i}.json", history.get(i, {}))
     print(f"Wrote {len(latest['items'])} items to {out}.")

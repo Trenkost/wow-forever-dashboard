@@ -75,7 +75,7 @@
               <span class="spacer"></span>
               <button type="button" class="fk" id="f-reset"><b>×</b>Reset</button>
             </div>
-            <p class="note">House “Any” filters on the cheapest price, total quantity and listings, and keeps an item if any house's 24h change is in range. Spread = highest market value ÷ lowest, across houses that list it. Price uses the Price setting above.</p>
+            <p class="note">House “Any” filters on the cheapest price, total quantity and listings, and keeps an item if any house's 24h change is in range. Spread = the largest market-value gap between houses that can trade (Horde or Alliance with Blackwater; never Horde with Alliance). Price uses the Price setting above.</p>
           </form>
         </details>
         <div class="scroll">
@@ -93,8 +93,9 @@
         <div class="controls">
           <label>Route
             <select id="gap-route">
-              <option value="horde">Horde only (Horde and Blackwater)</option>
-              <option value="all">Any house (Alliance alt needed for some)</option>
+              <option value="horde">Horde ↔ Blackwater</option>
+              <option value="alliance">Alliance ↔ Blackwater</option>
+              <option value="all">Either faction ↔ Blackwater</option>
             </select>
           </label>
           <label>Buy from <select id="gap-buy"><option value="any">Any house</option></select></label>
@@ -102,7 +103,7 @@
           <label>Sell to <select id="gap-sell"><option value="any">Any house</option></select></label>
           <label>At least <input id="gap-qty" type="number" min="1" value="5" style="width:4em"> listed where you sell</label>
         </div>
-        <p class="note">Buy at the lowest buyout in one house, sell at market value in another, after that house's cut. Deposits and how fast it sells aren't counted.</p>
+        <p class="note">Buy at the lowest buyout in one house, sell at market value in another, after that house's cut. Horde and Alliance can't trade directly, so every route runs through neutral Blackwater. Deposits and how fast it sells aren't counted.</p>
         <div class="scroll">
           <table class="grid" id="gap-table">
             <thead><tr><th>Item</th><th>Buy in</th><th class="num">Buy at</th><th>Sell in</th><th class="num">Sell at</th><th class="num">Profit each</th><th class="num">Margin</th></tr></thead>
@@ -171,7 +172,7 @@
 
     <aside class="col-side">
       <section class="panel">
-        <h2 class="panel-head">Top flips · after cut <span>Horde route</span></h2>
+        <h2 class="panel-head">Top flips · after cut <span>Horde ↔ Blackwater</span></h2>
         <div id="side-flips"></div>
       </section>
       <section class="panel">
