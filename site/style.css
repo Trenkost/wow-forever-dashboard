@@ -273,7 +273,7 @@ kbd { color: var(--amber); font-family: inherit; }
 
 /* crafting skill + market value info */
 .prof { display: inline-flex; align-items: center; gap: 4px; }
-.prof .lvl input { width: 4.5em; min-height: 30px; background: var(--surface-2); color: var(--amber-soft); border: 1px solid #5a4a1a; padding: 0 6px; }
+.prof .lvl input { width: 3.8em; min-height: 30px; background: var(--surface-2); color: var(--amber-soft); border: 1px solid #5a4a1a; padding: 0 6px; }
 .diff { font-size: 10px; }
 .diff.orange { color: #ff8a3d; }
 .diff.yellow { color: #ffd84a; }
