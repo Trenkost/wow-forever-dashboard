@@ -637,7 +637,10 @@ function launchSeries(hist, id) {
       pts: it.cp.map(([d, price]) => ({ d, v: price / fBase * 100, price })).sort((a, b) => a.d - b.d) });
   }
   const dashes = ["6 3", "2 3", "8 3 2 3", "1 2"];
-  (state.retailLaunches?.series || []).filter(r => r.group === it.group && r.pts.length).forEach((r, k) => {
+  // Retail series of this same item (matched by id); older files matched by research group instead.
+  const rs = (state.retailLaunches?.series || []).filter(r => r.pts.length);
+  const own = rs.filter(r => r.id != null && +r.id === +id);
+  (own.length ? own : rs.filter(r => r.id == null && r.group === it.group)).forEach((r, k) => {
     const week = r.pts.filter(p => p[0] >= 0 && p[0] <= 6);
     if (!week.length) return;
     const base = week.reduce((a, p) => a + p[1], 0) / week.length;
@@ -710,7 +713,7 @@ function drawLaunchChart(hist, id) {
     `Each line is price ÷ its own first week (log scale). Classic uses Forever's first week as its base, so the gap between ◆ and the Forever lines is the real price gap.` +
     (late.length ? ` Forever history here starts on day ${late[0].late}, so its base is that week.` : "") +
     (cs && cs.pts.length === 1 ? ` Classic has one same-period price so far (day ${cs.pts[0].d}, from write-ups), drawn as a level line; no public source keeps Classic launch-period history.` : "") +
-    (!rCount ? ` No retail line yet for this kind of item: retail prices arrive on the next update after the Undermine key is set.` : "") +
+    (!rCount ? ` No retail line for this item yet.` : "") +
     (!fCount ? ` No Forever history for this item yet.` : "") +
     ` Hover a point for gold values.`;
 }
