@@ -426,6 +426,36 @@ def track_velocity(history: dict, cache: dict, coverage: dict, hid: int, auction
           f"({sum(f[0] for f in flows.values()):,} units sold, {sum(f[3] for f in flows.values()):,} expired).")
 
 
+SALES_WEIGHT_UNITS = 20   # units sold in 7 days at which market value is half sales, half listings
+SALES_DAYS = 7
+
+
+def blend_market(stats: dict, history: dict, hid: int, today: int) -> None:
+    """Make market value sales-weighted, in place.
+
+    listing value = average of the cheapest 15% of listed units (item_stats)
+    sale average  = copper paid / units sold over the last 7 days (velocity rows),
+                    i.e. the average sale price weighted by volume sold
+    market value  = w * sale average + (1 - w) * listing value, w = sold / (sold + 20)
+    So an item with no recent sales keeps its listing value, 20 units sold in a week
+    makes it half and half, and 180 sold makes it 90% what buyers actually paid.
+    Each stats row becomes [min, market, median, units, listings, listing_value, sale_avg, sold_7d].
+    """
+    for item_id, s in stats.items():
+        listing = s[1]
+        rows = ((history[item_id % SHARDS].get(str(item_id)) or {}).get(str(hid)) or {}).get("v") or []
+        sold = value = 0
+        for r in rows:
+            if r[0] > today - SALES_DAYS:
+                sold += r[1]
+                value += r[2]
+        sale_avg = int(round(value / sold)) if sold else None
+        if sale_avg:
+            w = sold / (sold + SALES_WEIGHT_UNITS)
+            s[1] = int(round(w * sale_avg + (1 - w) * listing))
+        s[5:] = [listing, sale_avg, sold]
+
+
 def set_listings(history: dict, ladders_by_house: dict) -> None:
     """Store the cheapest price levels of current listings in each item's history entry."""
     for shard in history.values():
@@ -581,6 +611,7 @@ def main() -> int:
                     track_velocity(history, cache, coverage, hid, auctions, last_mod, hour, market)
                 except Exception as e:  # velocity is an extra: never let it stop the price update
                     print(f"Velocity for house {hid} failed: {e}", file=sys.stderr)
+            blend_market(stats, history, hid, hour // 24)
             print(f"House {hid} {name}: {len(auctions)} listings, {len(stats)} items, "
                   f"Last-Modified {last_mod} ({'new' if fresh else 'unchanged'})")
             stats_by_house[hid] = stats

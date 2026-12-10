@@ -27,7 +27,7 @@
     <button class="fk" role="tab" data-view="invest" aria-selected="false"><b>F4</b>Invest</button>
     <button class="fk" role="tab" data-view="craft" aria-selected="false"><b>F5</b>Crafting</button>
     <span class="spacer"></span>
-    <label title="Market value: the average price per unit of the cheapest 15% of all units listed in this house (at least 1 unit), weighted by quantity, from the latest hourly scan. Lowest buyout: the cheapest single unit. Median: the middle unit price when every listed unit is lined up by price.">Price <span class="info" aria-hidden="true">ⓘ</span>
+    <label title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales. Lowest buyout: the cheapest single unit. Median: the middle unit price when every listed unit is lined up by price.">Price <span class="info" aria-hidden="true">ⓘ</span>
       <select id="metric">
         <option value="1">Market value</option>
         <option value="0">Lowest buyout</option>
@@ -193,7 +193,7 @@
   </dialog>
 
   <footer>
-    Data from Blizzard's Game Data API, scanned about hourly. Names for items missing from Blizzard's item data: <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>. Market value = average of the cheapest 15% of units. Forever's auction endpoints are undocumented and may change.
+    Data from Blizzard's Game Data API, scanned about hourly. Names for items missing from Blizzard's item data: <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>. Market value = recent sale prices blended with the cheapest 15% of listed units, weighted by how much sold (hover ⓘ next to Price). Forever's auction endpoints are undocumented and may change.
     Keys: <kbd>/</kbd> search · <kbd>F1</kbd>–<kbd>F5</kbd> views · <kbd>Esc</kbd> close.
   </footer>
   <script src="app.js"></script>

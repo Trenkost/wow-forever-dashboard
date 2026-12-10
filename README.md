@@ -8,7 +8,8 @@ Costs nothing: the repo is public, so Actions minutes and Pages hosting are free
 
 ## What it shows
 
-- **Prices:** every item listed in the three houses with market value (average of the cheapest 15% of units), lowest buyout or median, and quantity. Search by name or item ID, sort by any column.
+- **Market value** blends recent sales with current listings. The listing part is the average price of the cheapest 15% of units listed now. The sales part is the average price paid per unit over the last 7 days (volume-weighted, from the velocity estimates). Weight on sales = units sold ÷ (units sold + 20), so items with no recent sales use listings only, and 180 sold in a week makes it 90% sales. Before Dec 10 2026 it was listings only. See `blend_market` in `collector/collect.py`.
+- **Prices:** every item listed in the three houses with market value, lowest buyout or median, and quantity. Search by name or item ID, sort by any column.
 - **Item detail:** click an item for current stats per house and a market-value chart (1 day, 7 days, 14 days, or all history), with a table view. It also shows **velocity** over the last 7 days (sold per day, average sale price, sell-through, time to sell, how fast a new cheapest listing gets undercut, new, expired and cancelled units per day) and the **current listings** in each house, cheapest 25 price levels with quantities.
 - **Faction gaps:** items you can buy cheap in one house and sell higher in another after the house's cut (5% faction, 15% Blackwater). "Horde only" limits it to houses a Horde character can use.
 - **Watchlist:** star items to pin them. Saved in your browser.

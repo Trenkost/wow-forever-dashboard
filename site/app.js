@@ -455,9 +455,11 @@ async function openDetail(id) {
   const stats = state.houses.map(h => {
     const p = r.per[h.idx];
     return `<div class="stat"><div class="label"><span>${swatch(h)}${esc(h.name)}</span><span class="dim">${Math.round(h.cut * 100)}% cut</span></div>
-      <div class="value" title="Market value: the average price per unit of the cheapest 15% of all units listed in this house (at least 1 unit), weighted by quantity, from the latest hourly scan.">${p ? money(p[1]) : "Not listed"}</div>
-      ${p ? `<div class="value-cap dim" title="Market value: the average price per unit of the cheapest 15% of all units listed in this house (at least 1 unit), weighted by quantity, from the latest hourly scan.">Market value <span class="info" aria-hidden="true">ⓘ</span></div>` : ""}
-      ${p ? `<dl><dt>Lowest</dt><dd>${money(p[0])}</dd><dt>Median</dt><dd>${money(p[2])}</dd>
+      <div class="value" title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales.">${p ? money(p[1]) : "Not listed"}</div>
+      ${p ? `<div class="value-cap dim" title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales.">Market value <span class="info" aria-hidden="true">ⓘ</span></div>` : ""}
+      ${p ? `<dl>${p[5] != null ? `<dt title="Average price of the cheapest 15% of units listed now">Listings value</dt><dd>${money(p[5])}</dd>
+        <dt title="Average price paid per unit over the last 7 days, from estimated sales">Sale avg · 7d</dt><dd>${p[6] != null ? `${money(p[6])} <span class="dim">(${p[7].toLocaleString()} sold)</span>` : `<span class="dim">no sales yet</span>`}</dd>` : ""}
+        <dt>Lowest</dt><dd>${money(p[0])}</dd><dt>Median</dt><dd>${money(p[2])}</dd>
         <dt>Units</dt><dd>${p[3].toLocaleString()}</dd><dt>Listings</dt><dd>${p[4].toLocaleString()}</dd></dl>` : ""}</div>`;
   }).join("");
   const units = r.per.reduce((s, p) => s + (p ? p[3] : 0), 0);
@@ -481,7 +483,7 @@ async function openDetail(id) {
     </div>
     <div class="detail-grid">
       <section class="panel">
-        <h3 class="panel-head" title="Market value: the average price per unit of the cheapest 15% of all units listed in this house (at least 1 unit), weighted by quantity, from the latest hourly scan. Daily points (All range) average that day's hourly values.">Market value by house <span>hover for values · ⓘ</span></h3>
+        <h3 class="panel-head" title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales. Daily points (All range) average that day's hourly values.">Market value by house <span>hover for values · ⓘ</span></h3>
         <div class="chart-controls">
           <div class="legend" role="group" aria-label="Show houses">${state.houses.map(h => `<button class="toggle" data-series="${h.id}" aria-pressed="${!state.chartHidden.has(String(h.id))}"><i style="border-color:${HOUSE_STYLE[h.name]?.color};${HOUSE_STYLE[h.name]?.dash ? "border-top-style:dashed" : ""}"></i>${esc(h.name)}</button>`).join("")}${classicRef(id).length ? `<button class="toggle" data-series="classic" aria-pressed="${!state.chartHidden.has("classic")}"><i class="classic-key"></i>Classic</button>` : ""}</div>
           <div class="seg" role="group" aria-label="Range">${["1d", "7d", "14d", "All"].map((k, i) => `<button class="fk" data-range="${k}" aria-pressed="${i === 1}">${k}</button>`).join("")}</div>

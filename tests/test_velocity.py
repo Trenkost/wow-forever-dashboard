@@ -113,6 +113,19 @@ class Diff(unittest.TestCase):
         self.assertEqual(v.snapshot_hour(None, 42), 42)
 
 
+class Blend(unittest.TestCase):
+    def test_market_value_is_sales_weighted(self):
+        import collect
+        hist = {i: {} for i in range(collect.SHARDS)}
+        row = lambda day, sold, value: [day, sold, value] + [0] * (v.ROW_LEN - 3)
+        hist[5 % collect.SHARDS]["5"] = {"114": {"v": [row(100, 15, 1500), row(101, 5, 500), row(90, 99, 1)]}}
+        stats = {5: [80, 120, 130, 40, 4], 6: [10, 12, 12, 3, 1]}
+        collect.blend_market(stats, hist, 114, 101)
+        # 20 sold at 100 each in the last 7 days (day 90 is too old): half sales, half listings.
+        self.assertEqual(stats[5], [80, 110, 130, 40, 4, 120, 100, 20])
+        self.assertEqual(stats[6], [10, 12, 12, 3, 1, 12, None, 0])     # no sales: listing value
+
+
 class Crafting(unittest.TestCase):
     def test_ladder_and_buy_cost(self):
         lad = cr.ladders([com(1, 5, 10, 3), com(2, 5, 10, 2), com(3, 5, 20, 10), gear(4, 6, 500)])
