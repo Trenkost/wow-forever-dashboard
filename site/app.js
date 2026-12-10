@@ -644,7 +644,8 @@ async function renderTooltip(id, wiki) {
     return;
   }
   el.innerHTML = sfx + lines.map(line).join("") +
-    (t.s === "u" ? `<p class="note">Blizzard's Forever item data has no record of this item; levels from Umbral Market. <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">Full tooltip on Wowhead ↗</a></p>` : "");
+    (t.s === "u" ? `<p class="note">Blizzard's Forever item data has no record of this item; levels from Umbral Market for now, full tooltip on a coming update. <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">Full tooltip on Wowhead ↗</a></p>`
+      : t.s === "ut" ? `<p class="note">Blizzard's Forever item data has no record of this item; tooltip: <a href="https://umbralmarket.com/forever/item/${baseOf(id)}" target="_blank" rel="noopener">Data by Umbral Market</a>${t.e ? ", read from the WoW Forever game client, so stats can be a few points off" : ""}. <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">Wowhead ↗</a></p>` : "");
 }
 // Wowhead's WoW Forever database: item pages describe the item as it exists in Forever.
 const wikiUrl = id => `https://www.wowhead.com/forever/item=${baseOf(id)}${isVariant(id) ? `?bonus=${bonusOf(id)}` : ""}`;
