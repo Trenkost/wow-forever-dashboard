@@ -335,3 +335,10 @@ label[title], .panel-head[title] { cursor: help; }
 #launch-foot { font-size: 11px; }
 .panel.detail-wide { margin-top: 10px; }
 .classic-line.level { stroke-dasharray: 6 4; opacity: .8; }
+
+/* Per-tab house (faction) filter */
+.house-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px; border-bottom: 1px solid var(--border); font-size: 12px; }
+.house-filter:empty { display: none; }
+.house-filter .legend { flex-wrap: wrap; gap: 6px; }
+.house-filter .src-note { font-size: 11px; }
+.realm { margin-right: 10px; }
