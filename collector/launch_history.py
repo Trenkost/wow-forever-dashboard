@@ -59,16 +59,27 @@ def pick_rank(candidates: dict[int, list[list[int]]]) -> tuple[int, list[list[in
     return (best[1], best[2]) if best else None
 
 
+SEARCH_PAGES = 4
+
+
 def search_ids(blizzard, name: str) -> list[int]:
-    """Retail item ids whose English name is exactly `name`."""
-    data, _ = blizzard.get("/data/wow/search/item", "static", **{
-        "name.en_US": name, "orderby": "id", "_pageSize": 100})
+    """Retail item ids whose English name is exactly `name`.
+
+    Blizzard's search matches any word ("Ore" matches thousands of items), so the
+    exact name can be pages in. Expansion materials have the highest ids, so search
+    newest first and read a few pages.
+    """
     ids = []
-    for r in data.get("results", []):
-        d = r.get("data", {})
-        n = (d.get("name") or {}).get("en_US", "")
-        if n.lower() == name.lower() and d.get("id"):
-            ids.append(int(d["id"]))
+    for page in range(1, SEARCH_PAGES + 1):
+        data, _ = blizzard.get("/data/wow/search/item", "static", **{
+            "name.en_US": name, "orderby": "id:desc", "_pageSize": 1000, "_page": page})
+        for r in data.get("results", []):
+            d = r.get("data", {})
+            n = (d.get("name") or {}).get("en_US", "")
+            if n.lower() == name.lower() and d.get("id"):
+                ids.append(int(d["id"]))
+        if ids or page >= int(data.get("pageCount") or 1):
+            break
     return ids
 
 
@@ -123,7 +134,7 @@ def build(notes: dict, blizzard, http_get, key: str, region: str = "us",
         if not ids:
             missing.append(f"{name} ({exp}): no retail item by that name")
             continue
-        cands = {i: window(undermine_daily(http_get, key, region, i), launch) for i in ids[:4]}
+        cands = {i: window(undermine_daily(http_get, key, region, i), launch) for i in ids[:8]}
         pick = pick_rank(cands)
         if not pick:
             old = keep.get((group, exp, name))
