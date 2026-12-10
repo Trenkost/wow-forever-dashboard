@@ -684,7 +684,10 @@ function drawLaunchChart(hist, id) {
     if (!pts.length) continue;
     const tip = p => `${s.name}, day ${p.d}: ${moneyText(p.price)} (${Math.round(p.v)}% of launch week)`;
     if (s.kind === "classic") {
+      // A line through every Classic point; with a single point, a level line across the chart
+      // (the only same-period Classic price we have), so it still reads as a series.
       if (pts.length > 1) svg += `<path class="classic-line" d="${pts.map((p, i) => `${i ? "L" : "M"}${x(p.d).toFixed(1)},${y(p.v).toFixed(1)}`).join("")}"/>`;
+      else svg += `<line class="classic-line level" x1="${x(0)}" x2="${x(end)}" y1="${y(pts[0].v)}" y2="${y(pts[0].v)}"><title>${esc(tip(pts[0]))}</title></line>`;
       svg += pts.map(p => `<g class="classic-pt"><rect x="${x(p.d) - 5}" y="${y(p.v) - 5}" width="10" height="10" transform="rotate(45 ${x(p.d)} ${y(p.v)})"/><title>${esc(tip(p))}</title></g>`).join("");
     } else {
       let d = "", prev = null;
@@ -693,7 +696,7 @@ function drawLaunchChart(hist, id) {
       svg += pts.map(p => `<circle class="lc-hit" cx="${x(p.d)}" cy="${y(p.v)}" r="5"><title>${esc(tip(p))}</title></circle>`).join("");
     }
     const last = pts[pts.length - 1];
-    if (s.kind === "classic") svg += `<text class="lc-end classic" x="${x(last.d) + 10}" y="${y(last.v) + 4}">${esc(s.short)} day ${last.d}</text>`;
+    if (s.kind === "classic") svg += `<text class="lc-end classic" x="${x(last.d) + 10}" y="${y(last.v) - 8}">${esc(s.short)} · day ${last.d}: ${Math.round(last.v)}% of Forever's first week</text>`;
     else ends.push({ y: y(last.v), name: s.short, kind: s.kind });
   }
   ends.sort((a, b) => a.y - b.y);
@@ -701,9 +704,14 @@ function drawLaunchChart(hist, id) {
   svg += ends.map(e => `<text class="lc-end ${e.kind}" x="${W - m.r + 6}" y="${e.y + 4}">${esc(e.name)}</text>`).join("");
   el.innerHTML = svg + `</svg>`;
   const late = series.filter(s => s.late);
+  const fCount = series.filter(s => s.kind === "forever").length, rCount = series.filter(s => s.kind === "retail").length;
+  const cs = series.find(s => s.kind === "classic");
   document.getElementById("launch-foot").innerHTML =
     `Each line is price ÷ its own first week (log scale). Classic uses Forever's first week as its base, so the gap between ◆ and the Forever lines is the real price gap.` +
     (late.length ? ` Forever history here starts on day ${late[0].late}, so its base is that week.` : "") +
+    (cs && cs.pts.length === 1 ? ` Classic has one same-period price so far (day ${cs.pts[0].d}, from write-ups), drawn as a level line; no public source keeps Classic launch-period history.` : "") +
+    (!rCount ? ` No retail line yet for this kind of item: retail prices arrive on the next update after the Undermine key is set.` : "") +
+    (!fCount ? ` No Forever history for this item yet.` : "") +
     ` Hover a point for gold values.`;
 }
 function launchPanel(id) {
