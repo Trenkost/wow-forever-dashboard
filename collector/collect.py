@@ -733,6 +733,8 @@ def main() -> int:
     market = dict(meta.get("market") or {})
     ladders_by_house: dict[int, dict] = {}
     spreads_by_house: dict[int, dict] = {}
+    bids_by_house: dict[int, dict] = {}
+    vbids_by_house: dict[int, dict] = {}
     recipe_book = {}
     if args.base_url and meta:
         try:
@@ -813,6 +815,12 @@ def main() -> int:
             except Exception as e:  # an extra: never let it stop the price update
                 print(f"Suffix variants for house {hid} failed: {e}", file=sys.stderr)
                 vstats_by_house[hid] = None
+            try:  # current bids on gear, per item (bids.py)
+                import bids
+                bids_by_house[hid] = bids.house(auctions)
+                vbids_by_house[hid] = bids.house(auctions, lambda a: variants.variant_key(a.get("item") or {}))
+            except Exception as e:  # an extra: never let it stop the price update
+                print(f"Bids for house {hid} failed: {e}", file=sys.stderr)
             try:  # same-house flips: cheap layers and gear bids (spreads.py)
                 import spreads
                 spreads_by_house[hid] = spreads.house(auctions, stats, vstats_by_house.get(hid) or {}, CUTS.get(name, 0.05))
@@ -838,6 +846,14 @@ def main() -> int:
         }
         set_listings(history, ladders_by_house)
         set_listings(vhistory, vladders)
+        try:
+            import bids
+            bids.store(history, bids_by_house, hour, shard_of)
+            bids.store(vhistory, vbids_by_house, hour, shard_of)
+            print("Bids: " + ", ".join(f"house {h} {sum(len(v) for v in b.values())} auctions on {len(b)} items"
+                                      for h, b in bids_by_house.items()))
+        except Exception as e:
+            print(f"Bid history failed: {e}", file=sys.stderr)
         if not args.no_fallback:
             seen_keys = set()
             for vs in vstats_by_house.values():
