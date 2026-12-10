@@ -251,3 +251,13 @@ kbd { color: var(--amber); font-family: inherit; }
 .heat .hd.avg { color: var(--amber); }
 .heat-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 4px 8px 8px; font-size: 11px; }
 .heat-legend i { display: inline-block; width: 16px; height: 10px; }
+/* gold traded */
+.mkt-nums { display: flex; gap: 16px; padding: 8px 8px 4px; }
+.mkt-nums .big { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mkt-bars { display: block; padding: 4px 8px 0; box-sizing: border-box; }
+.mkt-bars .bar { fill: var(--amber); }
+.mkt-bars .bar.partial { fill: var(--amber); fill-opacity: .45; }
+.mkt-bars .bar:hover { fill-opacity: .8; }
+.mkt-axis { display: flex; justify-content: space-between; font-size: 11px; padding: 2px 8px 6px; }
+#side-market .sub { padding: 4px 8px; color: var(--text-secondary); font-size: 11px; text-transform: uppercase; }
+.mkt-nums .sub { padding: 0 !important; }
