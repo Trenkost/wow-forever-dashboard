@@ -504,3 +504,4 @@ label[title], .panel-head[title] { cursor: help; }
 .bids-head { margin: 14px 0 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; color: var(--amber); }
 .bids-head .dim { text-transform: none; font-weight: 400; }
 .bids-none { margin-top: 10px; }
+#detail-title .all-sfx { font-size: 0.6em; font-weight: 400; letter-spacing: 0; }

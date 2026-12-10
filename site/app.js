@@ -65,6 +65,7 @@ async function load() {
     };
   });
   state.rowsAll.push(...variantRows(tIdx));
+  finishRows(state.rowsAll);
   if (!state.rowsAll.length) {
     status.textContent = state.meta.status ? `Waiting: ${state.meta.status}.` : "No listings in the last scan.";
     return;
@@ -84,6 +85,7 @@ const baseOf = id => isVariant(id) ? +id.split(":")[0] : id;
 const bonusOf = id => isVariant(id) ? +id.split(":")[1] : null;
 const toId = s => String(s).includes(":") ? String(s) : +s;  // data-* attributes back to row ids
 function suffixOf(id) {
+  if (bonusOf(id) === 0) return "";  // "<item>:0": listings of suffix gear that rolled no suffix
   const n = state.variants?.names?.[bonusOf(id)];
   return n ? n[0] : `(bonus ${bonusOf(id)})`;
 }
@@ -98,21 +100,36 @@ function variantRows(tIdx) {
   for (const [base, keys] of Object.entries(byBase)) {
     const info = state.items[base];
     const counts = {};
-    keys.forEach(k => { const n = suffixOf(k); counts[n] = (counts[n] || 0) + 1; });
+    keys.forEach(k => { const n = suffixOf(k); if (n) counts[n] = (counts[n] || 0) + 1; });
     for (const key of keys) {
       const per = vIdx.map(i => i >= 0 ? v.items[key][i] : null);
       const t = v.trends?.[key];
       const chg = state.allHouses.map((h, i) => (t && tIdx[i] >= 0 && vIdx[i] >= 0 && t[0][vIdx[i]] != null) ? t[0][vIdx[i]] / 10 : null);
       const sfx = suffixOf(key), dup = counts[sfx] > 1 ? ` · #${bonusOf(key)}` : "";
       rows.push({
-        id: key, base: +base, bonus: bonusOf(key), suffix: sfx + dup, per, units: per.reduce((s, p) => s + (p ? p[3] : 0), 0),
-        name: `${info ? info[0] : `Item ${base}`} ${sfx}${dup}`, quality: info ? info[1] : "COMMON", icon: info ? info[4] : "",
+        id: key, base: +base, bonus: bonusOf(key), suffix: sfx ? sfx + dup : "No suffix", per, units: per.reduce((s, p) => s + (p ? p[3] : 0), 0),
+        name: `${info ? info[0] : `Item ${base}`}${sfx ? ` ${sfx}${dup}` : ""}`, quality: info ? info[1] : "COMMON", icon: info ? info[4] : "",
         cls: info ? info[2] || "" : "", sub: info ? info[3] || "" : "",
         chg, spark: t && t[2].length ? t[2] : null, sparkHouse: t ? state.allHouses.find(h => vIdx[h.idx] === t[1]) : null,
       });
     }
   }
   return rows;
+}
+// Gear that rolls suffixes is listed only as its variants: the combined base-item row stays out of
+// Prices, search and the side panels (its window remains, as the "all suffixes" overview).
+// Then, where two entries still read the same, the item level tells them apart.
+function finishRows(rows) {
+  const bases = new Set(rows.filter(r => r.base != null).map(r => r.base));
+  for (const r of rows) if (r.base == null && bases.has(r.id)) r.combined = true;
+  const byName = {};
+  for (const r of rows) if (!r.combined) (byName[r.name] ||= []).push(r);
+  for (const same of Object.values(byName)) {
+    if (same.length < 2) continue;
+    const lvl = r => state.items[r.base ?? r.id]?.[5];
+    if (new Set(same.map(lvl)).size < 2) continue;  // same level too: nothing to add
+    for (const r of same) if (lvl(r)) { r.ilvl = lvl(r); r.name += ` (ilvl ${r.ilvl})`; }
+  }
 }
 // Base item window: every suffix it is listed with, cheapest market value first, each opening its own window.
 function variantsPanel(id) {
@@ -122,16 +139,17 @@ function variantsPanel(id) {
   rows.sort((a, b) => best(a) - best(b));
   const stats = r => (state.variants?.names?.[r.bonus]?.[1] || []).join(", ");
   return `<section class="panel detail-wide">
-    <h3 class="panel-head">Suffix variants · ${rows.length} <span>each tracked on its own · click to open</span></h3>
+    <h3 class="panel-head">Each suffix · ${rows.length} <span>tracked on its own · click to open</span></h3>
     <div class="scroll"><table class="grid variants"><thead><tr><th>Suffix</th><th class="hide-sm">Adds</th>${state.houses.map(h => `<th class="num" title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)}</th><th class="num hide-sm">Qty</th>`).join("")}</tr></thead>
     <tbody>${rows.map(r => `<tr data-open="${r.id}" tabindex="0"><td class="q-${esc(r.quality)}">${esc(r.suffix)}</td><td class="dim hide-sm">${esc(stats(r))}</td>${state.houses.map(h => {
       const p = r.per[h.idx];
       return p ? `<td class="num">${money(p[1])}</td><td class="num dim hide-sm">${p[3].toLocaleString()}</td>` : `<td class="num dim">–</td><td class="num dim hide-sm">–</td>`;
     }).join("")}</tr>`).join("")}</tbody></table></div>
-    <p class="note">Market value per suffix. The ${esc(state.items[id]?.[0] || "item")} prices above combine every suffix.</p></section>`;
+    <p class="note">Market value per suffix. The prices and chart above combine every suffix of ${esc(state.items[id]?.[0] || "this item")}.</p></section>`;
 }
 // Variant window: what the suffix adds, above the base item's own tooltip.
 function suffixNote(id) {
+  if (bonusOf(id) === 0) return `<div class="tl tl-i">No random suffix: listings of this item without one.</div>`;
   const n = state.variants?.names?.[bonusOf(id)];
   const stats = n?.[1]?.length ? `+ ${n[1].join(", + ")}` : "Stats not in our suffix table yet";
   return `<div class="tl tl-sp">${esc(suffixOf(id))}: ${esc(stats)}</div><div class="tl tl-i">Suffix amounts scale with item level; Wowhead shows the exact roll.</div>`;
@@ -222,7 +240,7 @@ function applyMarket() {
   let hs = state.allHouses.filter(h => want.has(h.id));
   if (!hs.length) hs = state.allHouses;
   state.houses = hs;
-  state.rows = state.rowsAll.map(maskRow).filter(r => r.per.some(Boolean));
+  state.rows = state.rowsAll.filter(r => !r.combined).map(maskRow).filter(r => r.per.some(Boolean));
   renderHouseFilters();
 }
 // Faction filter at the top of each tab: any combination of houses, at least one on.
@@ -991,8 +1009,7 @@ async function openDetail(id) {
   const r = maskRow(raw);
   const info = state.items[baseOf(id)];
   const sub = info ? [info[2], info[3]].filter(Boolean).join(" · ") : "Name not in Blizzard's Forever item data yet";
-  const baseRow = isVariant(id) ? state.rowsAll.find(x => x.id === baseOf(id)) : null;
-  const idText = isVariant(id) ? `${baseOf(id)} · suffix bonus ${bonusOf(id)}` : id;
+  const idText = isVariant(id) ? (bonusOf(id) ? `${baseOf(id)} · suffix bonus ${bonusOf(id)}` : `${baseOf(id)} · no suffix`) : id;
   const stats = state.houses.map(h => {
     const p = r.per[h.idx];
     return `<div class="stat"><div class="label"><span title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)} <span class="dim">${esc(houseSource(h).split(" · ").slice(0, 2).join(" · "))}</span></span><span class="dim">${Math.round(h.cut * 100)}% cut</span></div>
@@ -1008,10 +1025,11 @@ async function openDetail(id) {
   const body = document.getElementById("detail-body");
   body.innerHTML = `
     <div class="detail-head"><a class="wiki-icon" href="${wiki}" target="_blank" rel="noopener noreferrer" title="Open ${esc(r.name)} on Wowhead (WoW Forever database)" aria-label="Open ${esc(r.name)} on Wowhead, WoW Forever database, in a new tab">${r.icon ? `<img src="${esc(r.icon)}" alt="">` : `<span class="noicon"></span>`}</a>
-      <div><h2 id="detail-title" class="q-${esc(r.quality)}">${esc(r.name)}</h2>
+      <div><h2 id="detail-title" class="q-${esc(r.quality)}">${esc(r.name)}${r.combined ? ` <span class="dim all-sfx">· all suffixes</span>` : ""}</h2>
         <div class="meta">${idText}${sub ? " · " + esc(sub) : ""} · ${units.toLocaleString()} units in <span class="market-tag-inline" title="${esc(state.houses.map(houseTitle).join("\n"))}">${esc(marketLabel())}</span> · <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">Wowhead ↗</a></div></div>
       <span class="detail-star">${starBtn(id, true)}</span></div>
-    ${isVariant(id) ? `<p class="note variant-back">This suffix only. <a href="#" data-open="${baseOf(id)}">All ${esc(baseRow?.name || info?.[0] || "variants")} listings, every suffix ›</a></p>` : ""}
+    ${isVariant(id) ? `<p class="note variant-back">${bonusOf(id) ? "This suffix only." : "Only listings without a suffix."} <a href="#" data-open="${baseOf(id)}">Compare every suffix of ${esc(info?.[0] || "this item")} ›</a></p>`
+      : r.combined ? `<p class="note variant-back">Every suffix combined. Prices, search and the side panels list each suffix on its own; pick one below.</p>` : ""}
     <div class="item-tip" id="item-tip" aria-label="In-game tooltip"></div>
     <div class="stat-row">${stats}</div>
     ${investNote(id)}
@@ -1987,7 +2005,7 @@ function acRender() {
     const listed = r.per.map((p, k) => p ? [p[1], state.allHouses[k]] : null).filter(Boolean).sort((a, b) => a[0] - b[0]);
     const icon = r.icon ? `<img src="${esc(r.icon)}" alt="" loading="lazy">` : `<span class="noicon"></span>`;
     return `<li id="ac-${i}" role="option" data-ac="${r.id}" aria-selected="${i === acActive}">
-      ${icon}<span class="ac-name q-${esc(r.quality)}">${esc(r.name)}</span><span class="dim">${isVariant(r.id) ? `${r.base}·${r.bonus}` : r.id}</span>
+      ${icon}<span class="ac-name q-${esc(r.quality)}">${esc(r.name)}</span><span class="dim">${isVariant(r.id) ? (r.bonus ? `${r.base}·${r.bonus}` : r.base) : r.id}</span>
       <span class="ac-price">${listed.length ? `${money(listed[0][0])} <span class="dim">${esc(listed[0][1].name[0])}</span>` : "–"}</span>
       <span class="dim ac-qty">${r.units.toLocaleString()}</span></li>`;
   }).join("");
