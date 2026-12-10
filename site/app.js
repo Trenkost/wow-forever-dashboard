@@ -249,7 +249,7 @@ function rerenderAll() {
 function swatch(h) { return `<span class="sw" style="background:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"></span>`; }
 function starBtn(id, big) {
   const on = state.watch.has(id);
-  if (big) return `<button class="star star-big ${on ? "on" : ""}" data-star="${id}" data-big="1" aria-pressed="${on}" title="${on ? "Remove from" : "Add to"} watchlist (F6)">${on ? "★ On watchlist" : "☆ Add to watchlist"}</button>`;
+  if (big) return `<button class="star star-big ${on ? "on" : ""}" data-star="${id}" data-big="1" aria-pressed="${on}" title="${on ? "Remove from" : "Add to"} watchlist (W)">${on ? "★ On watchlist" : "☆ Add to watchlist"}</button>`;
   return `<button class="star ${on ? "on" : ""}" data-star="${id}" aria-label="${on ? "Remove from" : "Add to"} watchlist">${on ? "★" : "☆"}</button>`;
 }
 
@@ -1733,9 +1733,12 @@ function showView(btn) {
 }
 tabButtons.forEach(b => b.onclick = () => showView(b));
 document.addEventListener("keydown", e => {
-  const fk = { F1: 0, F2: 1, F3: 2, F4: 3, F5: 4, F6: 5 }[e.key];
-  if (fk != null && tabButtons[fk] && !document.getElementById("detail").open) { e.preventDefault(); showView(tabButtons[fk]); return; }
+  // F1–F5 by tab name; the Watchlist sits leftmost with W (or F6) as its key.
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
+  const view = { F1: "prices", F2: "flips", F3: "gaps", F4: "craft", F5: "invest", F6: "watch" }[e.key]
+    || ((e.key === "w" || e.key === "W") && !typing && !e.ctrlKey && !e.metaKey && !e.altKey ? "watch" : null);
+  const tab = view && [...tabButtons].find(b => b.dataset.view === view);
+  if (tab && !document.getElementById("detail").open) { e.preventDefault(); showView(tab); return; }
   if (e.key === "/" && !typing && !document.getElementById("detail").open) {
     e.preventDefault(); document.getElementById("search").focus();
   }
