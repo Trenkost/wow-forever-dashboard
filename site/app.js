@@ -4,7 +4,7 @@
 const HOUSE_STYLE = {
   Horde: { color: "var(--horde)", dash: "" },
   Alliance: { color: "var(--alliance)", dash: "" },
-  Blackwater: { color: "var(--blackwater)", dash: "6 4" }, // dashed: second cue besides color
+  Blackwater: { color: "var(--blackwater)", dash: "5 4" }, // dashed: second cue besides color
 };
 const state = {
   meta: null, latest: null, items: {}, houses: [], rows: [],
@@ -43,9 +43,11 @@ async function load() {
     return;
   }
   const t = state.latest.updatedAt || state.meta.updatedAt;
-  status.textContent = `${state.rows.length.toLocaleString()} items across ${state.houses.map(h => h.name).join(", ")} · ` +
-    `US Normal · updated ${t ? timeAgo(t) : "unknown"}`;
-  renderPrices(); renderGaps(); renderWatch();
+  status.innerHTML = state.houses.map(h => {
+    const n = state.rows.reduce((c, r) => c + (r.per[h.idx] ? 1 : 0), 0);
+    return `<span class="h">${swatch(h)}${esc(h.name)} ${h.id} <span class="dim">${n.toLocaleString()} items</span></span>`;
+  }).join("") + `<span class="dim">US · NORMAL · UPDATED ${t ? timeAgo(t).toUpperCase() : "UNKNOWN"}</span>`;
+  renderTicker(); renderPrices(); renderGaps(); renderWatch();
 }
 
 // ---------- formatting ----------
@@ -76,6 +78,18 @@ function swatch(h) { return `<span class="sw" style="background:${HOUSE_STYLE[h.
 function starBtn(id) {
   const on = state.watch.has(id);
   return `<button class="star ${on ? "on" : ""}" data-star="${id}" aria-label="${on ? "Remove from" : "Add to"} watchlist">${on ? "★" : "☆"}</button>`;
+}
+
+// ---------- ticker ----------
+// Most-listed items, with market value in the first house that lists it and the spread across houses.
+function renderTicker() {
+  const top = state.rows.slice().sort((a, b) => b.units - a.units).slice(0, 12);
+  document.getElementById("ticker").innerHTML = top.map(r => {
+    const prices = r.per.map(p => p ? p[1] : null).filter(v => v != null);
+    const lo = Math.min(...prices), hi = Math.max(...prices);
+    const spread = lo > 0 && hi > lo ? ` <span class="dim">SPREAD ${Math.round((hi / lo - 1) * 100)}%</span>` : "";
+    return `<span><span class="t-name">${esc(r.name)}</span> ${money(prices[0])}${spread}</span><span class="sep" aria-hidden="true">│</span>`;
+  }).join("");
 }
 
 // ---------- prices table ----------
@@ -120,6 +134,8 @@ function renderPrices() {
   const rows = sortRows(filteredRows(), state.sort);
   table.tBodies[0].innerHTML = rows.slice(0, state.shown).map(priceRow).join("") ||
     `<tr><td colspan="${2 + state.houses.length * 2}" class="dim">No items match.</td></tr>`;
+  document.getElementById("price-count").textContent =
+    `${Math.min(rows.length, state.shown).toLocaleString()} of ${rows.length.toLocaleString()}`;
   const more = document.getElementById("more");
   more.hidden = rows.length <= state.shown;
   more.textContent = `Show more (${(rows.length - state.shown).toLocaleString()} left)`;
@@ -130,12 +146,15 @@ function renderWatch() {
   const rows = sortRows(state.rows.filter(r => state.watch.has(r.id)), { key: "name", dir: 1 });
   table.tBodies[0].innerHTML = rows.map(priceRow).join("") ||
     `<tr><td colspan="${2 + state.houses.length * 2}" class="dim">Star items in the Prices tab to track them here.</td></tr>`;
+  document.getElementById("side-watch-count").textContent = `${rows.length} items`;
+  document.getElementById("side-watch").innerHTML = rows.slice(0, 12).map(r => {
+    const p = r.per.find(Boolean);
+    return `<div class="mini" data-open="${r.id}"><span class="name q-${esc(r.quality)}">${esc(r.name)}</span><span class="val">${p ? money(p[state.metric]) : "–"}</span></div>`;
+  }).join("") || `<div class="empty">Star items (☆) to pin them here.</div>`;
 }
 
 // ---------- faction gaps ----------
-function renderGaps() {
-  const route = document.getElementById("gap-route").value;
-  const minQty = +document.getElementById("gap-qty").value || 1;
+function computeGaps(route, minQty) {
   const houses = state.houses.filter(h => route === "all" || h.name !== "Alliance");
   const out = [];
   for (const r of state.rows) {
@@ -149,13 +168,24 @@ function renderGaps() {
     }
     if (best) out.push(best);
   }
-  out.sort((x, y) => y.profit - x.profit);
+  return out.sort((x, y) => y.profit - x.profit);
+}
+function renderGaps() {
+  const route = document.getElementById("gap-route").value;
+  const minQty = +document.getElementById("gap-qty").value || 1;
+  const out = computeGaps(route, minQty);
   document.querySelector("#gap-table tbody").innerHTML = out.slice(0, 200).map(g => `
     <tr data-id="${g.r.id}"><td>${itemCell(g.r)}</td>
       <td>${swatch(g.b)}${esc(g.b.name)}</td><td class="num">${money(g.buy)}</td>
       <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="num">${money(g.sell)}</td>
       <td class="num good">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td></tr>`).join("") ||
     `<tr><td colspan="7" class="dim">No profitable gaps right now with these filters.</td></tr>`;
+  // Side panel: best margins on the Horde route, at least 5 listed where you sell.
+  const side = computeGaps("horde", 5).sort((x, y) => y.margin - x.margin).slice(0, 8);
+  document.getElementById("side-flips").innerHTML = side.map(g =>
+    `<div class="mini" data-open="${g.r.id}"><span class="name q-${esc(g.r.quality)}">${esc(g.r.name)}</span>
+      <span class="val"><span class="dim">${esc(g.b.name[0])}→${esc(g.s.name[0])}</span> +${money(g.profit)} <span class="good">${Math.round(g.margin * 100)}%</span></span></div>`).join("") ||
+    `<div class="empty">No profitable Horde-route gaps right now.</div>`;
 }
 
 // ---------- item detail ----------
@@ -171,23 +201,34 @@ async function openDetail(id) {
   const sub = info ? [info[2], info[3]].filter(Boolean).join(" · ") : "Name not in Blizzard's Forever item data yet";
   const stats = state.houses.map(h => {
     const p = r.per[h.idx];
-    return `<div class="stat"><div class="label">${swatch(h)}${esc(h.name)} <span>(${Math.round(h.cut * 100)}% cut)</span></div>
+    return `<div class="stat"><div class="label"><span>${swatch(h)}${esc(h.name)}</span><span class="dim">${Math.round(h.cut * 100)}% cut</span></div>
       <div class="value">${p ? money(p[1]) : "Not listed"}</div>
-      <div class="small">${p ? `Lowest ${moneyText(p[0])} · median ${moneyText(p[2])} · ${p[3].toLocaleString()} units in ${p[4]} listings` : ""}</div></div>`;
+      ${p ? `<dl><dt>Lowest</dt><dd>${money(p[0])}</dd><dt>Median</dt><dd>${money(p[2])}</dd>
+        <dt>Units</dt><dd>${p[3].toLocaleString()}</dd><dt>Listings</dt><dd>${p[4].toLocaleString()}</dd></dl>` : ""}</div>`;
   }).join("");
+  const units = r.per.reduce((s, p) => s + (p ? p[3] : 0), 0);
   const body = document.getElementById("detail-body");
   body.innerHTML = `
     <div class="detail-head">${r.icon ? `<img src="${esc(r.icon)}" alt="">` : ""}
-      <div><h2 class="q-${esc(r.quality)}">${esc(r.name)}</h2><div class="meta">Item ${id}${sub ? " · " + esc(sub) : ""}</div></div>
+      <div><h2 id="detail-title" class="q-${esc(r.quality)}">${esc(r.name)}</h2>
+        <div class="meta">${id}${sub ? " · " + esc(sub) : ""} · ${units.toLocaleString()} units across ${state.houses.length} houses</div></div>
       <span style="margin-left:auto">${starBtn(id)}</span></div>
     <div class="stat-row">${stats}</div>
-    <div class="chart-controls">
-      <strong>Market value over time</strong>
-      <div class="legend">${state.houses.map(h => `<span><i style="border-color:${HOUSE_STYLE[h.name]?.color};${HOUSE_STYLE[h.name]?.dash ? "border-top-style:dashed" : ""}"></i>${esc(h.name)}</span>`).join("")}</div>
-      <div class="seg" role="group">${["1d", "7d", "14d", "All"].map((k, i) => `<button data-range="${k}" aria-pressed="${i === 1}">${k}</button>`).join("")}</div>
-    </div>
-    <div class="chart-wrap" id="chart"></div>
-    <details class="table-view"><summary>Show as table</summary><div id="chart-table"></div></details>`;
+    <div class="detail-grid">
+      <section class="panel">
+        <h3 class="panel-head">Market value by house <span>hover for values</span></h3>
+        <div class="chart-controls">
+          <div class="legend">${state.houses.map(h => `<span><i style="border-color:${HOUSE_STYLE[h.name]?.color};${HOUSE_STYLE[h.name]?.dash ? "border-top-style:dashed" : ""}"></i>${esc(h.name)}</span>`).join("")}</div>
+          <div class="seg" role="group" aria-label="Range">${["1d", "7d", "14d", "All"].map((k, i) => `<button class="fk" data-range="${k}" aria-pressed="${i === 1}">${k}</button>`).join("")}</div>
+        </div>
+        <div class="chart-wrap" id="chart"></div>
+        <details class="table-view"><summary>Show as table</summary><div class="scroll" id="chart-table"></div></details>
+      </section>
+      <section class="panel">
+        <h3 class="panel-head">Flip calc <span>after cut</span></h3>
+        ${flipCalc(r)}
+      </section>
+    </div>`;
   document.getElementById("detail").showModal();
   const hist = await history(id);
   const draw = range => drawChart(hist, range);
@@ -196,6 +237,24 @@ async function openDetail(id) {
     draw(b.dataset.range);
   });
   draw("7d");
+}
+
+// Best route for this item across every house pair, plus the best Horde-only one if different.
+function flipCalc(r) {
+  const best = route => computeGaps(route, 1).find(g => g.r.id === r.id);
+  const any = best("all"), horde = best("horde");
+  if (!any) return `<p class="note">No profitable route between houses right now.</p>`;
+  const block = (g, title) => `
+    <div class="flip">
+      <div class="line"><span>${title}</span><span></span></div>
+      <div class="line"><span>Buy · ${esc(g.b.name)} lowest</span><span>${money(g.buy)}</span></div>
+      <div class="line"><span>Sell · ${esc(g.s.name)} market</span><span>${money(g.sell / (1 - g.s.cut))}</span></div>
+      <div class="line"><span>− ${esc(g.s.name)} cut ${Math.round(g.s.cut * 100)}%</span><span>−${money(g.sell / (1 - g.s.cut) * g.s.cut)}</span></div>
+      <div class="line total"><span>Net per unit</span><span class="good">+${money(g.profit)} · ${Math.round(g.margin * 100)}%</span></div>
+    </div>`;
+  const sameRoute = horde && horde.b === any.b && horde.s === any.s;
+  return block(any, "Best route") + (horde && !sameRoute ? block(horde, "Horde only") : "") +
+    `<p class="note">Deposit and how fast it sells aren't counted.</p>`;
 }
 
 function seriesFor(hist, range) {
@@ -223,15 +282,20 @@ function drawChart(hist, range) {
   }
   const W = 800, H = 280, m = { l: 70, r: 84, t: 12, b: 28 };
   const t0 = Math.min(...all.map(p => p.t)), t1 = Math.max(...all.map(p => p.t));
-  const yMax = niceMax(Math.max(...all.map(p => p.mkt)));
+  // Prices sit far from zero, so the axis spans the data (padded) with round steps instead of starting at 0.
+  const vMin = Math.min(...all.map(p => p.mkt)), vMax = Math.max(...all.map(p => p.mkt));
+  const step = niceStep(((vMax - vMin) || vMax || 1) * 1.2 / 4);
+  const yMin = Math.max(0, Math.floor((vMin - step * 0.3) / step) * step);
+  const yMax = Math.ceil((vMax + step * 0.3) / step) * step;
   const x = t => m.l + (t1 === t0 ? 0 : (t - t0) / (t1 - t0)) * (W - m.l - m.r);
-  const y = v => H - m.b - (v / yMax) * (H - m.t - m.b);
+  const y = v => H - m.b - ((v - yMin) / (yMax - yMin)) * (H - m.t - m.b);
   const gap = range === "All" ? 2 * 86400 : 2 * 3600; // break the line across missing scans
-  const yTicks = [0, .25, .5, .75, 1].map(f => f * yMax);
+  const yTicks = [];
+  for (let v = yMin; v <= yMax + step / 2; v += step) yTicks.push(v);
   const xTicks = 5;
   let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Market value over time by auction house">`;
   svg += `<g class="axis">` + yTicks.map(v => `<line class="gridline" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/>
-    <text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end">${moneyText(v)}</text>`).join("");
+    <text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end">${moneyShort(v)}</text>`).join("");
   for (let i = 0; i <= xTicks; i++) {
     const t = t0 + (t1 - t0) * i / xTicks;
     svg += `<text x="${x(t)}" y="${H - 8}" text-anchor="middle">${fmtTime(t, t1 - t0)}</text>`;
@@ -254,7 +318,7 @@ function drawChart(hist, range) {
   // Direct labels at line ends, nudged apart so they never overlap.
   ends.sort((a, b) => a.y - b.y);
   for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
-  svg += ends.map(e => `<text x="${W - m.r + 6}" y="${e.y + 4}" font-size="11" fill="var(--text-secondary)">${esc(e.name)}</text>`).join("");
+  svg += ends.map(e => `<text x="${W - m.r + 6}" y="${e.y + 4}" font-size="11" fill="var(--text-primary)">${esc(e.name)}</text>`).join("");
   svg += `<line id="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--text-secondary)" stroke-width="1" opacity="0"/>`;
   svg += `<g id="xh-dots"></g><rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="hit"/></svg><div class="tip" hidden></div>`;
   el.innerHTML = svg;
@@ -291,11 +355,18 @@ function drawChart(hist, range) {
   }).join("")}</tr>`).join("");
   tableEl.innerHTML = `<table class="grid"><thead><tr><th>Time</th>${series.map(s => `<th class="num">${esc(s.house.name)}</th><th class="num">Qty</th>`).join("")}</tr></thead><tbody>${rowsByT}</tbody></table>`;
 }
-function niceMax(v) {
-  if (v <= 0) return 1;
+function niceStep(v) {
   const p = Math.pow(10, Math.floor(Math.log10(v)));
-  for (const k of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (v <= k * p) return k * p;
+  for (const k of [1, 2, 2.5, 5, 10]) if (v <= k * p) return k * p;
   return 10 * p;
+}
+// Axis labels: the two largest units only, e.g. "42g 50s", "18s", "25c".
+function moneyShort(c) {
+  c = Math.round(c);
+  const g = Math.floor(c / 10000), s = Math.floor((c % 10000) / 100), cu = c % 100;
+  if (g) return s ? `${g.toLocaleString()}g ${s}s` : `${g.toLocaleString()}g`;
+  if (s) return cu ? `${s}s ${cu}c` : `${s}s`;
+  return `${cu}c`;
 }
 function fmtTime(t, span) {
   const d = new Date(t * 1000);
@@ -303,10 +374,20 @@ function fmtTime(t, span) {
 }
 
 // ---------- wiring ----------
-document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
-  document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", x === b));
-  document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== `view-${b.dataset.view}`);
-  if (b.dataset.view === "watch") renderWatch();
+const tabButtons = document.querySelectorAll('.tabs [role="tab"]');
+function showView(btn) {
+  tabButtons.forEach(x => x.setAttribute("aria-selected", x === btn));
+  document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== `view-${btn.dataset.view}`);
+  if (btn.dataset.view === "watch") renderWatch();
+}
+tabButtons.forEach(b => b.onclick = () => showView(b));
+document.addEventListener("keydown", e => {
+  const fk = { F1: 0, F2: 1, F3: 2 }[e.key];
+  if (fk != null && tabButtons[fk] && !document.getElementById("detail").open) { e.preventDefault(); showView(tabButtons[fk]); return; }
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
+  if (e.key === "/" && !typing && !document.getElementById("detail").open) {
+    e.preventDefault(); document.getElementById("search").focus();
+  }
 });
 document.getElementById("search").addEventListener("input", () => { state.shown = 100; renderPrices(); });
 document.getElementById("metric").addEventListener("change", e => { state.metric = +e.target.value; renderPrices(); renderWatch(); });
@@ -330,8 +411,8 @@ document.addEventListener("click", e => {
     renderPrices();
     return;
   }
-  const tr = e.target.closest("tbody tr[data-id]");
-  if (tr && !e.target.closest("#detail")) openDetail(+tr.dataset.id);
+  const tr = e.target.closest("tbody tr[data-id], [data-open]");
+  if (tr && !e.target.closest("#detail")) openDetail(+(tr.dataset.id || tr.dataset.open));
 });
 
 load();

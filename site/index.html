@@ -4,73 +4,104 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WoW Forever AH Prices</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="viz-root">
   <header class="top">
-    <div>
-      <h1>WoW Forever auction prices</h1>
-      <p class="sub" id="status">Loading…</p>
-    </div>
-    <nav class="tabs" role="tablist">
-      <button role="tab" data-view="prices" aria-selected="true">Prices</button>
-      <button role="tab" data-view="gaps" aria-selected="false">Faction gaps</button>
-      <button role="tab" data-view="watch" aria-selected="false">Watchlist</button>
-    </nav>
+    <h1 class="brand" title="WoW Forever auction prices">WF·AH</h1>
+    <form class="cmd" role="search" onsubmit="return false">
+      <label for="search">CMD&gt;</label>
+      <input id="search" type="search" placeholder="Search item name or ID  ( / )" autocomplete="off">
+    </form>
+    <div class="houses" id="status">Loading…</div>
   </header>
+  <div class="ticker" id="ticker" aria-label="Most listed items"></div>
+
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button class="fk" role="tab" data-view="prices" aria-selected="true"><b>F1</b>Prices</button>
+    <button class="fk" role="tab" data-view="gaps" aria-selected="false"><b>F2</b>Faction gaps</button>
+    <button class="fk" role="tab" data-view="watch" aria-selected="false"><b>F3</b>Watchlist</button>
+    <span class="spacer"></span>
+    <label>Price
+      <select id="metric">
+        <option value="1">Market value</option>
+        <option value="0">Lowest buyout</option>
+        <option value="2">Median</option>
+      </select>
+    </label>
+  </nav>
 
   <main>
-    <section id="view-prices" class="view">
-      <div class="controls">
-        <input id="search" type="search" placeholder="Search item name or ID" autocomplete="off">
-        <label>Price shown
-          <select id="metric">
-            <option value="1">Market value</option>
-            <option value="0">Lowest buyout</option>
-            <option value="2">Median</option>
-          </select>
-        </label>
-      </div>
-      <table class="grid" id="price-table">
-        <thead></thead>
-        <tbody></tbody>
-      </table>
-      <div class="pager"><button id="more" hidden>Show more</button></div>
-    </section>
+    <div class="col-main">
+      <section id="view-prices" class="view panel">
+        <h2 class="panel-head">Prices · all houses <span id="price-count"></span></h2>
+        <div class="scroll">
+          <table class="grid" id="price-table">
+            <thead></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="pager"><button class="fk" id="more" hidden>Show more</button></div>
+      </section>
 
-    <section id="view-gaps" class="view" hidden>
-      <div class="controls">
-        <label>Route
-          <select id="gap-route">
-            <option value="horde">Horde only (Horde and Blackwater)</option>
-            <option value="all">Any house (Alliance alt needed for some)</option>
-          </select>
-        </label>
-        <label>At least <input id="gap-qty" type="number" min="1" value="5" style="width:4em"> listed where you sell</label>
-      </div>
-      <p class="note">Buy at the lowest buyout in one house, sell at market value in another, after that house's cut (5% faction, 15% Blackwater). Deposits and how fast it sells aren't counted.</p>
-      <table class="grid" id="gap-table">
-        <thead><tr><th>Item</th><th>Buy in</th><th class="num">Buy at</th><th>Sell in</th><th class="num">Sell at</th><th class="num">Profit each</th><th class="num">Margin</th></tr></thead>
-        <tbody></tbody>
-      </table>
-    </section>
+      <section id="view-gaps" class="view panel" hidden>
+        <h2 class="panel-head">Faction gaps · after AH cut <span>5% faction · 15% Blackwater</span></h2>
+        <div class="controls">
+          <label>Route
+            <select id="gap-route">
+              <option value="horde">Horde only (Horde and Blackwater)</option>
+              <option value="all">Any house (Alliance alt needed for some)</option>
+            </select>
+          </label>
+          <label>At least <input id="gap-qty" type="number" min="1" value="5" style="width:4em"> listed where you sell</label>
+        </div>
+        <p class="note">Buy at the lowest buyout in one house, sell at market value in another, after that house's cut. Deposits and how fast it sells aren't counted.</p>
+        <div class="scroll">
+          <table class="grid" id="gap-table">
+            <thead><tr><th>Item</th><th>Buy in</th><th class="num">Buy at</th><th>Sell in</th><th class="num">Sell at</th><th class="num">Profit each</th><th class="num">Margin</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
 
-    <section id="view-watch" class="view" hidden>
-      <p class="note">Items you star are saved in this browser only.</p>
-      <table class="grid" id="watch-table">
-        <thead></thead>
-        <tbody></tbody>
-      </table>
-    </section>
+      <section id="view-watch" class="view panel" hidden>
+        <h2 class="panel-head">Watchlist <span>saved in this browser</span></h2>
+        <div class="scroll">
+          <table class="grid" id="watch-table">
+            <thead></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <aside class="col-side">
+      <section class="panel">
+        <h2 class="panel-head">Top flips · after cut <span>Horde route</span></h2>
+        <div id="side-flips"></div>
+      </section>
+      <section class="panel">
+        <h2 class="panel-head">Watchlist <span id="side-watch-count"></span></h2>
+        <div id="side-watch"></div>
+      </section>
+    </aside>
   </main>
 
-  <dialog id="detail">
-    <form method="dialog" class="close-row"><button aria-label="Close">✕</button></form>
-    <div id="detail-body"></div>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="detail-bar">
+      <span class="brand">WF·AH</span>
+      <span class="dim">ITEM DETAIL</span>
+      <form method="dialog"><button class="fk" aria-label="Close"><b>ESC</b>Back</button></form>
+    </div>
+    <div class="detail-body" id="detail-body"></div>
   </dialog>
 
   <footer>
-    Data from Blizzard's Game Data API, scanned about hourly. Forever's auction endpoints are undocumented and may change.
+    Data from Blizzard's Game Data API, scanned about hourly. Market value = average of the cheapest 15% of units. Forever's auction endpoints are undocumented and may change.
+    Keys: <kbd>/</kbd> search · <kbd>F1</kbd>–<kbd>F3</kbd> views · <kbd>Esc</kbd> close.
   </footer>
   <script src="app.js"></script>
 </body>
