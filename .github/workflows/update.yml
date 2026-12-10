@@ -2,7 +2,7 @@ name: Update prices and deploy
 
 on:
   schedule:
-    - cron: "31 * * * *"   # hourly, just after Blizzard publishes (~:30); GitHub may start a few minutes late
+    - cron: "30 * * * *"   # hourly, just after Blizzard publishes (~:30); GitHub may start a few minutes late
   workflow_dispatch:
     inputs:
       backfill:
