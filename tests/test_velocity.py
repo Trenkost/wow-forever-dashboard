@@ -145,6 +145,21 @@ class Crafting(unittest.TestCase):
         self.assertEqual(row[6], 2 | 4)                  # product not listed, no sales data
         self.assertIsNone(row[2])
 
+    def test_parse_skills(self):
+        payload = {"recipes": [
+            {"recipe": 54827, "product": 250615, "skill": 260, "yellow": 280, "grey": 305},
+            {"recipe": None, "product": 2996, "skill": None, "yellow": 25, "grey": 50},
+            {"recipe": 9, "product": 9, "skill": None, "yellow": None, "grey": None},
+        ]}
+        sk = cr.parse_skills(payload)
+        self.assertEqual(sk["54827"], [260, 280, 305])
+        self.assertEqual(sk["p2996"], [None, 25, 50])
+        self.assertNotIn("9", sk)
+        book = {"skills": sk}
+        self.assertEqual(cr.skill_for(book, "2359", 2996), [None, 25, 50])   # matched by product
+        self.assertEqual(cr.skill_for(book, "54827", 1), [260, 280, 305])
+        self.assertIsNone(cr.skill_for(book, "1", None))
+
     def test_parse_recipe(self):
         data = {"name": "Bolt of Linen Cloth", "crafted_item": {"id": 2996, "name": "Bolt of Linen Cloth"},
                 "reagents": [{"reagent": {"id": 2589, "name": "Linen Cloth"}, "quantity": 2}],

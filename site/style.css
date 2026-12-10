@@ -270,3 +270,16 @@ kbd { color: var(--amber); font-family: inherit; }
 .controls label.check { text-transform: none; display: inline-flex; align-items: center; gap: 6px; }
 .controls label.check input { accent-color: var(--amber); width: 16px; height: 16px; }
 #riser-note { padding: 6px 12px; font-size: 11px; }
+
+/* crafting skill + market value info */
+.prof { display: inline-flex; align-items: center; gap: 4px; }
+.prof .lvl input { width: 4.5em; min-height: 30px; background: var(--surface-2); color: var(--amber-soft); border: 1px solid #5a4a1a; padding: 0 6px; }
+.diff { font-size: 10px; }
+.diff.orange { color: #ff8a3d; }
+.diff.yellow { color: #ffd84a; }
+.diff.green { color: var(--good); }
+.diff.grey { color: #8a8a8a; }
+.info { color: var(--text-secondary); cursor: help; }
+.value-cap { font-size: 11px; text-transform: uppercase; margin: -2px 0 4px; cursor: help; }
+label[title], .panel-head[title] { cursor: help; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

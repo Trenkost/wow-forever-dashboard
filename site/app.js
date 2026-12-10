@@ -455,7 +455,8 @@ async function openDetail(id) {
   const stats = state.houses.map(h => {
     const p = r.per[h.idx];
     return `<div class="stat"><div class="label"><span>${swatch(h)}${esc(h.name)}</span><span class="dim">${Math.round(h.cut * 100)}% cut</span></div>
-      <div class="value">${p ? money(p[1]) : "Not listed"}</div>
+      <div class="value" title="Market value: the average price per unit of the cheapest 15% of all units listed in this house (at least 1 unit), weighted by quantity, from the latest hourly scan.">${p ? money(p[1]) : "Not listed"}</div>
+      ${p ? `<div class="value-cap dim" title="Market value: the average price per unit of the cheapest 15% of all units listed in this house (at least 1 unit), weighted by quantity, from the latest hourly scan.">Market value <span class="info" aria-hidden="true">ⓘ</span></div>` : ""}
       ${p ? `<dl><dt>Lowest</dt><dd>${money(p[0])}</dd><dt>Median</dt><dd>${money(p[2])}</dd>
         <dt>Units</dt><dd>${p[3].toLocaleString()}</dd><dt>Listings</dt><dd>${p[4].toLocaleString()}</dd></dl>` : ""}</div>`;
   }).join("");
@@ -480,7 +481,7 @@ async function openDetail(id) {
     </div>
     <div class="detail-grid">
       <section class="panel">
-        <h3 class="panel-head">Market value by house <span>hover for values</span></h3>
+        <h3 class="panel-head" title="Market value: the average price per unit of the cheapest 15% of all units listed in this house (at least 1 unit), weighted by quantity, from the latest hourly scan. Daily points (All range) average that day's hourly values.">Market value by house <span>hover for values · ⓘ</span></h3>
         <div class="chart-controls">
           <div class="legend" role="group" aria-label="Show houses">${state.houses.map(h => `<button class="toggle" data-series="${h.id}" aria-pressed="${!state.chartHidden.has(String(h.id))}"><i style="border-color:${HOUSE_STYLE[h.name]?.color};${HOUSE_STYLE[h.name]?.dash ? "border-top-style:dashed" : ""}"></i>${esc(h.name)}</button>`).join("")}${classicRef(id).length ? `<button class="toggle" data-series="classic" aria-pressed="${!state.chartHidden.has("classic")}"><i class="classic-key"></i>Classic</button>` : ""}</div>
           <div class="seg" role="group" aria-label="Range">${["1d", "7d", "14d", "All"].map((k, i) => `<button class="fk" data-range="${k}" aria-pressed="${i === 1}">${k}</button>`).join("")}</div>
@@ -981,28 +982,48 @@ function renderMarket() {
 
 // ---------- crafting ----------
 // crafting.json calc row: [cost, sell, profit, sold_per_day, make, make_profit, flags]
+const PROFESSIONS = ["Alchemy", "Blacksmithing", "Cooking", "Enchanting", "Engineering", "First Aid",
+  "Fishing", "Herbalism", "Leatherworking", "Mining", "Skinning", "Tailoring"];
+state.levels = JSON.parse(localStorage.getItem("profLevels") || "{}");
+// Profession chips, each followed by a skill box once picked. Rebuilt only when the
+// picks change, so typing in a skill box keeps its focus.
+function renderProfChips() {
+  const list = state.craft?.professions?.length ? state.craft.professions : PROFESSIONS;
+  document.getElementById("craft-profs").innerHTML = `<span class="dim">PROFESSIONS</span>` + list.map(p => {
+    const on = state.profs.has(p);
+    return `<span class="prof"><button class="fk chip" data-prof="${esc(p)}" aria-pressed="${on}">${esc(p)}</button>${on
+      ? `<label class="lvl" title="Your current ${esc(p)} skill"><span class="sr-only">${esc(p)} skill</span><input type="number" min="1" max="300" placeholder="skill" data-level="${esc(p)}" value="${state.levels[p] ?? ""}"></label>` : ""}</span>`;
+  }).join("");
+}
+// [skill needed | null, yellow, grey] -> difficulty at level L: 0 orange, 1 yellow, 2 green, 3 grey, null unknown
+function difficulty(sk, L) {
+  if (!sk || L == null) return null;
+  const [, y, g] = sk;
+  if (y == null || g == null) return null;
+  if (L >= g) return 3;
+  if (L >= Math.round((y + g) / 2)) return 2;
+  if (L >= y) return 1;
+  return 0;
+}
 async function renderCraft() {
   const tbody = document.querySelector("#craft-table tbody");
-  if (!state.craft) {
-    tbody.innerHTML = `<tr><td colspan="9" class="dim">Loading recipes…</td></tr>`;
+  const hsel = document.getElementById("craft-house");
+  if (!hsel.options.length && state.houses.length) hsel.innerHTML = state.houses.map(h =>
+    `<option value="${h.id}">${esc(h.name)}</option>`).join("");
+  if (!document.querySelector("#craft-profs .prof")) renderProfChips();
+  if (!state.craft || state.craft.missing) {
+    tbody.innerHTML = `<tr><td colspan="10" class="dim">Loading recipes…</td></tr>`;
     state.craft = await getJSON("data/crafting.json").catch(() => ({ missing: true }));
+    if (!state.craft.missing) renderProfChips();
   }
   const c = state.craft;
   if (c.missing || !c.recipes) {
-    tbody.innerHTML = `<tr><td colspan="9" class="dim">Recipes appear after the next hourly update.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" class="dim">Recipes appear after the next hourly update.</td></tr>`;
     return;
   }
-  const hsel = document.getElementById("craft-house");
-  if (!hsel.options.length) hsel.innerHTML = c.houses.map(id => {
-    const h = state.houses.find(x => x.id === id);
-    return `<option value="${id}">${esc(h ? h.name : `House ${id}`)}</option>`;
-  }).join("");
-  const profs = document.getElementById("craft-profs");
-  profs.innerHTML = `<span class="dim">PROFESSIONS</span>` + c.professions.map(p =>
-    `<button class="fk chip" data-prof="${esc(p)}" aria-pressed="${state.profs.has(p)}">${esc(p)}</button>`).join("");
   document.getElementById("craft-asof").textContent = c.hour ? `prices ${timeAgo(c.hour * 3600)}` : "";
   if (!state.profs.size) {
-    tbody.innerHTML = `<tr><td colspan="9" class="dim">Pick one or more professions above.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" class="dim">Pick one or more professions above, and type your skill in each to see only what you can craft.</td></tr>`;
     return;
   }
   const hid = hsel.value;
@@ -1012,26 +1033,36 @@ async function renderCraft() {
   const complete = document.getElementById("craft-complete").checked;
   const prices = c.reagents?.[hid] || {};
   const name = id => state.items[id]?.[0] || c.names?.[id] || `Item ${id}`;
-  const rows = Object.entries(calc).map(([rid, x]) => ({ rid, rec: c.recipes[rid], x }))
+  const onlyCraftable = document.getElementById("craft-skill").checked;
+  const level = p => { const v = +state.levels[p]; return v > 0 ? v : null; };
+  const rows = Object.entries(calc).map(([rid, x]) => ({ rid, rec: c.recipes[rid], x, sk: c.skills?.[rid] }))
     .filter(({ rec, x }) => rec && state.profs.has(rec[1]))
+    .filter(({ rec, sk }) => {
+      const L = level(rec[1]);
+      return !onlyCraftable || L == null || !sk || sk[0] == null || L >= sk[0];
+    })
     .filter(({ x }) => !(complete && (x[6] & 3)))
     .filter(({ x }) => !selling || (x[3] != null && x[3] >= 1))
     .filter(({ x }) => x[2] == null ? !complete : x[2] >= minProfit)
     .sort((a, b) => (b.x[5] ?? -Infinity) - (a.x[5] ?? -Infinity) || (b.x[2] ?? -Infinity) - (a.x[2] ?? -Infinity));
-  tbody.innerHTML = rows.slice(0, 300).map(({ rec, x }) => {
+  const DIFF = [["orange", "Orange: always a skill-up"], ["yellow", "Yellow: usually a skill-up"], ["green", "Green: sometimes a skill-up"], ["grey", "Grey: no skill-up"]];
+  tbody.innerHTML = rows.slice(0, 300).map(({ rec, x, sk }) => {
     const [, prof, product, makes, reagents] = rec;
+    const d = difficulty(sk, level(prof));
+    const need = !sk ? `<span class="dim">–</span>` : sk[0] == null ? `<span class="dim" title="Taught by a trainer; Umbral Market lists no learn level">trainer</span>` : sk[0];
+    const skillCell = d == null ? need : `<span class="diff ${DIFF[d][0]}" title="${DIFF[d][1]} at your skill">●</span> ${need}`;
     const info = state.items[product];
     const item = { id: product, name: info?.[0] || rec[0], quality: info?.[1] || "COMMON", icon: info?.[4] || "" };
     const mats = reagents.map(([id, q]) => `${q}× ${esc(name(id))} <span class="dim">${prices[id] != null ? moneyText(prices[id]) : "no price"}</span>`).join(" · ");
     const margin = x[2] != null && x[0] ? x[2] / x[0] : null;
     const flag = x[6] & 4 ? `<span class="dim" title="No sales data yet">?</span>` : "";
     return `<tr data-id="${product}"><td><div>${itemCell(item)}${makes !== 1 ? ` <span class="dim">×${makes}</span>` : ""}</div><div class="mats">${mats}</div></td>
-      <td class="dim hide-sm">${esc(prof)}</td><td class="num">${money(x[0])}</td><td class="num">${x[1] == null ? `<span class="dim">not listed</span>` : money(x[1])}</td>
+      <td class="dim hide-sm">${esc(prof)}</td><td class="num">${skillCell}</td><td class="num">${money(x[0])}</td><td class="num">${x[1] == null ? `<span class="dim">not listed</span>` : money(x[1])}</td>
       <td class="num ${x[2] > 0 ? "good" : ""}">${x[2] == null ? "–" : (x[2] < 0 ? "−" + money(-x[2]) : money(x[2]))}</td>
       <td class="num hide-sm">${margin == null ? "–" : `${Math.round(margin * 100)}%`}</td>
       <td class="num">${x[3] == null ? flag || "–" : `≥ ${num1(x[3])}`}</td><td class="num">${x[4] ?? "–"}</td>
       <td class="num ${x[5] > 0 ? "good" : ""}">${x[5] ? money(x[5]) : "–"}</td></tr>`;
-  }).join("") || `<tr><td colspan="9" class="dim">No recipes match. Try a lower minimum profit or untick "Only items that sell".</td></tr>`;
+  }).join("") || `<tr><td colspan="10" class="dim">No recipes match. Try a lower minimum profit, a higher skill, or untick "Only items that sell".</td></tr>`;
 }
 
 // ---------- wiring ----------
@@ -1062,7 +1093,15 @@ document.getElementById("market-house").onchange = renderMarket;
 document.getElementById("invest-house").onchange = renderInvest;
 document.getElementById("invest-group").onchange = renderInvest;
 document.getElementById("gap-qty").oninput = renderGaps;
-["craft-house", "craft-selling", "craft-complete"].forEach(id => document.getElementById(id).onchange = renderCraft);
+["craft-house", "craft-selling", "craft-complete", "craft-skill"].forEach(id => document.getElementById(id).onchange = renderCraft);
+document.getElementById("craft-profs").addEventListener("input", e => {
+  const box = e.target.closest("[data-level]");
+  if (!box) return;
+  const v = parseInt(box.value, 10);
+  if (v > 0) state.levels[box.dataset.level] = v; else delete state.levels[box.dataset.level];
+  localStorage.setItem("profLevels", JSON.stringify(state.levels));
+  renderCraft();
+});
 document.getElementById("craft-min").oninput = renderCraft;
 document.addEventListener("click", e => {
   const star = e.target.closest("[data-star]");
@@ -1079,6 +1118,7 @@ document.addEventListener("click", e => {
     const p = prof.dataset.prof;
     state.profs.has(p) ? state.profs.delete(p) : state.profs.add(p);
     localStorage.setItem("profs", JSON.stringify([...state.profs]));
+    renderProfChips();
     renderCraft();
     return;
   }

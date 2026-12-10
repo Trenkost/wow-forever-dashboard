@@ -602,6 +602,8 @@ def main() -> int:
         set_listings(history, ladders_by_house)
         try:
             recipe_book = crafting.refresh(api, recipe_book, now, args.max_recipe_calls, HTTPError)
+            if not args.no_fallback:
+                crafting.refresh_skills(recipe_book, now, http_get, USER_AGENT)
         except Exception as e:
             print(f"Recipe refresh failed: {e}", file=sys.stderr)
 

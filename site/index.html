@@ -27,7 +27,7 @@
     <button class="fk" role="tab" data-view="invest" aria-selected="false"><b>F4</b>Invest</button>
     <button class="fk" role="tab" data-view="craft" aria-selected="false"><b>F5</b>Crafting</button>
     <span class="spacer"></span>
-    <label>Price
+    <label title="Market value: the average price per unit of the cheapest 15% of all units listed in this house (at least 1 unit), weighted by quantity, from the latest hourly scan. Lowest buyout: the cheapest single unit. Median: the middle unit price when every listed unit is lined up by price.">Price <span class="info" aria-hidden="true">ⓘ</span>
       <select id="metric">
         <option value="1">Market value</option>
         <option value="0">Lowest buyout</option>
@@ -138,17 +138,18 @@
 
       <section id="view-craft" class="view panel" hidden>
         <h2 class="panel-head">Crafting for profit <span id="craft-asof"></span></h2>
-        <div class="controls craft-profs" id="craft-profs" role="group" aria-label="Professions"></div>
+        <div class="controls craft-profs" id="craft-profs" role="group" aria-label="Professions and your skill levels"></div>
         <div class="controls">
           <label>House <select id="craft-house"></select></label>
           <label>Min profit <input id="craft-min" type="number" min="0" step="0.1" value="0" style="width:5em"> g</label>
           <label><input id="craft-selling" type="checkbox" checked> Only items that sell</label>
           <label><input id="craft-complete" type="checkbox" checked> Hide recipes missing a price</label>
+          <label title="Uses the skill you typed next to each profession. Leave a skill box empty to see every recipe in that profession."><input id="craft-skill" type="checkbox" checked> Only recipes I can craft</label>
         </div>
-        <p class="note">Buy every reagent at today's buyouts (vendor price for thread, vials, flux and the like), craft, and list 1 copper under the cheapest listing, after the house's cut. <b>Make</b> is up to one day of this house's sales, fewer if buying more reagents climbs the order book until a craft stops paying. Sales are estimated from hourly snapshots and are a floor. Deposits, recipe costs and cooldowns aren't counted; bind-on-pickup items and enchants are left out.</p>
+        <p class="note">Buy every reagent at today's buyouts (vendor price for thread, vials, flux and the like), craft, and list 1 copper under the cheapest listing, after the house's cut. <b>Make</b> is up to one day of this house's sales, fewer if buying more reagents climbs the order book until a craft stops paying. Sales are estimated from hourly snapshots and are a floor. Deposits, recipe costs and cooldowns aren't counted; bind-on-pickup items and enchants are left out. <b>Skill</b> is the level a recipe needs and its colour how likely a skill-up is (orange, yellow, green, grey); skill levels: <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>. Trainer recipes without a listed level show "trainer" and are kept.</p>
         <div class="scroll">
           <table class="grid" id="craft-table">
-            <thead><tr><th>Recipe</th><th class="hide-sm">Profession</th><th class="num">Mats</th><th class="num">Sells for</th><th class="num">Profit</th><th class="num hide-sm">Margin</th><th class="num">Sold/day</th><th class="num">Make</th><th class="num">Profit if made</th></tr></thead>
+            <thead><tr><th>Recipe</th><th class="hide-sm">Profession</th><th class="num">Skill</th><th class="num">Mats</th><th class="num">Sells for</th><th class="num">Profit</th><th class="num hide-sm">Margin</th><th class="num">Sold/day</th><th class="num">Make</th><th class="num">Profit if made</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
