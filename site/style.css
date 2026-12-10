@@ -498,3 +498,9 @@ label[title], .panel-head[title] { cursor: help; }
   .sec-map { height: 60vh; order: -1; }
   .sec-list { border-right: 0; max-height: 70vh; }
 }
+
+/* Bids: dotted line key in the chart, and the bids table under the listings */
+.legend .bid-key { width: 18px; height: 0; border: 0; border-top: 3px dotted var(--text-secondary); }
+.bids-head { margin: 14px 0 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; color: var(--amber); }
+.bids-head .dim { text-transform: none; font-weight: 400; }
+.bids-none { margin-top: 10px; }

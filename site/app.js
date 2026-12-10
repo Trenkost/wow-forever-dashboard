@@ -14,7 +14,7 @@ const state = {
   // Houses each tab (F1-F6) shows, by view name: house ids. Missing = all houses of the region and ruleset.
   tabHouses: JSON.parse(localStorage.getItem("tabHouses") || "{}"), view: "prices", allHouses: [], rowsAll: [],
   // Extra panes under the item price chart: listing volume (on by default) and RSI (off by default).
-  chartPanes: JSON.parse(localStorage.getItem("chartPanes") || '{"volume":true,"rsi":false}'),
+  chartPanes: { bids: true, ...JSON.parse(localStorage.getItem("chartPanes") || '{"volume":true,"rsi":false}') },
   profs: new Set(JSON.parse(localStorage.getItem("profs") || "[]")), craft: null,
 };
 
@@ -1025,6 +1025,7 @@ async function openDetail(id) {
         <div class="chart-controls pane-controls">
           <div class="legend" role="group" aria-label="Extra panes">
             <button class="toggle" data-pane="volume" aria-pressed="${!!state.chartPanes.volume}" title="Bars under the price lines: units listed at each scan, stacked by house"><i class="vol-key"></i>Volume</button>
+            <button class="toggle" data-pane="bids" aria-pressed="${!!state.chartPanes.bids}" title="Dotted lines with dots: the highest current bid on this item's auctions in each house, each hourly scan. A bid is on one seller's auction (gear only); there are no buy orders."><i class="bid-key"></i>Bids</button>
             <button class="toggle" data-pane="rsi" aria-pressed="${!!state.chartPanes.rsi}" title="Relative Strength Index, 14 points: average gains vs average losses in market value, 0 to 100. Above 70 the price has risen fast (overbought), below 30 it has fallen fast (oversold)"><i class="rsi-key"></i>RSI 14</button>
           </div>
         </div>
@@ -1039,7 +1040,7 @@ async function openDetail(id) {
     ${launchNote(id)}
     ${isVariant(id) ? "" : variantsPanel(id)}
     <section class="panel detail-wide">
-      <h3 class="panel-head">Current listings <span>cheapest first</span></h3>
+      <h3 class="panel-head">Current listings and bids <span>cheapest first · highest bid first</span></h3>
       <div id="listings"><p class="note">Loading…</p></div>
     </section>
     <section class="panel detail-wide">
@@ -1386,7 +1387,11 @@ function drawChart(hist, range) {
   // Prices sit far from zero, so the axis spans the data (padded) with round steps instead of starting at 0.
   // Classic on the same day after its own launch, placed on Forever's timeline.
   const ref = state.chartHidden.has("classic") ? [] : classicRef(state.detailId).filter(p => p.t >= t0 - 86400 && p.t <= t1 + 86400);
-  const vals = withLead.map(p => p.mkt).concat(ref.map(p => p.mkt));
+  // Highest current bid per house at each scan (collector/bids.py), as dotted lines.
+  const bidSeries = !panes.bids ? [] : series.map(s => ({ house: s.house,
+    pts: (hist[s.house.id]?.bh || []).map(r => ({ t: r[0] * 3600, mkt: r[1], med: r[2], n: r[3] })).filter(p => p.t >= t0 - 3600 && p.t <= t1 + 3600) }))
+    .filter(s => s.pts.length);
+  const vals = withLead.map(p => p.mkt).concat(ref.map(p => p.mkt), bidSeries.flatMap(s => s.pts.map(p => p.mkt)));
   const vMin = Math.min(...vals), vMax = Math.max(...vals);
   const step = niceStep(((vMax - vMin) || vMax || 1) * 1.2 / 4);
   const yMin = Math.max(0, Math.floor((vMin - step * 0.3) / step) * step);
@@ -1426,6 +1431,15 @@ function drawChart(hist, range) {
     const last = s.pts[s.pts.length - 1];
     if (s.pts.length === 1 || s.pts.every(p => p === last)) svg += `<circle cx="${x(last.t)}" cy="${y(last.mkt)}" r="4" fill="${st.color}"/>`;
     ends.push({ y: y(last.mkt), x: x(last.t), name: s.house.name });
+  }
+  for (const s of bidSeries) {
+    const st = HOUSE_STYLE[s.house.name] || { color: "var(--accent)" };
+    let d = "", prev = null;
+    for (const p of s.pts) { d += `${prev && p.t - prev.t <= 2 * 3600 ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.mkt).toFixed(1)}`; prev = p; }
+    svg += `<g class="bid-line" clip-path="url(#plot-clip)"><path d="${d}" fill="none" stroke="${st.color}" stroke-width="1.5" stroke-dasharray="1 4" stroke-linecap="round"/>` +
+      s.pts.map(p => `<circle cx="${x(p.t).toFixed(1)}" cy="${y(p.mkt).toFixed(1)}" r="2.5" fill="${st.color}"><title>${esc(s.house.name)} highest bid ${moneyText(p.mkt)} · median ${moneyText(p.med)} · ${p.n} auction${p.n === 1 ? "" : "s"} with a bid · ${fmtTime(p.t, 86400)}</title></circle>`).join("") + `</g>`;
+    const last = s.pts[s.pts.length - 1];
+    ends.push({ y: y(last.mkt), x: x(last.t), name: `${s.house.name[0]} bid` });
   }
   if (ref.length) {
     const cx = p => x(Math.min(Math.max(p.t, t0), t1));
@@ -1747,7 +1761,23 @@ function listingsPanel(hist, r) {
       ${levels.map(l => `<tr><td class="num">${money(l[0])}</td><td class="num">${l[1].toLocaleString()}</td><td class="num dim">${l[2].toLocaleString()}</td></tr>`).join("")}
       </tbody></table></div>${more}</div>`;
   });
-  return `<div class="books">${cols.join("")}</div>`;
+  return `<div class="books">${cols.join("")}</div>${bidsPanel(hist, r)}`;
+}
+// Current bids (collector/bids.py): gear auctions only. Each bid is on one seller's auction, beside its buyout.
+const BID_LEFT = ["< 30 min", "30 min – 2 h", "2 – 12 h", "12 – 48 h"];
+function bidsPanel(hist, r) {
+  const any = state.houses.some(h => hist[h.id]?.b?.length);
+  if (!any) return `<p class="note bids-none">No bids on ${esc(r.name)} in the last scan. Only gear auctions take bids; stackable goods are buyout only.</p>`;
+  const cols = state.houses.map(h => {
+    const rows = hist[h.id]?.b || [];
+    if (!rows.length) return `<div class="book"><div class="label">${swatch(h)}${esc(h.name)} bids</div><p class="note">No bids</p></div>`;
+    const units = rows.reduce((a, b) => a + b[1], 0);
+    return `<div class="book"><div class="label">${swatch(h)}${esc(h.name)} bids <span class="dim">${rows.length} auction${rows.length === 1 ? "" : "s"} · ${units.toLocaleString()} units</span></div>
+      <div class="book-scroll"><table class="grid"><thead><tr><th class="num" title="Current bid per unit, or the starting bid if nobody has bid yet">Bid each</th><th class="num">Qty</th><th class="num" title="Buyout per unit on the same auction">Buyout</th><th class="num" title="Time left at the last hourly scan">Left</th></tr></thead><tbody>
+      ${rows.map(b => `<tr><td class="num">${money(b[0])}</td><td class="num">${b[1].toLocaleString()}</td><td class="num">${b[2] ? money(b[2]) : `<span class="dim">none</span>`}</td><td class="num dim">${BID_LEFT[b[3]] ?? "?"}</td></tr>`).join("")}
+      </tbody></table></div></div>`;
+  });
+  return `<h4 class="bids-head">Current bids <span class="dim">highest first · from the last hourly scan</span></h4><div class="books">${cols.join("")}</div>`;
 }
 
 // ---------- gold traded (side panel) ----------
