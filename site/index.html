@@ -24,6 +24,7 @@
     <button class="fk" role="tab" data-view="prices" aria-selected="true"><b>F1</b>Prices</button>
     <button class="fk" role="tab" data-view="gaps" aria-selected="false"><b>F2</b>Faction gaps</button>
     <button class="fk" role="tab" data-view="watch" aria-selected="false"><b>F3</b>Watchlist</button>
+    <button class="fk" role="tab" data-view="invest" aria-selected="false"><b>F4</b>Invest</button>
     <span class="spacer"></span>
     <label>Price
       <select id="metric">
@@ -76,6 +77,30 @@
           </table>
         </div>
       </section>
+
+      <section id="view-invest" class="view panel" hidden>
+        <h2 class="panel-head">Investment considerations <span id="invest-asof"></span></h2>
+        <div class="invest-strip" id="invest-strip"></div>
+        <div class="controls">
+          <label>House <select id="invest-house"></select></label>
+          <label>Group <select id="invest-group"><option value="">All groups</option></select></label>
+        </div>
+        <p class="note">Across Classic, early retail and Forever's first weeks, prices spike at launch, crash over 1 to 3 weeks, then climb for endgame and raid items, with jumps before content opens. Calls combine this house's trend with that research. Not financial advice: prices differ by house, and a hold has to beat the house's cut.</p>
+        <div class="scroll">
+          <table class="grid" id="invest-table">
+            <thead><tr><th>Item</th><th class="hide-sm">Group</th><th class="num">Now</th><th class="num">7d</th><th class="num hide-sm">30d</th><th class="num hide-sm">From peak</th><th class="num hide-sm">Trend/day</th><th class="num hide-sm">Supply 14d</th><th class="num hide-sm">vs Classic</th><th>Call</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <h3 class="panel-head sub-head">Steady risers in Forever <span>not in the research list · 14+ days, rising most days</span></h3>
+        <div class="scroll">
+          <table class="grid" id="riser-table">
+            <thead><tr><th>Item</th><th class="num">Now</th><th class="num">7d</th><th class="num hide-sm">30d</th><th class="num">Trend/day</th><th class="num hide-sm">Up days</th><th class="num hide-sm">Listed</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <details class="table-view"><summary>How calls work and sources</summary><div id="invest-about"></div></details>
+      </section>
     </div>
 
     <aside class="col-side">
@@ -106,7 +131,7 @@
 
   <footer>
     Data from Blizzard's Game Data API, scanned about hourly. Names for items missing from Blizzard's item data: <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>. Market value = average of the cheapest 15% of units. Forever's auction endpoints are undocumented and may change.
-    Keys: <kbd>/</kbd> search · <kbd>F1</kbd>–<kbd>F3</kbd> views · <kbd>Esc</kbd> close.
+    Keys: <kbd>/</kbd> search · <kbd>F1</kbd>–<kbd>F4</kbd> views · <kbd>Esc</kbd> close.
   </footer>
   <script src="app.js"></script>
 </body>

@@ -21,11 +21,12 @@ async function getJSON(path) {
 async function load() {
   const status = document.getElementById("status");
   try {
-    const [meta, latest, items, trends] = await Promise.all([
+    const [meta, latest, items, trends, invest] = await Promise.all([
       getJSON("data/meta.json"), getJSON("data/latest.json"), getJSON("data/items.json"),
       getJSON("data/trends.json").catch(() => null), // optional: written by newer collector runs
+      getJSON("data/invest.json").catch(() => null),  // optional: investment signals
     ]);
-    state.meta = meta; state.latest = latest; state.items = items; state.trends = trends;
+    state.meta = meta; state.latest = latest; state.items = items; state.trends = trends; state.invest = invest;
   } catch (e) {
     status.textContent = "No price data yet. The first hourly update hasn't run.";
     return;
@@ -56,7 +57,7 @@ async function load() {
     const n = state.rows.reduce((c, r) => c + (r.per[h.idx] ? 1 : 0), 0);
     return `<span class="h">${swatch(h)}${esc(h.name)} ${h.id} <span class="dim">${n.toLocaleString()} items</span></span>`;
   }).join("") + `<span class="dim">US · NORMAL · UPDATED ${t ? timeAgo(t).toUpperCase() : "UNKNOWN"}</span>`;
-  renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers();
+  renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers(); renderInvest();
 }
 
 // ---------- formatting ----------
@@ -199,6 +200,86 @@ function renderWatch() {
   }).join("") || `<div class="empty">Star items (☆) to pin them here.</div>`;
 }
 
+// ---------- investment considerations ----------
+const CALLS = {
+  accumulate: { text: "Accumulate", cls: "good", tip: "Well under its post-launch peak and leveling off, with supply falling or a price under Classic's" },
+  hold: { text: "Hold", cls: "amber", tip: "Trending up over 14 days" },
+  "take-profit": { text: "Take profit", cls: "warn", tip: "Up 40%+ in a week and at least 1.5x Classic's price at the same point" },
+  avoid: { text: "Avoid", cls: "bad", tip: "Leveling material still falling" },
+  watch: { text: "Watch", cls: "dim", tip: "No clear signal yet, or under 7 days of history" },
+};
+const GROUP_NAMES = { cooldown: "Cooldown craft", raid: "Raid consumable", endgame: "Endgame mat", avoid: "Leveling mat" };
+function pct(v, digits = 0) {
+  if (v == null) return `<span class="dim">–</span>`;
+  const p = v * 100;
+  return `<span class="chg ${p >= 0 ? "up" : "down"}">${p >= 0 ? "+" : ""}${p.toFixed(digits)}%</span>`;
+}
+function investIdx() {
+  const sel = document.getElementById("invest-house");
+  const houses = state.invest.houses || [];
+  if (!sel.options.length) {
+    sel.innerHTML = houses.map((id, i) => {
+      const h = state.houses.find(x => x.id === id);
+      return `<option value="${i}">${esc(h ? h.name : `House ${id}`)}</option>`;
+    }).join("");
+    const gsel = document.getElementById("invest-group");
+    gsel.innerHTML += Object.keys(state.invest.groups || {}).map(g => `<option value="${g}">${esc(GROUP_NAMES[g] || g)}</option>`).join("");
+  }
+  return +sel.value || 0;
+}
+function investItem(id, fallbackName) {
+  const r = state.rows.find(x => x.id === +id);
+  const info = state.items[id];
+  return r || { id: +id, name: info ? info[0] : (fallbackName || `Item ${id}`), quality: info ? info[1] : "COMMON", icon: info ? info[4] : "" };
+}
+function renderInvest() {
+  const tbody = document.querySelector("#invest-table tbody");
+  const inv = state.invest;
+  if (!inv) {
+    tbody.innerHTML = `<tr><td colspan="10" class="dim">Investment signals appear after the next hourly update.</td></tr>`;
+    return;
+  }
+  const i = investIdx();
+  const group = document.getElementById("invest-group").value;
+  const order = { accumulate: 0, hold: 1, "take-profit": 2, watch: 3, avoid: 4 };
+  const rows = Object.entries(inv.items).filter(([, it]) => !group || it.group === group).map(([id, it]) => ({ id, it, s: it.s[i] }))
+    .sort((a, b) => (order[a.s?.label] ?? 5) - (order[b.s?.label] ?? 5) || (b.s?.slope ?? -1) - (a.s?.slope ?? -1));
+  tbody.innerHTML = rows.map(({ id, it, s }) => {
+    const r = investItem(id, it.name);
+    const call = s ? CALLS[s.label] : null;
+    const vsc = s?.vsc == null ? `<span class="dim">–</span>` : `${s.vsc.toFixed(2)}×`;
+    const cells = s ? `<td class="num">${money(s.now)}</td><td class="num">${pct(s.c7)}</td><td class="num hide-sm">${pct(s.c30)}</td>
+      <td class="num hide-sm">${pct(s.peak)}</td><td class="num hide-sm">${pct(s.slope, 1)}</td><td class="num hide-sm">${pct(s.supply)}</td><td class="num hide-sm">${vsc}</td>
+      <td><span class="call ${call.cls}" title="${esc(call.tip)}">${call.text}</span> <span class="dim conf" title="Confidence">${esc(s.conf[0].toUpperCase())}</span></td>`
+      : `<td class="num dim" colspan="8">Not listed in this house recently</td>`;
+    return `<tr data-id="${id}" title="${esc(it.note)}"><td>${itemCell(r)}</td><td class="dim hide-sm">${esc(GROUP_NAMES[it.group] || it.group)}</td>${cells}</tr>`;
+  }).join("") || `<tr><td colspan="10" class="dim">No items in this group.</td></tr>`;
+
+  const risers = Object.entries(inv.risers || {}).map(([id, x]) => ({ id, s: x.s[i] })).filter(x => x.s && x.s.days >= 14 && x.s.slope >= 0.01)
+    .sort((a, b) => b.s.slope - a.s.slope);
+  document.querySelector("#riser-table tbody").innerHTML = risers.map(({ id, s }) => `
+    <tr data-id="${id}"><td>${itemCell(investItem(id))}</td><td class="num">${money(s.now)}</td><td class="num">${pct(s.c7)}</td>
+      <td class="num hide-sm">${pct(s.c30)}</td><td class="num">${pct(s.slope, 1)}</td><td class="num hide-sm">${Math.round(s.up * 100)}%</td>
+      <td class="num hide-sm">${s.qty.toLocaleString()}</td></tr>`).join("") ||
+    `<tr><td colspan="7" class="dim">None in this house yet. Needs 14 days of history with prices rising most days.</td></tr>`;
+
+  const counts = {};
+  for (const { s } of rows) if (s) counts[s.label] = (counts[s.label] || 0) + 1;
+  const today = new Date().toISOString().slice(0, 10);
+  const evs = inv.events || [];
+  const next = evs.find(e => e.date >= today), last = [...evs].reverse().find(e => e.date < today);
+  document.getElementById("invest-strip").innerHTML =
+    Object.keys(CALLS).map(k => `<span><span class="call ${CALLS[k].cls}">${CALLS[k].text}</span> ${counts[k] || 0}</span>`).join("") +
+    `<span class="dim">${next ? `NEXT: ${esc(next.name)} ${esc(next.date)}` : "NEXT CONTENT DATE: NOT ANNOUNCED"}${last ? ` · LAST: ${esc(last.name)} ${esc(last.date)}` : ""}</span>`;
+  document.getElementById("invest-asof").textContent = inv.updated ? `research ${inv.updated}` : "";
+  document.getElementById("invest-about").innerHTML = `
+    <ul class="note">${Object.entries(CALLS).map(([, c]) => `<li><b>${c.text}:</b> ${esc(c.tip)}.</li>`).join("")}
+      <li><b>Confidence</b> (H, M, L) rises with 21+ days of history, 50+ units listed, a Classic reference price, and a call that matches the research.</li>
+      <li><b>vs Classic:</b> this price divided by Classic's price at the same point after launch (EU, published estimates). Under 1 means cheaper than Classic was.</li>
+      <li><b>Groups:</b> ${Object.entries(inv.groups || {}).map(([g, t]) => `${esc(GROUP_NAMES[g] || g)}: ${esc(t)}`).join(" ")}</li></ul>
+    <p class="note">Sources: ${(inv.sources || []).map(x => `<a href="${esc(x.url)}" rel="noopener" target="_blank">${esc(x.name)}</a>`).join(" · ")}</p>`;
+}
+
 // ---------- faction gaps ----------
 function computeGaps(route, minQty) {
   const houses = state.houses.filter(h => route === "all" || h.name !== "Alliance");
@@ -260,6 +341,7 @@ async function openDetail(id) {
         <div class="meta">${id}${sub ? " · " + esc(sub) : ""} · ${units.toLocaleString()} units across ${state.houses.length} houses</div></div>
       <span style="margin-left:auto">${starBtn(id)}</span></div>
     <div class="stat-row">${stats}</div>
+    ${investNote(id)}
     <div class="detail-grid">
       <section class="panel">
         <h3 class="panel-head">Market value by house <span>hover for values</span></h3>
@@ -283,6 +365,16 @@ async function openDetail(id) {
     draw(b.dataset.range);
   });
   draw("7d");
+}
+
+function investNote(id) {
+  const it = state.invest?.items?.[id];
+  if (!it) return "";
+  const calls = state.invest.houses.map((hid, i) => {
+    const s = it.s[i], h = state.houses.find(x => x.id === hid);
+    return s ? `${esc(h ? h.name : hid)}: <span class="call ${CALLS[s.label].cls}">${CALLS[s.label].text}</span>` : "";
+  }).filter(Boolean).join(" · ");
+  return `<p class="note invest-note"><b>${esc(GROUP_NAMES[it.group] || it.group)}.</b> ${esc(it.note)} ${calls}</p>`;
 }
 
 // Best route for this item across every house pair, plus the best Horde-only one if different.
@@ -347,6 +439,12 @@ function drawChart(hist, range) {
     svg += `<text x="${x(t)}" y="${H - 8}" text-anchor="middle">${fmtTime(t, t1 - t0)}</text>`;
   }
   svg += `</g>`;
+  // Content dates (launch, raid openings) from invest.json, as dashed markers.
+  for (const ev of state.invest?.events || []) {
+    const t = Date.parse(ev.date + "T00:00:00Z") / 1000;
+    if (t < t0 || t > t1) continue;
+    svg += `<g class="event"><line x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H - m.b}"/><text x="${x(t) + 4}" y="${m.t + 10}">${esc(ev.name)}</text></g>`;
+  }
   const ends = [];
   for (const s of series) {
     if (!s.pts.length) continue;
@@ -425,10 +523,11 @@ function showView(btn) {
   tabButtons.forEach(x => x.setAttribute("aria-selected", x === btn));
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== `view-${btn.dataset.view}`);
   if (btn.dataset.view === "watch") renderWatch();
+  if (btn.dataset.view === "invest") renderInvest();
 }
 tabButtons.forEach(b => b.onclick = () => showView(b));
 document.addEventListener("keydown", e => {
-  const fk = { F1: 0, F2: 1, F3: 2 }[e.key];
+  const fk = { F1: 0, F2: 1, F3: 2, F4: 3 }[e.key];
   if (fk != null && tabButtons[fk] && !document.getElementById("detail").open) { e.preventDefault(); showView(tabButtons[fk]); return; }
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (e.key === "/" && !typing && !document.getElementById("detail").open) {
@@ -440,6 +539,8 @@ document.getElementById("metric").addEventListener("change", e => { state.metric
 document.getElementById("more").onclick = () => { state.shown += 200; renderPrices(); };
 document.getElementById("gap-route").onchange = renderGaps;
 document.getElementById("mover-house").onchange = renderMovers;
+document.getElementById("invest-house").onchange = renderInvest;
+document.getElementById("invest-group").onchange = renderInvest;
 document.getElementById("gap-qty").oninput = renderGaps;
 document.addEventListener("click", e => {
   const star = e.target.closest("[data-star]");

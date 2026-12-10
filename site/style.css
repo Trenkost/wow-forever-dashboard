@@ -184,3 +184,17 @@ footer a { color: var(--amber); }
 kbd { color: var(--amber); font-family: inherit; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 640px) { .hide-sm { display: none; } .ticker { display: none; } }
+
+/* ---------- investment considerations ---------- */
+.invest-strip { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--grid); font-size: 12px; }
+.call { display: inline-block; padding: 1px 6px; border: 1px solid currentColor; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
+.call.good { color: var(--good); }
+.call.amber { color: var(--amber); }
+.call.warn { color: #ff8a3d; }
+.call.bad { color: var(--horde); }
+.call.dim { color: var(--text-secondary); }
+.conf { font-size: 11px; text-transform: uppercase; }
+.sub-head { border-top: 1px solid var(--border); margin-top: 8px; }
+.invest-note { margin: 10px 0; }
+.event line { stroke: var(--amber); stroke-dasharray: 3 4; opacity: .6; }
+.event text { fill: var(--amber); font-size: 10px; }
