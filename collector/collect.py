@@ -34,6 +34,7 @@ from pathlib import Path
 
 SHARDS = 64                 # history files; an item lives in history/{id % SHARDS}.json
 HOURLY_KEEP_HOURS = 14 * 24  # hourly points kept per item and house
+VARIANT_KEEP_HOURS = 48      # suffix variants: thousands of them, so hourly points roll up to daily sooner
 DAILY_KEEP_DAYS = 365        # daily rollups kept after hourly points age out
 MARKET_SHARE = 0.15          # market value = average of the cheapest 15% of units
 MISSING_RETRY_HOURS = 24 * 7  # how long before retrying an item Blizzard 404'd
@@ -58,6 +59,11 @@ def unit_price(auction: dict) -> int | None:
     return None
 
 
+def shard_of(key) -> int:
+    """History shard of an item id, or of a variant key "<item>:<bonus>" (its base item's)."""
+    return int(str(key).split(":")[0]) % SHARDS
+
+
 def item_stats(auctions: list[dict]) -> dict[int, list[int]]:
     """Reduce raw listings to {item_id: [min, market, median, units, listings]}."""
     by_item: dict[int, list[tuple[int, int]]] = {}
@@ -68,7 +74,8 @@ def item_stats(auctions: list[dict]) -> dict[int, list[int]]:
         if item_id is None or price is None or price <= 0:
             continue
         qty = max(int(a.get("quantity") or 1), 1)
-        by_item.setdefault(int(item_id), []).append((price, qty))
+        key = item_id if isinstance(item_id, str) else int(item_id)  # str: a suffix variant (variants.py)
+        by_item.setdefault(key, []).append((price, qty))
 
     out: dict[int, list[int]] = {}
     for item_id, rows in by_item.items():
@@ -97,7 +104,7 @@ def item_stats(auctions: list[dict]) -> dict[int, list[int]]:
     return out
 
 
-def merge_history(entry: dict, hour: int, stats: list[int]) -> dict:
+def merge_history(entry: dict, hour: int, stats: list[int], keep_hours: int = HOURLY_KEEP_HOURS) -> dict:
     """Add one hourly point to an item's history for one house.
 
     entry = {"h": [[hour, min, market, units], ...], "d": [[day, min, market, units, n], ...]}
@@ -110,14 +117,14 @@ def merge_history(entry: dict, hour: int, stats: list[int]) -> dict:
         hourly[-1] = point
     elif not hourly or hourly[-1][0] < hour:
         hourly.append(point)
-    prune_history(entry, hour)
+    prune_history(entry, hour, keep_hours)
     return entry
 
 
-def prune_history(entry: dict, now_hour: int) -> None:
+def prune_history(entry: dict, now_hour: int, keep_hours: int = HOURLY_KEEP_HOURS) -> None:
     hourly = entry.setdefault("h", [])
     daily = entry.setdefault("d", [])
-    cutoff = now_hour - HOURLY_KEEP_HOURS
+    cutoff = now_hour - keep_hours
     while hourly and hourly[0][0] <= cutoff:
         h, mn, mkt, qty = hourly.pop(0)
         day = h // 24
@@ -256,7 +263,8 @@ def load_published(base_url: str | None) -> dict:
     Any failure other than "the site has no data yet" aborts the run, so a
     transient error can never wipe the stored history.
     """
-    state = {"meta": {}, "items": {}, "missing": {}, "tooltips": {}, "history": {i: {} for i in range(SHARDS)}}
+    state = {"meta": {}, "items": {}, "missing": {}, "tooltips": {}, "history": {i: {} for i in range(SHARDS)},
+             "variants": {}, "vhistory": {i: {} for i in range(SHARDS)}}
     if not base_url:
         print("No published site URL given; starting with empty history.")
         return state
@@ -283,6 +291,16 @@ def load_published(base_url: str | None) -> dict:
     with ThreadPoolExecutor(8) as pool:
         shards = list(pool.map(lambda i: fetch(f"history/{i}.json"), range(SHARDS)))
     state["history"] = dict(enumerate(shards))
+    # Suffix variants (variants.py), added later than the rest: missing files start empty.
+    try:
+        state["variants"] = fetch("variants.json")
+        with ThreadPoolExecutor(8) as pool:
+            vshards = list(pool.map(lambda i: fetch(f"vhistory/{i}.json"), range(SHARDS)))
+        state["vhistory"] = dict(enumerate(vshards))
+    except HTTPError as e:
+        if e.status != 404:
+            raise
+        state["variants"], state["vhistory"] = {}, {i: {} for i in range(SHARDS)}
     print(f"Loaded published data: {len(state['items'])} known items.")
     return state
 
@@ -473,26 +491,31 @@ LADDER_LEVELS = 25  # price levels of current listings kept per item and house
 
 
 def track_velocity(history: dict, cache: dict, coverage: dict, hid: int, auctions: list[dict],
-                   last_mod: str | None, hour: int, market: dict | None = None) -> None:
+                   last_mod: str | None, hour: int, market: dict | None = None, variants: bool = False) -> None:
+    """variants=True: suffix-variant listings (variants.py), cached under -house id and
+    left out of coverage and market totals, which the plain pass already counts."""
     import velocity
     snap = velocity.snapshot_hour(last_mod, hour)
-    prev = cache.get(hid)
+    ckey = -hid if variants else hid
+    prev = cache.get(ckey)
     if prev and prev.get("lm") == last_mod:
         return  # same snapshot as last run: nothing new to compare
     usable = prev is not None and 1 <= snap - prev["hour"] <= velocity.MAX_GAP_HOURS
     state, flows = velocity.diff(prev["state"] if usable else None, velocity.compact(auctions), snap)
-    cache[hid] = {"hour": snap, "lm": last_mod, "state": state}
+    cache[ckey] = {"hour": snap, "lm": last_mod, "state": state}
+    what = "suffix variants" if variants else "items"
     if not usable:
-        print(f"House {hid}: no usable previous snapshot; velocity starts next hour.")
+        print(f"House {hid}: no usable previous snapshot for {what}; velocity starts next hour.")
         return
     day = snap // 24
-    velocity.add_coverage(coverage, hid, day)
-    if market is not None:
+    if not variants:
+        velocity.add_coverage(coverage, hid, day)
+    if market is not None and not variants:
         velocity.add_market(market, hid, day, flows)
     for item_id, flow in flows.items():
-        entry = history[item_id % SHARDS].setdefault(str(item_id), {}).setdefault(str(hid), {})
+        entry = history[shard_of(item_id)].setdefault(str(item_id), {}).setdefault(str(hid), {})
         velocity.merge_rows(entry, day, flow)
-    print(f"House {hid}: velocity for {len(flows)} items "
+    print(f"House {hid}: velocity for {len(flows)} {what} "
           f"({sum(f[0] for f in flows.values()):,} units sold, {sum(f[3] for f in flows.values()):,} expired).")
 
 
@@ -517,7 +540,7 @@ def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: in
     import sales_seed
     for item_id, s in stats.items():
         listing = s[1]
-        entry = (history[item_id % SHARDS].get(str(item_id)) or {}).get(str(hid)) or {}
+        entry = (history[shard_of(item_id)].get(str(item_id)) or {}).get(str(hid)) or {}
         sold = value = 0
         for r in entry.get("v") or []:
             if r[0] > today - SALES_DAYS:
@@ -544,7 +567,7 @@ def set_listings(history: dict, ladders_by_house: dict) -> None:
                     e.pop("l", None)
     for hid, lad in ladders_by_house.items():
         for item_id, levels in lad.items():
-            entry = history[item_id % SHARDS].setdefault(str(item_id), {}).setdefault(str(hid), {})
+            entry = history[shard_of(item_id)].setdefault(str(item_id), {}).setdefault(str(hid), {})
             entry["l"] = levels[:LADDER_LEVELS]
 
 
@@ -687,6 +710,11 @@ def main() -> int:
     missing: dict = state["missing"]
     tips: dict = state["tooltips"]
     history: dict = state["history"]
+    import variants
+    vhistory: dict = state["vhistory"]
+    suffix_names = variants.load_names(state["variants"])
+    vstats_by_house: dict[int, dict | None] = {}
+    vladders: dict[int, dict] = {}
 
     if args.backfill:
         from backfill import backfill_history
@@ -757,6 +785,7 @@ def main() -> int:
             except HTTPError as e:
                 print(f"House {hid} ({name}) failed: {e}", file=sys.stderr)
                 stats_by_house[hid] = None
+                vstats_by_house[hid] = None
                 continue
             stats = item_stats(auctions)
             fresh = last_mod != prev.get("lastModified") or not prev
@@ -767,6 +796,22 @@ def main() -> int:
                 except Exception as e:  # velocity is an extra: never let it stop the price update
                     print(f"Velocity for house {hid} failed: {e}", file=sys.stderr)
             blend_market(stats, history, hid, hour // 24, hours_by_house.get(hid, 0))
+            # The same, per random-suffix variant ("Woven Pants of the Bear"), in vhistory.
+            try:
+                vauctions = variants.variant_auctions(auctions)
+                vstats = item_stats(vauctions)
+                vladders[hid] = crafting.ladders(vauctions)
+                if args.listings_cache:
+                    track_velocity(vhistory, cache, coverage, hid, vauctions, last_mod, hour, variants=True)
+                blend_market(vstats, vhistory, hid, hour // 24)
+                vstats_by_house[hid] = vstats
+                if fresh:
+                    for key, s in vstats.items():
+                        entry = vhistory[shard_of(key)].setdefault(key, {}).setdefault(str(hid), {})
+                        merge_history(entry, hour, s, VARIANT_KEEP_HOURS)
+            except Exception as e:  # an extra: never let it stop the price update
+                print(f"Suffix variants for house {hid} failed: {e}", file=sys.stderr)
+                vstats_by_house[hid] = None
             print(f"House {hid} {name}: {len(auctions)} listings, {len(stats)} items, "
                   f"Last-Modified {last_mod} ({'new' if fresh else 'unchanged'})")
             stats_by_house[hid] = stats
@@ -786,6 +831,14 @@ def main() -> int:
             "shards": SHARDS, "velocity": coverage, "market": market,
         }
         set_listings(history, ladders_by_house)
+        set_listings(vhistory, vladders)
+        if not args.no_fallback:
+            seen_keys = set()
+            for vs in vstats_by_house.values():
+                seen_keys.update(vs or ())
+            n = variants.refresh_names(suffix_names, seen_keys, args.region, http_get, USER_AGENT)
+            if n:
+                print(f"Suffix names: {n} new from Umbral Market.")
         try:
             recipe_book = crafting.refresh(api, recipe_book, now, args.max_recipe_calls, HTTPError)
             if not args.no_fallback:
@@ -906,15 +959,20 @@ def main() -> int:
     else:
         latest = latest_prev or {"houses": house_ids, "updatedAt": None, "items": {}}
 
-    for shard in history.values():
-        for entry in shard.values():
-            for house_entry in entry.values():
-                prune_history(house_entry, hour)
-                velocity.prune_rows(house_entry, hour // 24)
+    for hist, keep in ((history, HOURLY_KEEP_HOURS), (vhistory, VARIANT_KEEP_HOURS)):
+        for shard in hist.values():
+            for entry in shard.values():
+                for house_entry in entry.values():
+                    prune_history(house_entry, hour, keep)
+                    velocity.prune_rows(house_entry, hour // 24)
+    # A suffix variant with nothing left in any house leaves the files.
+    for shard in vhistory.values():
+        for key in [k for k, e in shard.items() if not any(x.get("h") or x.get("d") or x.get("v") or x.get("l") for x in e.values())]:
+            del shard[key]
 
     trends = {}
     for item_id in latest["items"]:
-        entry = history[int(item_id) % SHARDS].get(item_id)
+        entry = history[shard_of(item_id)].get(item_id)
         t = item_trend(entry, house_ids, hour) if entry else None
         if t:
             trends[item_id] = t
@@ -981,6 +1039,33 @@ def main() -> int:
     except Exception as e:
         print(f"Market heatmap failed: {e}", file=sys.stderr)
     write_json(out / "latest.json", latest)
+    # Suffix variants: latest stats and trends per "<item>:<bonus>", plus suffix names.
+    prev_v = state["variants"] if state["variants"].get("houses") == house_ids else {}
+    vlatest = (prev_v.get("items") or {}) if not vstats_by_house else {}
+    if vstats_by_house:
+        keys = set(k for vs in vstats_by_house.values() if vs for k in vs)
+        keys.update((prev_v.get("items") or {}).keys())
+        for key in keys:
+            row = []
+            for idx, hid in enumerate(house_ids):
+                vs = vstats_by_house.get(hid)
+                if vs is None:  # house or its variant pass failed this hour: keep last known values
+                    old = (prev_v.get("items") or {}).get(key)
+                    row.append(old[idx] if old else None)
+                else:
+                    row.append(vs.get(key))
+            if any(row):
+                vlatest[key] = row
+    vtrends = {}
+    for key in vlatest:
+        entry = vhistory[shard_of(key)].get(key)
+        t = item_trend(entry, house_ids, hour) if entry else None
+        if t:
+            vtrends[key] = t
+    write_json(out / "variants.json", {"houses": house_ids, "updatedAt": now, "names": variants.name_table(suffix_names),
+                                       "items": vlatest, "trends": vtrends})
+    for i in range(SHARDS):
+        write_json(out / "vhistory" / f"{i}.json", vhistory.get(i, {}))
     write_json(out / "items.json", items)
     write_json(out / "items_missing.json", missing)
     write_json(out / "tooltips.json", tips)

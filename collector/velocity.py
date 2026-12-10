@@ -68,7 +68,8 @@ def compact(auctions: list[dict]) -> dict[int, list]:
             price, comm = int(round(a["buyout"] / qty)), 0
         else:
             continue  # bid-only: no price to reason about
-        out[int(aid)] = [int(item), price, qty, BUCKETS.get(a.get("time_left"), 2), comm]
+        key = item if isinstance(item, str) else int(item)  # str: a suffix variant key
+        out[int(aid)] = [key, price, qty, BUCKETS.get(a.get("time_left"), 2), comm]
     return out
 
 

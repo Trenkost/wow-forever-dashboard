@@ -353,3 +353,7 @@ label[title], .panel-head[title] { cursor: help; }
 .item-tip .tl-f, .item-tip .tl-set { color: #ffd100; }
 .item-tip .tl-set { margin-top: 6px; }
 .item-tip .note { margin: 4px 0 0; }
+/* Suffix variants list in the base item window */
+.grid.variants tbody tr { cursor: pointer; }
+.grid.variants tbody tr:hover, .grid.variants tbody tr:focus-visible { background: var(--surface-1); }
+.variant-back { margin: 4px 0 0; }

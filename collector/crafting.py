@@ -216,7 +216,7 @@ def ladders(auctions: list[dict]) -> dict[int, list[list[int]]]:
             price = int(round(a["buyout"] / qty))
         else:
             continue
-        lvl = by.setdefault(int(item), {}).setdefault(price, [0, 0])
+        lvl = by.setdefault(item if isinstance(item, str) else int(item), {}).setdefault(price, [0, 0])
         lvl[0] += qty
         lvl[1] += 1
     return {item: [[p, u, n] for p, (u, n) in sorted(levels.items())] for item, levels in by.items()}
