@@ -41,11 +41,11 @@ After 72 hours our own numbers take over automatically and the outside fetches s
 
 ## Retail prices around expansion launches (optional)
 
-The Invest tab's "Same point after launch" lines show what comparable retail items did after the Dragonflight, The War Within and Midnight launches, lined up by days since launch, using real daily prices from [Undermine Exchange](https://undermine.exchange/)'s API. The items are named per group under `retail_analogs` in `collector/invest_notes.json`.
+The Invest tab's "Same point after launch" lines show what each tracked item (Forever items only, by item id) did in retail after the Dragonflight, The War Within and Midnight launches, lined up by days since launch, using real daily prices from [Undermine Exchange](https://undermine.exchange/)'s API. Items with no retail history around a launch are listed under `missing` in `retail_launches.json`; no other items are pulled.
 
 1. Sign in with Patreon at https://undermine.exchange/api.html (free; no paid membership needed) and reveal your API key.
 2. Add it as the repo secret `UNDERMINE_API_KEY` (same place as the Blizzard secrets).
-3. Run *Actions → Update prices and deploy → Run workflow* once. The data is written to `site/data/retail_launches.json` and carried forward from the live site after that. It is fetched again only when you add names to the notes, or when you tick **refresh_retail**.
+3. Run *Actions → Update prices and deploy → Run workflow* once. The data is written to `site/data/retail_launches.json` and carried forward from the live site after that. It is fetched again only when you add items or launches to the notes, or when you tick **refresh_retail**.
 
 Classic has no equivalent: no source this project can reach keeps Classic (2019) or Anniversary (2024) prices from the weeks after launch, so Classic stays on the hand-kept figures from write-ups, labelled as such.
 

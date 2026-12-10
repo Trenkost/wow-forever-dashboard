@@ -554,11 +554,10 @@ def retail_launches(args, client_id: str | None, client_secret: str | None) -> d
     key = os.environ.get("UNDERMINE_API_KEY")
     if not launch_history.needs_fetch(prev, notes, args.refresh_retail):
         return prev
-    if not (key and client_id and client_secret):
+    if not key:
         print("Retail launch history: set the UNDERMINE_API_KEY secret to fetch it.")
         return prev
-    api = Blizzard(client_id, client_secret, "us")
-    return launch_history.build(notes, api, http_get, key, "us", prev)
+    return launch_history.build(notes, http_get, key, "us")
 
 
 def seed_market(history: dict, hid: int, today: int, n: int = 10) -> dict | None:
