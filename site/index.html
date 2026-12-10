@@ -7,14 +7,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=dev">
 </head>
 <body class="viz-root">
   <header class="top">
     <h1 class="brand" title="WoW Forever auction prices">WF·AH</h1>
     <form class="cmd" role="search" onsubmit="return false">
       <label for="search">CMD&gt;</label>
-      <input id="search" type="search" placeholder="Search item name or ID  ( / )" autocomplete="off">
+      <div class="ac-wrap">
+        <input id="search" type="search" placeholder="Search item name or ID  ( / )" autocomplete="off"
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-list">
+        <ul id="search-list" class="ac" role="listbox" aria-label="Matching items" hidden></ul>
+      </div>
     </form>
     <div class="houses" id="status">Loading…</div>
   </header>
@@ -196,6 +200,6 @@
     Data from Blizzard's Game Data API, scanned about hourly. Names for items missing from Blizzard's item data: <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>. Market value = recent sale prices blended with the cheapest 15% of listed units, weighted by how much sold (hover ⓘ next to Price). Forever's auction endpoints are undocumented and may change.
     Keys: <kbd>/</kbd> search · <kbd>F1</kbd>–<kbd>F5</kbd> views · <kbd>Esc</kbd> close.
   </footer>
-  <script src="app.js"></script>
+  <script src="app.js?v=dev"></script>
 </body>
 </html>
