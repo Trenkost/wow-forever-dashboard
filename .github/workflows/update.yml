@@ -51,6 +51,14 @@ jobs:
           key: listings-${{ github.run_id }}
           restore-keys: listings-
 
+      # Hourly points filled from Umbral Market by gapfill.yml (if any).
+      - name: Get gap-fill data
+        run: |
+          mkdir -p gapfill-data
+          if git fetch -q --depth=1 origin gapfill 2>/dev/null; then
+            git archive FETCH_HEAD | tar -x -C gapfill-data
+          fi
+
       - name: Collect auction house data
         env:
           BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
@@ -65,6 +73,7 @@ jobs:
           UNDERMINE_API_KEY: ${{ secrets.UNDERMINE_API_KEY }}
           REFRESH_RETAIL: ${{ inputs.refresh_retail == true && 'true' || 'false' }}
           LISTINGS_CACHE: .cache/listings.json.gz
+          GAPFILL_DIR: gapfill-data
         run: python collector/collect.py --site site
 
       - uses: actions/cache/save@v4

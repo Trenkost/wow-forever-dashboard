@@ -27,10 +27,11 @@ class Keys(unittest.TestCase):
     def test_stats_ladders_and_velocity_per_variant(self):
         a = [gear(1, 8212, 300, 12722), gear(2, 8212, 500, 12722), gear(3, 8212, 900, 12718), gear(4, 8212, 100)]
         va = vr.variant_auctions(a)
-        self.assertEqual(len(va), 3)
+        self.assertEqual(len(va), 4)
+        self.assertEqual(va[3]["item"]["id"], "8212:0")  # plain listing of suffix gear: its own variant
         self.assertEqual(a[0]["item"]["id"], 8212)  # originals untouched
         stats = c.item_stats(va)
-        self.assertEqual(set(stats), {"8212:12722", "8212:12718"})
+        self.assertEqual(set(stats), {"8212:12722", "8212:12718", "8212:0"})
         self.assertEqual(stats["8212:12722"][0], 300)
         self.assertEqual(stats["8212:12722"][4], 2)
         self.assertEqual(c.item_stats(a)[8212][4], 4)  # base item still counts every listing
@@ -49,6 +50,18 @@ class Keys(unittest.TestCase):
             v.save_cache(p, {114: {"hour": 10, "lm": "x", "state": {}}, -114: {"hour": 10, "lm": "x", "state": s0}})
             back = v.load_cache(p)
         self.assertEqual(back[-114]["state"][1][0], "8212:12722")
+
+
+    def test_plain_listings(self):
+        plain = [gear(1, 2589, 100), gear(2, 8212, 300)]
+        self.assertEqual(vr.variant_auctions(plain), [])  # no suffix seen: not suffix gear
+        self.assertEqual([x["item"]["id"] for x in vr.variant_auctions(plain, {8212})], ["8212:0"])
+        self.assertEqual(vr.known_items({"items": {"8212:12722": [], "865:0": []}}), {8212})
+
+    def test_item_level(self):
+        self.assertEqual(vr.item_level({"l": [["b", "Binds when equipped"], ["i", "Item Level 50"]]}), 50)
+        self.assertIsNone(vr.item_level({"l": [["i", "Durability 65 / 65"]]}))
+        self.assertIsNone(vr.item_level(None))
 
 
 class Names(unittest.TestCase):
@@ -118,7 +131,7 @@ class EndToEnd(unittest.TestCase):
             st = self.load(d)
         vj = st["variants"]
         self.assertEqual(vj["houses"], [114])
-        self.assertEqual(set(vj["items"]), {"8212:12722", "8212:12718", "8212:12737"})
+        self.assertEqual(set(vj["items"]), {"8212:12722", "8212:12718", "8212:12737", "8212:0"})
         self.assertEqual(vj["items"]["8212:12722"][0][0], 500)
         self.assertEqual(vj["names"]["12722"][0], "of the Bear")
         entry = st["vhistory"][8212 % c.SHARDS]["8212:12722"]["114"]

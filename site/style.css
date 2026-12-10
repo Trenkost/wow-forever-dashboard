@@ -527,3 +527,4 @@ label[title], .panel-head[title] { cursor: help; }
   .house-pick summary { display: flex; justify-content: space-between; min-height: 36px; align-items: center; }
   .house-menu { left: 0; right: 0; }
 }
+#detail-title .all-sfx { font-size: 0.6em; font-weight: 400; letter-spacing: 0; }

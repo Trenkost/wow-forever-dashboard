@@ -724,6 +724,8 @@ def main() -> int:
     ap.add_argument("--max-recipe-calls", type=int, default=int(os.environ.get("MAX_RECIPE_CALLS", "1500")))
     ap.add_argument("--wait-for-fresh", type=float, default=float(os.environ.get("WAIT_FOR_FRESH_MINUTES", "0")),
                     help="minutes to keep re-checking a house that Blizzard hasn't republished yet")
+    ap.add_argument("--gapfill-dir", default=os.environ.get("GAPFILL_DIR"),
+                    help="folder with points.json from collector/gapfill.py to merge into history")
     args = ap.parse_args()
 
     out = Path(args.site) / "data"
@@ -737,12 +739,19 @@ def main() -> int:
     import variants
     vhistory: dict = state["vhistory"]
     suffix_names = variants.load_names(state["variants"])
+    suffix_items = variants.known_items(state["variants"])
     vstats_by_house: dict[int, dict | None] = {}
     vladders: dict[int, dict] = {}
 
     if args.backfill:
         from backfill import backfill_history
         backfill_history(history, houses, args.region, SHARDS, http_get, USER_AGENT)
+
+    gap_points = Path(args.gapfill_dir) / "points.json" if args.gapfill_dir else None
+    if gap_points and gap_points.exists():
+        from gapfill import merge_gapfill
+        added = merge_gapfill(history, json.loads(gap_points.read_text()), SHARDS)
+        print(f"Gap fill: merged {added} hourly points from Umbral Market.")
 
     client_id = os.environ.get("BLIZZARD_CLIENT_ID")
     client_secret = os.environ.get("BLIZZARD_CLIENT_SECRET")
@@ -825,7 +834,7 @@ def main() -> int:
             blend_market(stats, history, hid, hour // 24, hours_by_house.get(hid, 0))
             # The same, per random-suffix variant ("Woven Pants of the Bear"), in vhistory.
             try:
-                vauctions = variants.variant_auctions(auctions)
+                vauctions = variants.variant_auctions(auctions, suffix_items)
                 vstats = item_stats(vauctions)
                 vladders[hid] = crafting.ladders(vauctions)
                 if args.listings_cache:
@@ -1167,6 +1176,12 @@ def main() -> int:
                                        "items": vlatest, "trends": vtrends})
     for i in range(SHARDS):
         write_json(out / "vhistory" / f"{i}.json", vhistory.get(i, {}))
+    # Item level as a 6th field, from the tooltip lines: the site shows it where two
+    # entries would otherwise read the same.
+    for k, info in items.items():
+        lvl = variants.item_level(tips.get(k))
+        if lvl:
+            items[k] = info[:5] + [lvl]
     write_json(out / "items.json", items)
     write_json(out / "items_missing.json", missing)
     write_json(out / "tooltips.json", tips)

@@ -1,0 +1,74 @@
+name: Fill missed hours from Umbral (one-off)
+
+# Fetches hourly history from Umbral Market for every item/house listed around
+# a gap of missed scans, at a polite pace, in ~25-minute chunks. Each chunk
+# saves its results to the "gapfill" branch and starts the next chunk until
+# done. The hourly "Update prices and deploy" run merges those points.
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "First missed hour, UTC (e.g. 2026-12-10T20)"
+        required: true
+      to:
+        description: "Last missed hour, UTC (e.g. 2026-12-10T21)"
+        required: true
+      rate:
+        description: "Requests per minute to Umbral (their cap is 200)"
+        default: "100"
+
+permissions:
+  contents: write   # save progress to the gapfill branch
+  actions: write    # start the next chunk
+
+concurrency:
+  group: gapfill
+  cancel-in-progress: false
+
+jobs:
+  chunk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Get saved progress
+        run: |
+          mkdir -p gapfill-data
+          if git fetch -q --depth=1 origin gapfill 2>/dev/null; then
+            git archive FETCH_HEAD | tar -x -C gapfill-data
+          fi
+
+      - id: run
+        name: Fetch the next chunk
+        env:
+          PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          REGION: us
+          HOUSES: "114:Horde,111:Alliance,117:Blackwater"
+        run: >
+          python collector/gapfill.py --dir gapfill-data
+          --from "${{ inputs.from }}" --to "${{ inputs.to }}"
+          --rate "${{ inputs.rate }}" --minutes 24
+
+      - name: Save progress
+        run: |
+          cd gapfill-data
+          git init -q -b gapfill
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Gap fill progress"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gapfill
+
+      - name: Start the next chunk
+        if: steps.run.outputs.remaining != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh workflow run gapfill.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}"
+          -f from="${{ inputs.from }}" -f to="${{ inputs.to }}" -f rate="${{ inputs.rate }}"
