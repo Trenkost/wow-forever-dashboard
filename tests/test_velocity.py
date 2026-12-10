@@ -113,6 +113,19 @@ class Diff(unittest.TestCase):
         self.assertEqual(v.snapshot_hour(None, 42), 42)
 
 
+class Blend(unittest.TestCase):
+    def test_market_value_is_sales_weighted(self):
+        import collect
+        hist = {i: {} for i in range(collect.SHARDS)}
+        row = lambda day, sold, value: [day, sold, value] + [0] * (v.ROW_LEN - 3)
+        hist[5 % collect.SHARDS]["5"] = {"114": {"v": [row(100, 15, 1500), row(101, 5, 500), row(90, 99, 1)]}}
+        stats = {5: [80, 120, 130, 40, 4], 6: [10, 12, 12, 3, 1]}
+        collect.blend_market(stats, hist, 114, 101)
+        # 20 sold at 100 each in the last 7 days (day 90 is too old): half sales, half listings.
+        self.assertEqual(stats[5], [80, 110, 130, 40, 4, 120, 100, 20])
+        self.assertEqual(stats[6], [10, 12, 12, 3, 1, 12, None, 0])     # no sales: listing value
+
+
 class Crafting(unittest.TestCase):
     def test_ladder_and_buy_cost(self):
         lad = cr.ladders([com(1, 5, 10, 3), com(2, 5, 10, 2), com(3, 5, 20, 10), gear(4, 6, 500)])
@@ -144,6 +157,21 @@ class Crafting(unittest.TestCase):
         self.assertEqual(row[0], 30)                     # 2 x 10 + vendor thread 10
         self.assertEqual(row[6], 2 | 4)                  # product not listed, no sales data
         self.assertIsNone(row[2])
+
+    def test_parse_skills(self):
+        payload = {"recipes": [
+            {"recipe": 54827, "product": 250615, "skill": 260, "yellow": 280, "grey": 305},
+            {"recipe": None, "product": 2996, "skill": None, "yellow": 25, "grey": 50},
+            {"recipe": 9, "product": 9, "skill": None, "yellow": None, "grey": None},
+        ]}
+        sk = cr.parse_skills(payload)
+        self.assertEqual(sk["54827"], [260, 280, 305])
+        self.assertEqual(sk["p2996"], [None, 25, 50])
+        self.assertNotIn("9", sk)
+        book = {"skills": sk}
+        self.assertEqual(cr.skill_for(book, "2359", 2996), [None, 25, 50])   # matched by product
+        self.assertEqual(cr.skill_for(book, "54827", 1), [260, 280, 305])
+        self.assertIsNone(cr.skill_for(book, "1", None))
 
     def test_parse_recipe(self):
         data = {"name": "Bolt of Linen Cloth", "crafted_item": {"id": 2996, "name": "Bolt of Linen Cloth"},
