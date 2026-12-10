@@ -160,6 +160,13 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
 .legend { display: flex; gap: 14px; font-size: 12px; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; }
+.legend .toggle {
+  display: inline-flex; align-items: center; gap: 6px; background: none; border: 1px solid var(--border);
+  color: var(--text-primary); font-size: 12px; padding: 0 10px; min-height: 28px; cursor: pointer;
+}
+.legend .toggle[aria-pressed="false"] { color: var(--text-secondary); border-style: dashed; text-decoration: line-through; }
+.legend .toggle[aria-pressed="false"] i { opacity: .3; }
+.legend .classic-key { width: 8px; height: 8px; border: 0; background: var(--amber-soft); transform: rotate(45deg); }
 .chart-wrap { position: relative; padding: 0 4px 4px; }
 .chart-wrap svg { width: 100%; height: auto; display: block; }
 .chart-wrap .axis text { fill: var(--text-secondary); font-size: 10.5px; font-family: inherit; }
