@@ -31,6 +31,7 @@
     <button class="fk" role="tab" data-view="gaps" aria-selected="false"><b>F3</b>Faction gaps</button>
     <button class="fk" role="tab" data-view="craft" aria-selected="false"><b>F4</b>Crafting</button>
     <button class="fk" role="tab" data-view="invest" aria-selected="false"><b>F5</b>Invest</button>
+    <button class="fk" role="tab" data-view="sectors" aria-selected="false"><b>F6</b>Sectors</button>
     <span class="spacer"></span>
     <label class="realm" title="Region and ruleset the prices come from">Market <select id="realm"><option>US · Normal</option></select></label>
     <label title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales. Lowest buyout: the cheapest single unit. Median: the middle unit price when every listed unit is lined up by price.">Price <span class="info" aria-hidden="true">ⓘ</span>
@@ -180,6 +181,24 @@
         <details class="table-view"><summary>How calls work and sources</summary><div id="invest-about"></div></details>
       </section>
 
+      <section id="view-sectors" class="view panel" hidden>
+        <h2 class="panel-head">Sector map · market value listed <span>categories as sectors, items as constituents</span></h2>
+        <div class="house-filter" data-house-filter="sectors"></div>
+        <div class="controls">
+          <label>Size <select id="sec-size"><option value="cap">Market value listed</option><option value="vol">Gold traded a day</option></select></label>
+          <span class="sec-legend" aria-hidden="true">24h <i style="background:#b3262d"></i><i style="background:#6b2a2c"></i><i style="background:#2a2a2a"></i><i style="background:#1f6b45"></i><i style="background:#1f9d5b"></i> −6% … +6%</span>
+        </div>
+        <div class="sec-wrap">
+          <div class="sec-list">
+            <div class="sec-head"><nav class="crumbs" id="sec-crumbs" aria-label="Sector path"></nav><span class="dim" id="sec-count"></span></div>
+            <div class="scroll"><table class="grid" id="sec-table"><thead></thead><tbody></tbody></table></div>
+          </div>
+          <div class="sec-map"><svg id="sec-svg" role="img" aria-label="Treemap of item categories"></svg></div>
+        </div>
+        <p class="note">Tiles are item categories sized by market value of listings (market value × units listed), or by gold traded a day (units sold a day × market value); colour is the 24h change, weighted by market value. Click a category to see its subcategories, a subcategory to see its items, and an item to open it. The list shows the selection's items; click a header to sort. Sold a day and sell-through are 7-day averages from hourly scans. Large groups show their 40 biggest items, the rest as "Other".</p>
+        <div class="sec-tip" id="sec-tip" role="tooltip"></div>
+      </section>
+
       <section id="view-watch" class="view panel" hidden>
         <h2 class="panel-head">Watchlist <span>saved in this browser</span></h2>
         <div class="house-filter" data-house-filter="watch"></div>
@@ -235,7 +254,7 @@
 
   <footer>
     Data from Blizzard's Game Data API, scanned about hourly. Names and tooltips for items missing from Blizzard's item data, and TSM sales figures used until our own tracking builds up: <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>. Per-house sales for tracked items until then: <a href="https://www.wowauctions.net/">Prices: WoWAuctions.net</a>. Market value = recent sale prices blended with the cheapest 15% of listed units, weighted by how much sold (hover ⓘ next to Price). Forever's auction endpoints are undocumented and may change.
-    Keys: <kbd>/</kbd> search · <kbd>F1</kbd>–<kbd>F5</kbd> views · <kbd>W</kbd> watchlist · <kbd>Esc</kbd> close.
+    Keys: <kbd>/</kbd> search · <kbd>F1</kbd>–<kbd>F6</kbd> views · <kbd>W</kbd> watchlist · <kbd>Esc</kbd> close.
   </footer>
   <script src="app.js?v=dev"></script>
 </body>
