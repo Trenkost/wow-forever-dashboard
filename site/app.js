@@ -508,7 +508,11 @@ async function openDetail(id) {
         <div id="heat"><p class="note">Loading…</p></div>
       </section>`;
   document.getElementById("detail").showModal();
+  // Opening another item while this one's history loads must not wire this item's chart to that window.
+  const token = state.detailToken = (state.detailToken || 0) + 1;
+  state.redrawDetail = null;
   const hist = await history(id);
+  if (token !== state.detailToken) return;
   document.getElementById("velocity").innerHTML = velocityPanel(hist);
   document.getElementById("listings").innerHTML = listingsPanel(hist, r);
   initItemHeat(hist, r);
@@ -519,14 +523,7 @@ async function openDetail(id) {
     range = b.dataset.range;
     draw();
   });
-  // House (and Classic) toggles: hidden series leave the chart, tooltip and table, and the axis rescales.
-  body.querySelectorAll("[data-series]").forEach(b => b.onclick = () => {
-    const k = b.dataset.series, on = state.chartHidden.has(k);
-    on ? state.chartHidden.delete(k) : state.chartHidden.add(k);
-    b.setAttribute("aria-pressed", on);
-    localStorage.setItem("chartHidden", JSON.stringify([...state.chartHidden]));
-    draw();
-  });
+  state.redrawDetail = draw;  // used by the house toggles (handled in the document click listener)
   draw();
 }
 
@@ -1113,6 +1110,17 @@ document.addEventListener("click", e => {
     localStorage.setItem("watch", JSON.stringify([...state.watch]));
     document.querySelectorAll(`[data-star="${id}"]`).forEach(s => s.outerHTML = starBtn(id));
     renderWatch();
+    return;
+  }
+  // House (and Classic) toggles in the item chart: hidden series leave the chart, tooltip and table,
+  // and the axis rescales. Delegated, so the buttons work however the detail window was rendered.
+  const ser = e.target.closest("#detail [data-series]");
+  if (ser) {
+    const k = ser.dataset.series, on = state.chartHidden.has(k);
+    on ? state.chartHidden.delete(k) : state.chartHidden.add(k);
+    ser.setAttribute("aria-pressed", on);
+    localStorage.setItem("chartHidden", JSON.stringify([...state.chartHidden]));
+    state.redrawDetail?.();
     return;
   }
   const prof = e.target.closest("[data-prof]");
