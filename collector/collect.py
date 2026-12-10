@@ -331,6 +331,70 @@ def lookup_item(api: Blizzard, item_id: int) -> list | None:
     ]
 
 
+
+# --------------------------------------------------------------------------
+# Fallback item names: Umbral Market (free, no key; needs a visible credit)
+# --------------------------------------------------------------------------
+
+UMBRAL_API = "https://umbralmarket.com/api/forever/v1"
+UMBRAL_FACTIONS = {"Alliance": "alliance", "Horde": "horde", "Blackwater": "neutral"}
+QUALITY_NAMES = ["POOR", "COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "ARTIFACT", "HEIRLOOM"]
+ICON_URL = "https://wow.zamimg.com/images/wow/icons/large/{}.jpg"
+RULESET_SLUGS = {1: "pvp", 2: "normal", 3: "rp", 15: "rppvp"}
+
+
+def umbral_rows(payload: dict) -> dict[int, list]:
+    """Turn one /items response into {item_id: [name, quality, class, subclass, icon_url]}."""
+    fields = payload.get("fields") or []
+    try:
+        i_id, i_name = fields.index("id"), fields.index("name")
+    except ValueError:
+        return {}
+    i_q = fields.index("q") if "q" in fields else None
+    i_icon = fields.index("icon") if "icon" in fields else None
+    i_en = fields.index("name_en") if "name_en" in fields else None
+    out: dict[int, list] = {}
+    rows = payload.get("rows") or payload.get("items") or payload.get("data")
+    if not isinstance(rows, list):  # key name not documented: take the first list of rows
+        rows = next((v for v in payload.values()
+                     if isinstance(v, list) and v and isinstance(v[0], list)), [])
+    for row in rows:
+        if isinstance(row, dict):
+            row = [row.get(f) for f in fields]
+        if not isinstance(row, list) or len(row) <= max(i_id, i_name):
+            continue
+        name = (row[i_en] if i_en is not None and row[i_en] else row[i_name]) or ""
+        if not name:
+            continue
+        q = row[i_q] if i_q is not None else 1
+        quality = QUALITY_NAMES[q] if isinstance(q, int) and 0 <= q < len(QUALITY_NAMES) else "COMMON"
+        icon = row[i_icon] if i_icon is not None else ""
+        out.setdefault(int(row[i_id]), [name, quality, "", "", ICON_URL.format(icon) if icon else ""])
+    return out
+
+
+def umbral_names(region: str, ruleset: int, house_names: list[str]) -> dict[int, list]:
+    """Names and icons for every item listed in the given houses (one request per house)."""
+    headers = {"User-Agent": USER_AGENT}
+    body, _ = http_get(f"{UMBRAL_API}/houses?region={region}", headers, retries=2, timeout=30)
+    houses = json.loads(body)
+    slug = RULESET_SLUGS.get(ruleset, "normal")
+    sets = houses.get("sets") or []
+    set_key = next((s.get("set") for s in sets if s.get("ruleset") == slug), houses.get("default_set"))
+    if not set_key:
+        return {}
+    out: dict[int, list] = {}
+    for name in house_names:
+        faction = UMBRAL_FACTIONS.get(name)
+        if not faction:
+            continue
+        url = f"{UMBRAL_API}/items?region={region}&set={set_key}&faction={faction}"
+        body, _ = http_get(url, headers, retries=2, timeout=60)
+        for item_id, info in umbral_rows(json.loads(body)).items():
+            out.setdefault(item_id, info)
+    return out
+
+
 def write_json(path: Path, obj) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(obj, separators=(",", ":")))
@@ -344,6 +408,7 @@ def main() -> int:
     ap.add_argument("--ruleset", type=int, default=int(os.environ.get("RULESET", "2")))
     ap.add_argument("--houses", default=os.environ.get("HOUSES", "114:Horde,111:Alliance,117:Blackwater"))
     ap.add_argument("--max-item-lookups", type=int, default=int(os.environ.get("MAX_ITEM_LOOKUPS", "3000")))
+    ap.add_argument("--no-fallback", action="store_true", help="skip the Umbral Market name fallback")
     args = ap.parse_args()
 
     out = Path(args.site) / "data"
@@ -426,6 +491,30 @@ def main() -> int:
                 else:
                     missing[str(i)] = now
             print(f"Item lookups: {found} found, {len(todo) - found} missing from Blizzard's item data.")
+
+        # Blizzard's Forever item data is missing many items. Fill names and
+        # icons for those from Umbral Market's per-house item lists.
+        unnamed = [i for i in seen if str(i) not in items or not items[str(i)][4]]
+        if unnamed and not args.no_fallback:
+            try:
+                extra = umbral_names(args.region, args.ruleset, [n for _, n in houses])
+            except Exception as e:  # a fallback outage must never break the run
+                print(f"Umbral Market name lookup failed: {e}", file=sys.stderr)
+                extra = {}
+            filled = icons = 0
+            for i in unnamed:
+                info = extra.get(i)
+                if not info:
+                    continue
+                if str(i) not in items:
+                    items[str(i)] = info
+                    missing.pop(str(i), None)
+                    filled += 1
+                elif info[4]:
+                    items[str(i)][4] = info[4]
+                    icons += 1
+            still = sum(1 for i in seen if str(i) not in items)
+            print(f"Umbral Market fallback: {filled} names and {icons} icons filled; {still} items still unnamed.")
 
     # Latest snapshot: {item: [[min, mkt, median, units, listings] | null per house]}
     house_ids = [h for h, _ in houses]

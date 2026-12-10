@@ -31,7 +31,7 @@ GitHub Actions (hourly) ──▶ collector/collect.py ──▶ site/data/*.jso
 ```
 
 - `collector/collect.py` (Python standard library only) gets an OAuth token with the client credentials, downloads each house plus its commodities, and computes per item: lowest buyout, market value, median, units and listings. It merges the new hour into the history it downloads from the live site, so nothing is committed to git and the repo stays small. If that download fails, the run stops instead of wiping history.
-- Item names and icons come from Blizzard's `static-forever` item data, up to 3,000 new items per run. Blizzard is missing many Forever items, so some show as "Item 12345" until Blizzard adds them; missing items are retried weekly.
+- Item names and icons come from Blizzard's `static-forever` item data first, up to 3,000 new items per run. Blizzard is missing many Forever items, so any item still unnamed is filled from [Umbral Market](https://umbralmarket.com/forever)'s free per-house item lists (one request per house per run, no key). Their terms ask for a visible "Data by Umbral Market" link, which is in the site footer. Pass `--no-fallback` to skip it.
 - `site/` is a plain HTML/JS dashboard that reads the JSON files.
 
 ### Blizzard endpoints used (undocumented, community-mapped)

@@ -180,6 +180,7 @@ details.table-view .scroll { max-height: 320px; overflow: auto; margin-top: 6px;
 .flip .total > span:first-child { color: var(--amber); }
 
 footer { padding: 8px 12px 14px; color: var(--text-secondary); font-size: 11px; border-top: 1px solid var(--border); }
+footer a { color: var(--amber); }
 kbd { color: var(--amber); font-family: inherit; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 640px) { .hide-sm { display: none; } .ticker { display: none; } }
