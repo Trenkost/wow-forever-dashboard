@@ -409,6 +409,8 @@ def main() -> int:
     ap.add_argument("--houses", default=os.environ.get("HOUSES", "114:Horde,111:Alliance,117:Blackwater"))
     ap.add_argument("--max-item-lookups", type=int, default=int(os.environ.get("MAX_ITEM_LOOKUPS", "3000")))
     ap.add_argument("--no-fallback", action="store_true", help="skip the Umbral Market name fallback")
+    ap.add_argument("--backfill", action="store_true", default=os.environ.get("BACKFILL") == "true",
+                    help="seed daily history from Umbral Market's 90-day house history")
     args = ap.parse_args()
 
     out = Path(args.site) / "data"
@@ -418,6 +420,10 @@ def main() -> int:
     items: dict = state["items"]
     missing: dict = state["missing"]
     history: dict = state["history"]
+
+    if args.backfill:
+        from backfill import backfill_history
+        backfill_history(history, houses, args.region, SHARDS, http_get, USER_AGENT)
 
     client_id = os.environ.get("BLIZZARD_CLIENT_ID")
     client_secret = os.environ.get("BLIZZARD_CLIENT_SECRET")
