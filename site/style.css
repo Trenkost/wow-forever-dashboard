@@ -316,3 +316,4 @@ label[title], .panel-head[title] { cursor: help; }
 .lc-key { display: inline-block; width: 14px; border-top: 2px solid var(--text-secondary); vertical-align: middle; margin-right: 6px; }
 .lc-key.classic { width: 8px; height: 8px; border: 0; background: var(--amber-soft); transform: rotate(45deg); }
 #launch-foot { font-size: 11px; }
+.panel.detail-wide { margin-top: 10px; }

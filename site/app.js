@@ -472,16 +472,6 @@ async function openDetail(id) {
     <div class="stat-row">${stats}</div>
     ${investNote(id)}
     <div class="detail-grid">
-      <section class="panel grow">
-        <h3 class="panel-head">Velocity · last 7 days <span>estimated from hourly snapshots</span></h3>
-        <div id="velocity"><p class="note">Loading…</p></div>
-      </section>
-      <section class="panel grow">
-        <h3 class="panel-head">Current listings <span>cheapest first</span></h3>
-        <div id="listings"><p class="note">Loading…</p></div>
-      </section>
-    </div>
-    <div class="detail-grid">
       <section class="panel">
         <h3 class="panel-head" title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales. Daily points (All range) average that day's hourly values.">Market value by house <span>hover for values · ⓘ</span></h3>
         <div class="chart-controls">
@@ -496,6 +486,14 @@ async function openDetail(id) {
         ${flipCalc(r)}
       </section>
     </div>
+    <section class="panel detail-wide">
+      <h3 class="panel-head">Current listings <span>cheapest first</span></h3>
+      <div id="listings"><p class="note">Loading…</p></div>
+    </section>
+    <section class="panel detail-wide">
+      <h3 class="panel-head">Velocity · last 7 days <span>estimated from hourly snapshots</span></h3>
+      <div id="velocity"><p class="note">Loading…</p></div>
+    </section>
     <section class="panel heat-panel">
         <h3 class="panel-head">Price action · hour × day <span>your time zone</span></h3>
         <div class="chart-controls">
