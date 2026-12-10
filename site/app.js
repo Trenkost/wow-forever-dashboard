@@ -446,6 +446,9 @@ async function history(id) {
   if (!state.shards[shard]) state.shards[shard] = getJSON(`data/history/${shard}.json`).catch(() => ({}));
   return (await state.shards[shard])[id] || {};
 }
+// Wowhead's WoW Forever database: item pages describe the item as it exists in Forever.
+const wikiUrl = id => `https://www.wowhead.com/forever/item=${encodeURIComponent(id)}`;
+
 async function openDetail(id) {
   state.detailId = id;
   const r = state.rows.find(x => x.id === id);
@@ -463,11 +466,12 @@ async function openDetail(id) {
         <dt>Units</dt><dd>${p[3].toLocaleString()}</dd><dt>Listings</dt><dd>${p[4].toLocaleString()}</dd></dl>` : ""}</div>`;
   }).join("");
   const units = r.per.reduce((s, p) => s + (p ? p[3] : 0), 0);
+  const wiki = wikiUrl(id);
   const body = document.getElementById("detail-body");
   body.innerHTML = `
-    <div class="detail-head">${r.icon ? `<img src="${esc(r.icon)}" alt="">` : ""}
+    <div class="detail-head"><a class="wiki-icon" href="${wiki}" target="_blank" rel="noopener noreferrer" title="Open ${esc(r.name)} on Wowhead (WoW Forever database)" aria-label="Open ${esc(r.name)} on Wowhead, WoW Forever database, in a new tab">${r.icon ? `<img src="${esc(r.icon)}" alt="">` : `<span class="noicon"></span>`}</a>
       <div><h2 id="detail-title" class="q-${esc(r.quality)}">${esc(r.name)}</h2>
-        <div class="meta">${id}${sub ? " · " + esc(sub) : ""} · ${units.toLocaleString()} units across ${state.houses.length} houses</div></div>
+        <div class="meta">${id}${sub ? " · " + esc(sub) : ""} · ${units.toLocaleString()} units across ${state.houses.length} houses · <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">Wowhead ↗</a></div></div>
       <span style="margin-left:auto">${starBtn(id)}</span></div>
     <div class="stat-row">${stats}</div>
     ${investNote(id)}
