@@ -31,7 +31,7 @@ GitHub Actions (hourly) ──▶ collector/collect.py ──▶ site/data/*.jso
 ```
 
 - `collector/collect.py` (Python standard library only) gets an OAuth token with the client credentials, downloads each house plus its commodities, and computes per item: lowest buyout, market value, median, units and listings. It merges the new hour into the history it downloads from the live site, so nothing is committed to git and the repo stays small. If that download fails, the run stops instead of wiping history.
-- Item names and icons come from Blizzard's `static-forever` item data, up to 400 new items per run. Blizzard is missing many Forever items, so some show as "Item 12345" until Blizzard adds them; missing items are retried weekly.
+- Item names and icons come from Blizzard's `static-forever` item data, up to 3,000 new items per run. Blizzard is missing many Forever items, so some show as "Item 12345" until Blizzard adds them; missing items are retried weekly.
 - `site/` is a plain HTML/JS dashboard that reads the JSON files.
 
 ### Blizzard endpoints used (undocumented, community-mapped)

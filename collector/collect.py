@@ -295,7 +295,7 @@ def main() -> int:
     ap.add_argument("--region", default=os.environ.get("REGION", "us"))
     ap.add_argument("--ruleset", type=int, default=int(os.environ.get("RULESET", "2")))
     ap.add_argument("--houses", default=os.environ.get("HOUSES", "114:Horde,111:Alliance,117:Blackwater"))
-    ap.add_argument("--max-item-lookups", type=int, default=int(os.environ.get("MAX_ITEM_LOOKUPS", "400")))
+    ap.add_argument("--max-item-lookups", type=int, default=int(os.environ.get("MAX_ITEM_LOOKUPS", "3000")))
     args = ap.parse_args()
 
     out = Path(args.site) / "data"
