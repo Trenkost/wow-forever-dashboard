@@ -239,6 +239,12 @@ kbd { color: var(--amber); font-family: inherit; }
 .same-period dd { margin: 0; color: var(--text-primary); }
 .src { font-size: 10px; text-transform: uppercase; border: 1px solid var(--border); padding: 0 4px; color: var(--text-secondary); }
 .src.wu { border-style: dashed; }
+.retail-launch { margin-top: 6px; font-size: 12px; }
+.retail-launch caption { text-align: left; color: var(--text-secondary); font-size: 11px; padding-bottom: 4px; }
+.retail-launch td { vertical-align: top; }
+.retail-spark path { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.retail-spark circle { fill: var(--accent); stroke: var(--surface-1); stroke-width: 1.5; }
+.retail-spark .today { stroke: var(--text-secondary); stroke-dasharray: 2 2; }
 
 /* ---------- price action heatmaps ---------- */
 .heat-panel { margin-top: 10px; }

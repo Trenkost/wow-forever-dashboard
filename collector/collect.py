@@ -461,6 +461,28 @@ def sold_per_day(history: dict, coverage: dict, house_ids: list[int], today: int
     return out
 
 
+def retail_launches(args, client_id: str | None, client_secret: str | None) -> dict | None:
+    import invest
+    import launch_history
+    prev = None
+    if args.base_url:
+        try:
+            body, _ = http_get(args.base_url.rstrip("/") + f"/data/retail_launches.json?t={int(time.time())}", timeout=60)
+            prev = json.loads(body)
+        except HTTPError as e:
+            if e.status != 404:
+                raise
+    notes = invest.load_notes()
+    key = os.environ.get("UNDERMINE_API_KEY")
+    if not launch_history.needs_fetch(prev, notes, args.refresh_retail):
+        return prev
+    if not (key and client_id and client_secret):
+        print("Retail launch history: set the UNDERMINE_API_KEY secret to fetch it.")
+        return prev
+    api = Blizzard(client_id, client_secret, "us")
+    return launch_history.build(notes, api, http_get, key, "us", prev)
+
+
 def write_json(path: Path, obj) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(obj, separators=(",", ":")))
@@ -477,6 +499,8 @@ def main() -> int:
     ap.add_argument("--no-fallback", action="store_true", help="skip the Umbral Market name fallback")
     ap.add_argument("--backfill", action="store_true", default=os.environ.get("BACKFILL") == "true",
                     help="seed daily history from Umbral Market's 90-day house history")
+    ap.add_argument("--refresh-retail", action="store_true", default=os.environ.get("REFRESH_RETAIL") == "true",
+                    help="fetch retail launch history from Undermine Exchange again")
     ap.add_argument("--listings-cache", default=os.environ.get("LISTINGS_CACHE"),
                     help="file holding last hour's listings between runs (enables velocity)")
     ap.add_argument("--max-recipe-calls", type=int, default=int(os.environ.get("MAX_RECIPE_CALLS", "1500")))
@@ -663,6 +687,16 @@ def main() -> int:
                                                    meta.get("velocity")))
     except Exception as e:
         print(f"Investment signals failed: {e}", file=sys.stderr)
+
+    # Retail prices around expansion launches (Undermine Exchange), for the Invest
+    # tab. Past launches don't change, so it is carried forward from the live site
+    # and fetched only when the notes name something new. Never stops the update.
+    try:
+        retail = retail_launches(args, client_id, client_secret)
+        if retail:
+            write_json(out / "retail_launches.json", retail)
+    except Exception as e:
+        print(f"Retail launch history failed: {e}", file=sys.stderr)
 
     # Crafting profit per house: recipes x current listings x sales per day.
     if recipe_book.get("recipes"):
