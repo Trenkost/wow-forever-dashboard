@@ -405,16 +405,17 @@ label[title], .panel-head[title] { cursor: help; }
   #price-table th:nth-child(2), #price-table td:nth-child(2),
   #watch-table th:nth-child(2), #watch-table td:nth-child(2),
   #gap-table th:first-child, #gap-table td:first-child,
+  #spread-table th:first-child, #spread-table td:first-child,
   #invest-table th:first-child, #invest-table td:first-child,
   #riser-table th:first-child, #riser-table td:first-child,
   #craft-table th:first-child, #craft-table td:first-child {
     position: sticky; left: 0; z-index: 1; background: var(--surface-0);
     max-width: 150px; overflow: hidden; text-overflow: ellipsis; box-shadow: 1px 0 0 var(--amber);
   }
-  #price-table thead th:nth-child(2), #watch-table thead th:nth-child(2), #gap-table thead th:first-child,
+  #price-table thead th:nth-child(2), #watch-table thead th:nth-child(2), #gap-table thead th:first-child, #spread-table thead th:first-child,
   #invest-table thead th:first-child, #riser-table thead th:first-child, #craft-table thead th:first-child { z-index: 2; background: #c9a227; }
   #price-table tbody tr:nth-child(even) td:nth-child(2), #watch-table tbody tr:nth-child(even) td:nth-child(2),
-  #gap-table tbody tr:nth-child(even) td:first-child, #invest-table tbody tr:nth-child(even) td:first-child,
+  #gap-table tbody tr:nth-child(even) td:first-child, #spread-table tbody tr:nth-child(even) td:first-child, #invest-table tbody tr:nth-child(even) td:first-child,
   #riser-table tbody tr:nth-child(even) td:first-child, #craft-table tbody tr:nth-child(even) td:first-child { background: #070604; }
   .grid .item { min-width: 0; }
   .grid .item > span:not(.noicon) { overflow: hidden; text-overflow: ellipsis; }
@@ -440,5 +441,6 @@ label[title], .panel-head[title] { cursor: help; }
 }
 
 /* Faction gaps: routes that barely sell */
-#gap-table tr.illiquid td { color: var(--text-secondary); }
-#gap-table tr.illiquid td .call { color: #e8776b; }
+#gap-table tr.illiquid td, #spread-table tr.illiquid td { color: var(--text-secondary); }
+#gap-table tr.illiquid td .call, #spread-table tr.illiquid td .call { color: #e8776b; }
+#side-flips .val .call { font-size: 10px; }
