@@ -97,6 +97,14 @@ class Build(unittest.TestCase):
         tried = {"series": [], "tried": [["avoid", "The War Within", "Bismuth"], ["avoid", "The War Within", "Nothing Such"]]}
         self.assertFalse(lh.needs_fetch(tried, NOTES))
 
+    def test_search_reads_later_pages(self):
+        class Paged:
+            def get(self, path, namespace, **params):
+                page = params["_page"]
+                hit = [{"data": {"id": 190396, "name": {"en_US": "Serevite Ore"}}}] if page == 3 else []
+                return {"pageCount": 9, "results": hit + [{"data": {"id": 2770, "name": {"en_US": "Copper Ore"}}}]}, {}
+        self.assertEqual(lh.search_ids(Paged(), "Serevite Ore"), [190396])
+
     def test_real_notes_are_well_formed(self):
         notes = invest.load_notes()
         launches = notes["retail_launches"]
