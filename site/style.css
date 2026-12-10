@@ -175,6 +175,14 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
 .legend .toggle[aria-pressed="false"] { color: var(--text-secondary); border-style: dashed; text-decoration: line-through; }
 .legend .toggle[aria-pressed="false"] i { opacity: .3; }
 .legend .classic-key { width: 8px; height: 8px; border: 0; background: var(--amber-soft); transform: rotate(45deg); }
+.pane-controls { padding-top: 0; justify-content: flex-start; }
+.legend .vol-key { width: 8px; height: 10px; border: 0; background: var(--text-secondary); }
+.legend .rsi-key { width: 18px; height: 0; border-top: 2px solid var(--text-secondary); }
+.chart-wrap .axis .baseline { stroke: var(--border); stroke-width: 1; }
+.chart-wrap .axis .rsi-band { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; opacity: .5; }
+.chart-wrap .axis .pane-label { fill: var(--text-secondary); font-size: 10.5px; }
+.chart-wrap .pane-empty { fill: var(--text-secondary); font-size: 11px; }
+.chart-wrap .rsi-note { margin: 6px 4px 0; }
 .chart-wrap { position: relative; padding: 0 4px 4px; }
 .chart-wrap svg { width: 100%; height: auto; display: block; }
 .chart-wrap .axis text { fill: var(--text-secondary); font-size: 10.5px; font-family: inherit; }

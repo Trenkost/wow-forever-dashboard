@@ -11,6 +11,8 @@ const state = {
   sort: { key: "units", dir: -1 }, metric: 1, shown: 100,
   shards: {}, watch: new Set(JSON.parse(localStorage.getItem("watch") || "[]")),
   chartHidden: new Set(JSON.parse(localStorage.getItem("chartHidden") || "[]")), // house ids (as strings) and "classic"
+  // Extra panes under the item price chart: listing volume (on by default) and RSI (off by default).
+  chartPanes: JSON.parse(localStorage.getItem("chartPanes") || '{"volume":true,"rsi":false}'),
   profs: new Set(JSON.parse(localStorage.getItem("profs") || "[]")), craft: null,
 };
 
@@ -482,6 +484,12 @@ async function openDetail(id) {
           <div class="legend" role="group" aria-label="Show houses">${state.houses.map(h => `<button class="toggle" data-series="${h.id}" aria-pressed="${!state.chartHidden.has(String(h.id))}"><i style="border-color:${HOUSE_STYLE[h.name]?.color};${HOUSE_STYLE[h.name]?.dash ? "border-top-style:dashed" : ""}"></i>${esc(h.name)}</button>`).join("")}${classicRef(id).length ? `<button class="toggle" data-series="classic" aria-pressed="${!state.chartHidden.has("classic")}"><i class="classic-key"></i>Classic</button>` : ""}</div>
           <div class="seg" role="group" aria-label="Range">${["1d", "7d", "14d", "All"].map((k, i) => `<button class="fk" data-range="${k}" aria-pressed="${i === 1}">${k}</button>`).join("")}</div>
         </div>
+        <div class="chart-controls pane-controls">
+          <div class="legend" role="group" aria-label="Extra panes">
+            <button class="toggle" data-pane="volume" aria-pressed="${!!state.chartPanes.volume}" title="Bars under the price lines: units listed at each scan, stacked by house"><i class="vol-key"></i>Volume</button>
+            <button class="toggle" data-pane="rsi" aria-pressed="${!!state.chartPanes.rsi}" title="Relative Strength Index, 14 points: average gains vs average losses in market value, 0 to 100. Above 70 the price has risen fast (overbought), below 30 it has fallen fast (oversold)"><i class="rsi-key"></i>RSI 14</button>
+          </div>
+        </div>
         <div class="chart-wrap" id="chart"></div>
         <details class="table-view"><summary>Show as table</summary><div class="scroll" id="chart-table"></div></details>
       </section>
@@ -777,6 +785,28 @@ function seriesFor(hist, range) {
   });
 }
 
+// Wilder's RSI over a series of points: null until `n` changes have been seen.
+const RSI_N = 14;
+function rsi(pts, n = RSI_N) {
+  const out = new Array(pts.length).fill(null);
+  if (pts.length <= n) return out;
+  let g = 0, l = 0;
+  for (let i = 1; i <= n; i++) { const d = pts[i].mkt - pts[i - 1].mkt; d > 0 ? g += d : l -= d; }
+  g /= n; l /= n;
+  const val = () => l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l);
+  out[n] = val();
+  for (let i = n + 1; i < pts.length; i++) {
+    const d = pts[i].mkt - pts[i - 1].mkt;
+    g = (g * (n - 1) + Math.max(d, 0)) / n;
+    l = (l * (n - 1) + Math.max(-d, 0)) / n;
+    out[i] = val();
+  }
+  return out;
+}
+function unitsShort(v) {
+  return v >= 1e6 ? `${+(v / 1e6).toFixed(1)}M` : v >= 1e4 ? `${Math.round(v / 1e3)}k` : v >= 1e3 ? `${+(v / 1e3).toFixed(1)}k` : `${Math.round(v)}`;
+}
+
 function drawChart(hist, range) {
   const el = document.getElementById("chart");
   const series = seriesFor(hist, range).filter(s => !state.chartHidden.has(String(s.house.id)));
@@ -794,7 +824,13 @@ function drawChart(hist, range) {
     tableEl.innerHTML = "";
     return;
   }
-  const W = 800, H = 280, m = { l: 70, r: 84, t: 12, b: 28 };
+  const panes = state.chartPanes;
+  const W = 800, m = { l: 70, r: 84, t: 12, b: 28 };
+  // Panes stack under the price lines and share its time axis; each has its own y scale.
+  const pB = m.t + (panes.volume || panes.rsi ? 220 : 240);           // price pane bottom
+  const vT = pB + 16, vB = panes.volume ? vT + 64 : pB;               // volume pane
+  const rT = vB + 16, rB = panes.rsi ? rT + 76 : vB;                  // RSI pane
+  const bottom = rB, H = bottom + m.b;
   const t1 = Math.max(...withLead.map(p => p.t), span ? Date.now() / 1000 : -Infinity);
   const t0 = span ? t1 - span : Math.min(...all.map(p => p.t));
   // Prices sit far from zero, so the axis spans the data (padded) with round steps instead of starting at 0.
@@ -806,7 +842,7 @@ function drawChart(hist, range) {
   const yMin = Math.max(0, Math.floor((vMin - step * 0.3) / step) * step);
   const yMax = Math.ceil((vMax + step * 0.3) / step) * step;
   const x = t => m.l + (t1 === t0 ? 0 : (t - t0) / (t1 - t0)) * (W - m.l - m.r);
-  const y = v => H - m.b - ((v - yMin) / (yMax - yMin)) * (H - m.t - m.b);
+  const y = v => pB - ((v - yMin) / (yMax - yMin)) * (pB - m.t);
   // Break the line across missing scans: 2 hours between hourly points, 2 days around daily ones.
   const joined = (a, b) => b.t - a.t <= (a.daily || b.daily ? 2 * 86400 : 2 * 3600);
   const yTicks = [];
@@ -825,7 +861,7 @@ function drawChart(hist, range) {
   for (const ev of state.invest?.events || []) {
     const t = Date.parse(ev.date + "T00:00:00Z") / 1000;
     if (t < t0 || t > t1) continue;
-    svg += `<g class="event"><line x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H - m.b}"/><text x="${x(t) + 4}" y="${m.t + 10}">${esc(ev.name)}</text></g>`;
+    svg += `<g class="event"><line x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${bottom}"/><text x="${x(t) + 4}" y="${m.t + 10}">${esc(ev.name)}</text></g>`;
   }
   const ends = [];
   for (const s of series) {
@@ -849,17 +885,78 @@ function drawChart(hist, range) {
     const last = ref[ref.length - 1];
     ends.push({ y: y(last.mkt), x: cx(last), name: last.source === "write-up" ? "Classic*" : "Classic" });
   }
+  // Listing volume: units listed at each scan, stacked by house in fixed house order.
+  const times = [...new Set(all.map(p => p.t))].sort((a, b) => a - b);
+  const byT = new Map(series.map(s => [s.house.id, new Map(s.pts.filter(p => !p.lead).map(p => [p.t, p]))]));
+  if (panes.volume) {
+    const tot = times.map(t => series.reduce((a, s) => a + (byT.get(s.house.id).get(t)?.qty || 0), 0));
+    const vStep = niceStep(Math.max(...tot, 1) / 2), vMax = Math.max(vStep, Math.ceil(Math.max(...tot, 1) / vStep) * vStep);
+    const vy = v => vB - v / vMax * (vB - vT);
+    let gap = Infinity;
+    for (let i = 1; i < times.length; i++) gap = Math.min(gap, x(times[i]) - x(times[i - 1]));
+    const bw = Math.max(1, Math.min(10, (isFinite(gap) ? gap : 20) - 1));
+    svg += `<g class="axis"><line class="gridline" x1="${m.l}" x2="${W - m.r}" y1="${vT}" y2="${vT}"/><line class="baseline" x1="${m.l}" x2="${W - m.r}" y1="${vB}" y2="${vB}"/>
+      <text x="${m.l - 8}" y="${vT + 4}" text-anchor="end">${unitsShort(vMax)}</text><text x="${m.l - 8}" y="${vB}" text-anchor="end">0</text>
+      <text class="pane-label" x="${W - m.r + 6}" y="${vT + 9}">Units listed</text></g><g clip-path="url(#plot-clip)">`;
+    times.forEach(t => {
+      let base = 0;
+      for (const s of series) {
+        const q = byT.get(s.house.id).get(t)?.qty || 0;
+        if (!q) continue;
+        const st = HOUSE_STYLE[s.house.name] || { color: "var(--accent)" };
+        const y0 = vy(base), y1 = vy(base + q);
+        // A thin surface gap between stacked segments, when the segment is tall enough to keep it.
+        svg += `<rect x="${(x(t) - bw / 2).toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0.5, y0 - y1 - (base && y0 - y1 > 3 ? 1 : 0)).toFixed(1)}" fill="${st.color}" opacity="${st.dash ? .7 : .85}"/>`;
+        base += q;
+      }
+    });
+    svg += `</g>`;
+  }
+  // RSI: per visible house, over the points in this range. Needs RSI_N + 1 points to start.
+  const rsiBy = new Map(), depth = new Map(state.houses.map(h => [h.id, marketDepth(hist, h)]));
+  let rsiNote = "";
+  if (panes.rsi) {
+    const ry = v => rB - v / 100 * (rB - rT);
+    svg += `<g class="axis">${[0, 30, 50, 70, 100].map(v => `<line class="${v === 30 || v === 70 ? "rsi-band" : v === 0 ? "baseline" : "gridline"}" x1="${m.l}" x2="${W - m.r}" y1="${ry(v)}" y2="${ry(v)}"/>`).join("")}
+      ${[30, 70].map(v => `<text x="${m.l - 8}" y="${ry(v) + 4}" text-anchor="end">${v}</text>`).join("")}
+      <text class="pane-label" x="${W - m.r + 6}" y="${rT + 9}">RSI ${RSI_N}</text></g>`;
+    const drawn = [];
+    for (const s of series) {
+      const pts = s.pts, r = rsi(pts);
+      if (!r.some(v => v != null)) continue;
+      const st = HOUSE_STYLE[s.house.name] || { color: "var(--accent)", dash: "" };
+      const low = depth.get(s.house.id) !== "real";
+      let d = "", prev = null;
+      pts.forEach((p, i) => {
+        if (r[i] == null) { prev = null; return; }
+        d += `${prev && joined(prev, p) ? "L" : "M"}${x(p.t).toFixed(1)},${ry(r[i]).toFixed(1)}`;
+        prev = p;
+      });
+      svg += `<path clip-path="url(#plot-clip)" d="${d}" fill="none" stroke="${st.color}" stroke-width="1.5" stroke-linejoin="round" ${st.dash ? `stroke-dasharray="${st.dash}"` : ""} opacity="${low ? .45 : 1}"/>`;
+      rsiBy.set(s.house.id, new Map(pts.map((p, i) => [p.t, r[i]]).filter(([, v]) => v != null)));
+      drawn.push({ name: s.house.name, low: depth.get(s.house.id) });
+    }
+    if (!drawn.length) {
+      svg += `<text class="pane-empty" x="${(m.l + W - m.r) / 2}" y="${(rT + rB) / 2 + 4}" text-anchor="middle">Not enough history in this range: RSI needs ${RSI_N + 1} points per house. Try a longer range.</text>`;
+    } else {
+      const thin = drawn.filter(d => d.low === "thin").map(d => d.name), unk = drawn.filter(d => d.low === "unknown").map(d => d.name);
+      const list = a => a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0];
+      rsiNote = `RSI ${RSI_N} uses the last ${RSI_N} price changes in this range${range === "All" ? " (daily points before hourly scans began, hourly after)" : " (hourly)"}. Above 70 means the price rose fast, below 30 it fell fast.` +
+        (thin.length ? ` <b>Low confidence for ${esc(list(thin))}</b>: a thin market (under 2 sold a day, or under 30% of leaving listings bought), where one listing can move the price, so the line is faded.` : "") +
+        (unk.length ? ` <b>Low confidence for ${esc(list(unk))}</b>: no sales data yet to judge demand, so the line is faded.` : "");
+    }
+  }
   // Direct labels at line ends, nudged apart so they never overlap.
   ends.sort((a, b) => a.y - b.y);
   for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
   svg += ends.map(e => `<text x="${W - m.r + 6}" y="${e.y + 4}" font-size="11" fill="var(--text-primary)">${esc(e.name)}</text>`).join("");
-  svg += `<line id="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--text-secondary)" stroke-width="1" opacity="0"/>`;
-  svg += `<g id="xh-dots"></g><rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="hit"/></svg><div class="tip" hidden></div>`;
+  svg += `<line id="xh" y1="${m.t}" y2="${bottom}" stroke="var(--text-secondary)" stroke-width="1" opacity="0"/>`;
+  svg += `<g id="xh-dots"></g><rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${bottom - m.t}" fill="transparent" id="hit"/></svg><div class="tip" hidden></div>`;
+  if (rsiNote) svg += `<p class="note rsi-note">${rsiNote}</p>`;
   el.innerHTML = svg;
 
   // Crosshair + tooltip
   const svgEl = el.querySelector("svg"), tip = el.querySelector(".tip"), xh = el.querySelector("#xh"), dots = el.querySelector("#xh-dots");
-  const times = [...new Set(all.map(p => p.t))].sort((a, b) => a - b);
   svgEl.querySelector("#hit").addEventListener("mousemove", ev => {
     const box = svgEl.getBoundingClientRect();
     const px = (ev.clientX - box.left) * W / box.width;
@@ -871,9 +968,11 @@ function drawChart(hist, range) {
       const p = s.pts.find(q => q.t === t);
       const c = HOUSE_STYLE[s.house.name]?.color;
       if (p) dotSvg += `<circle cx="${x(t)}" cy="${y(p.mkt)}" r="4" fill="${c}" stroke="var(--surface-1)" stroke-width="2"/>`;
-      rows += `<div class="row"><span><i style="background:${c}"></i> ${esc(s.house.name)}</span><span>${p ? moneyText(p.mkt) + ` · ${p.qty.toLocaleString()} units` : "no data"}</span></div>`;
+      const rv = rsiBy.get(s.house.id)?.get(t);
+      rows += `<div class="row"><span><i style="background:${c}"></i> ${esc(s.house.name)}</span><span>${p ? moneyText(p.mkt) + ` · ${p.qty.toLocaleString()} units` + (rv != null ? ` · RSI ${Math.round(rv)}${depth.get(s.house.id) !== "real" ? "*" : ""}` : "") : "no data"}</span></div>`;
     }
     dots.innerHTML = dotSvg;
+    if (rows.includes("*</span>")) rows += `<div class="dim" style="margin-top:3px">* RSI low confidence: thin market or no sales data</div>`;
     tip.innerHTML = `<div style="margin-bottom:3px;color:var(--text-secondary)">${new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: range === "All" ? undefined : "numeric" })}</div>${rows}`;
     tip.hidden = false;
     const left = x(t) * box.width / W;
@@ -885,9 +984,10 @@ function drawChart(hist, range) {
   // Table view of the same points
   const rowsByT = times.slice().reverse().map(t => `<tr><td>${new Date(t * 1000).toLocaleString()}</td>${series.map(s => {
     const p = s.pts.find(q => q.t === t);
-    return `<td class="num">${p ? money(p.mkt) : "–"}</td><td class="num dim">${p ? p.qty.toLocaleString() : ""}</td>`;
+    const rv = rsiBy.get(s.house.id)?.get(t);
+    return `<td class="num">${p ? money(p.mkt) : "–"}</td><td class="num dim">${p ? p.qty.toLocaleString() : ""}</td>${panes.rsi ? `<td class="num dim">${rv != null ? Math.round(rv) : ""}</td>` : ""}`;
   }).join("")}</tr>`).join("");
-  tableEl.innerHTML = `<table class="grid"><thead><tr><th>Time</th>${series.map(s => `<th class="num">${esc(s.house.name)}</th><th class="num">Qty</th>`).join("")}</tr></thead><tbody>${rowsByT}</tbody></table>`;
+  tableEl.innerHTML = `<table class="grid"><thead><tr><th>Time</th>${series.map(s => `<th class="num">${esc(s.house.name)}</th><th class="num">Qty</th>${panes.rsi ? `<th class="num">RSI</th>` : ""}`).join("")}</tr></thead><tbody>${rowsByT}</tbody></table>`;
 }
 function niceStep(v) {
   const p = Math.pow(10, Math.floor(Math.log10(v)));
@@ -1047,13 +1147,20 @@ function velocityStats(e, hid) {
   };
 }
 function num1(v) { return v == null ? `<span class="dim">–</span>` : v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1); }
+function houseVelocity(hist, h) {
+  const sd = seedFor(hist[h.id], h.id);
+  if (!sd) return velocityStats(hist[h.id], h.id);
+  return { seed: sd[5], hours: ownHours(h.id), soldDay: sd[1], valueDay: sd[4] != null ? sd[1] * sd[4] : null, avg: sd[4],
+    through: sd[2], expiredShare: sd[3] };
+}
+// Same rule as the Investments "Thin" label: under 2 sold a day, or under 30% of leaving listings bought.
+function marketDepth(hist, h) {
+  const v = houseVelocity(hist, h);
+  if (!v || v.soldDay == null) return "unknown";
+  return v.soldDay < 2 || (v.through != null && v.through < 0.3) ? "thin" : "real";
+}
 function velocityPanel(hist) {
-  const per = state.houses.map(h => {
-    const sd = seedFor(hist[h.id], h.id);
-    if (!sd) return velocityStats(hist[h.id], h.id);
-    return { seed: sd[5], hours: ownHours(h.id), soldDay: sd[1], valueDay: sd[4] != null ? sd[1] * sd[4] : null, avg: sd[4],
-      through: sd[2], expiredShare: sd[3] };
-  });
+  const per = state.houses.map(h => houseVelocity(hist, h));
   if (per.every(x => !x)) return `<p class="note">Velocity starts building two hourly updates after this feature went live. Check back in a few hours.</p>`;
   const SEEDED = new Set(["Sold per day", "Gold traded per day", "Avg sale price", "Sell-through"]);
   const cell = (f, label) => per.map(x => `<td class="num">${!x || (x.seed && !SEEDED.has(label)) ? `<span class="dim">–</span>`
@@ -1365,6 +1472,15 @@ document.addEventListener("click", e => {
     on ? state.chartHidden.delete(k) : state.chartHidden.add(k);
     ser.setAttribute("aria-pressed", on);
     localStorage.setItem("chartHidden", JSON.stringify([...state.chartHidden]));
+    state.redrawDetail?.();
+    return;
+  }
+  const pane = e.target.closest("#detail [data-pane]");
+  if (pane) {
+    const k = pane.dataset.pane;
+    state.chartPanes[k] = !state.chartPanes[k];
+    pane.setAttribute("aria-pressed", state.chartPanes[k]);
+    localStorage.setItem("chartPanes", JSON.stringify(state.chartPanes));
     state.redrawDetail?.();
     return;
   }
