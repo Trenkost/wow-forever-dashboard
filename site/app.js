@@ -360,13 +360,28 @@ function renderInvest() {
     return `<tr data-id="${id}" title="${esc(it.note)}"><td>${itemCell(r)}</td><td class="dim hide-sm">${esc(GROUP_NAMES[it.group] || it.group)}</td>${cells}</tr>`;
   }).join("") || `<tr><td colspan="10" class="dim">No items in this group.</td></tr>`;
 
-  const risers = Object.entries(inv.risers || {}).map(([id, x]) => ({ id, s: x.s[i] })).filter(x => x.s && x.s.days >= 14 && x.s.slope >= 0.01)
-    .sort((a, b) => b.s.slope - a.s.slope);
+  // Market value is the cheapest 15% of units, so it also "rises" when cheap listings expire
+  // unsold. Sales from the velocity data separate real demand from thin, expiring markets.
+  const showThin = document.getElementById("riser-thin").checked;
+  const allRisers = Object.entries(inv.risers || {}).map(([id, x]) => ({ id, s: x.s[i] })).filter(x => x.s && x.s.days >= 14 && x.s.slope >= 0.01);
+  const thin = allRisers.filter(x => x.s.dem?.kind === "thin");
+  const risers = allRisers.filter(x => showThin || x.s.dem?.kind !== "thin")
+    .sort((a, b) => (a.s.dem?.kind === "thin") - (b.s.dem?.kind === "thin") || b.s.slope - a.s.slope);
+  const unchecked = allRisers.filter(x => !x.s.dem).length;
+  document.getElementById("riser-note").textContent =
+    (thin.length ? `${thin.length} thin market${thin.length > 1 ? "s" : ""} ${showThin ? "shown" : "hidden"}: few sales, or more listings expiring than selling. ` : "") +
+    (unchecked ? `${unchecked} not checked yet: sales data needs a day of hourly snapshots.` : "");
+  const demCell = d => !d ? `<span class="dim" title="Needs a day of hourly snapshots">–</span>`
+    : d.kind === "real" ? `<span class="call good" title="Sells steadily: at least 2 a day, and most listings that leave are bought">Real</span>`
+    : `<span class="call bad" title="${d.expired != null && d.expired > (d.through ?? 0) ? "More listings expired than sold: the rise is likely cheap listings running out" : "Few sales: the price can move without real demand"}">Thin</span>`;
   document.querySelector("#riser-table tbody").innerHTML = risers.map(({ id, s }) => `
     <tr data-id="${id}"><td>${itemCell(investItem(id))}</td><td class="num">${money(s.now)}</td><td class="num">${pct(s.c7)}</td>
       <td class="num hide-sm">${pct(s.c30)}</td><td class="num">${pct(s.slope, 1)}</td><td class="num hide-sm">${Math.round(s.up * 100)}%</td>
-      <td class="num hide-sm">${s.qty.toLocaleString()}</td></tr>`).join("") ||
-    `<tr><td colspan="7" class="dim">None in this house yet. Needs 14 days of history with prices rising most days.</td></tr>`;
+      <td class="num hide-sm">${s.qty.toLocaleString()}</td>
+      <td class="num">${s.dem ? s.dem.sold.toLocaleString() : `<span class="dim">–</span>`}</td>
+      <td class="num hide-sm">${s.dem?.through != null ? Math.round(s.dem.through * 100) + "%" : `<span class="dim">–</span>`}</td>
+      <td>${demCell(s.dem)}</td></tr>`).join("") ||
+    `<tr><td colspan="10" class="dim">${allRisers.length ? "Only thin markets are rising in this house. Tick Show thin markets to see them." : "None in this house yet. Needs 14 days of history with prices rising most days."}</td></tr>`;
 
   const counts = {};
   for (const { s } of rows) if (s) counts[s.label] = (counts[s.label] || 0) + 1;
@@ -379,7 +394,8 @@ function renderInvest() {
   document.getElementById("invest-asof").textContent = inv.updated ? `research ${inv.updated}` : "";
   document.getElementById("invest-about").innerHTML = `
     <ul class="note">${Object.entries(CALLS).map(([, c]) => `<li><b>${c.text}:</b> ${esc(c.tip)}.</li>`).join("")}
-      <li><b>Confidence</b> (H, M, L) rises with 21+ days of history, 50+ units listed, a Classic reference price, and a call that matches the research.</li>
+      <li><b>Demand:</b> from hourly snapshots, listings that left the house are split into sold, expired and cancelled. <b>Real</b> = at least 2 sold a day and 30%+ of leaving listings bought, with more sold than expired. <b>Thin</b> = anything less. A rise on a thin market is often cheap listings expiring, not buyers, so it never gets a Hold call and thin risers are hidden by default.</li>
+      <li><b>Confidence</b> (H, M, L) rises with 21+ days of history, 50+ units listed, a Classic reference price, a call that matches the research, and real demand.</li>
       <li><b>vs Classic:</b> this price divided by Classic's price at the same point after launch (EU, published estimates). Under 1 means cheaper than Classic was. * = from write-ups, not a scraped price series.</li>
       <li><b>Same point after launch</b> (item detail): Classic's price on the same day after its launch, drawn as ◆ on the chart, and what the same kind of item did after retail launches.</li>
       <li><b>Groups:</b> ${Object.entries(inv.groups || {}).map(([g, t]) => `${esc(GROUP_NAMES[g] || g)}: ${esc(t)}`).join(" ")}</li></ul>
@@ -844,6 +860,7 @@ document.getElementById("gap-route").onchange = renderGaps;
 document.getElementById("mover-house").onchange = renderMovers;
 document.getElementById("invest-house").onchange = renderInvest;
 document.getElementById("invest-group").onchange = renderInvest;
+document.getElementById("riser-thin").onchange = renderInvest;
 document.getElementById("gap-qty").oninput = renderGaps;
 ["craft-house", "craft-selling", "craft-complete"].forEach(id => document.getElementById(id).onchange = renderCraft);
 document.getElementById("craft-min").oninput = renderCraft;

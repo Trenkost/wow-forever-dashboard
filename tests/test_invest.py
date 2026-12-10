@@ -56,6 +56,32 @@ class Signals(unittest.TestCase):
         self.assertIsNone(inv.signals(entry_from([100] * 5, start=TODAY - 20), TODAY))
 
 
+def vrow(day, sold, expired, cancelled=0):
+    return [day, sold, sold * 100, sold, expired, cancelled, sold + expired] + [0] * 13
+
+
+class Demand(unittest.TestCase):
+    def test_real_thin_and_unknown(self):
+        real = inv.demand({"v": [vrow(TODAY, 30, 5), vrow(TODAY - 1, 20, 5)]}, 48, TODAY)
+        self.assertEqual(real["kind"], "real")
+        self.assertEqual(real["sold"], 25.0)
+        self.assertEqual(real["through"], round(50 / 60, 2))
+        # Price "rose" because cheap listings expired: more expired than sold.
+        expiring = inv.demand({"v": [vrow(TODAY, 3, 40)]}, 48, TODAY)
+        self.assertEqual(expiring["kind"], "thin")
+        # Barely sells at all.
+        self.assertEqual(inv.demand({"v": [vrow(TODAY, 1, 0)]}, 48, TODAY)["kind"], "thin")
+        self.assertEqual(inv.demand({}, 48, TODAY)["kind"], "thin")
+        self.assertIsNone(inv.demand({"v": [vrow(TODAY, 30, 0)]}, 10, TODAY))
+
+    def test_thin_demand_turns_hold_into_watch(self):
+        prices = [int(1000 * 1.02 ** i) for i in range(30)]
+        s = inv.signals(entry_from(prices), TODAY)
+        self.assertEqual(inv.label(s, "raid")[0], "hold")
+        s["dem"] = {"kind": "thin"}
+        self.assertEqual(inv.label(s, "raid")[0], "watch")
+
+
 class Build(unittest.TestCase):
     def test_build_tracks_notes_and_finds_risers(self):
         rising = entry_from([int(1000 * 1.03 ** i) for i in range(30)])
@@ -68,6 +94,16 @@ class Build(unittest.TestCase):
         self.assertIsNone(out["items"]["10"]["s"][1])
         self.assertEqual(list(out["risers"]), ["20"])
         self.assertEqual(out["events"][0]["name"], "Raids")
+        self.assertIsNone(out["risers"]["20"]["s"][0]["dem"])  # no velocity coverage given
+
+    def test_build_flags_expiry_driven_riser(self):
+        rising = entry_from([int(1000 * 1.03 ** i) for i in range(30)])
+        rising["v"] = [vrow(TODAY, 1, 50)]
+        history = {0: {"20": {"1": rising}}}
+        out = inv.build(history, 1, [1], TODAY, {"items": []}, {"1": [[TODAY, 24], [TODAY - 1, 24]]})
+        s = out["risers"]["20"]["s"][0]
+        self.assertEqual(s["dem"]["kind"], "thin")
+        self.assertEqual(s["label"], "watch")
 
     def test_shipped_notes_are_valid(self):
         notes = inv.load_notes()
