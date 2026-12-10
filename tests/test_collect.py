@@ -40,5 +40,29 @@ class History(unittest.TestCase):
         self.assertEqual(day[0], 1000 // 24)
 
 
+class Trend(unittest.TestCase):
+    def test_change_and_spark(self):
+        now = 10_000
+        horde = {"h": [[now - 167 + i, 90, 100 + i, 5] for i in range(168)]}
+        alli = {"h": [[now - 24, 0, 200, 1], [now, 0, 220, 1]]}
+        stale = {"h": [[now - 30, 0, 50, 1], [now - 5, 0, 60, 1]]}
+        changes, best, spark = c.item_trend({"114": horde, "111": alli, "117": stale}, [114, 111, 117], now)
+        self.assertEqual(changes[1], 100)              # 200 -> 220 is +10.0%
+        self.assertEqual(changes[0], round((267 / 243 - 1) * 1000))
+        self.assertIsNone(changes[2])                  # last point too old
+        self.assertEqual(best, 0)                      # Horde has the most points
+        self.assertEqual(len(spark), c.SPARK_BUCKETS)
+        self.assertEqual((spark[0], spark[-1]), (0, 99))
+
+    def test_sparse_and_flat(self):
+        now = 500
+        one = {"h": [[now, 0, 10, 1]]}
+        self.assertEqual(c.item_trend({"114": one}, [114], now), [[None], 0, []])
+        flat = {"h": [[now - 100, 0, 10, 1], [now, 0, 10, 1]]}
+        _, _, spark = c.item_trend({"114": flat}, [114], now)
+        self.assertEqual([v for v in spark if v is not None], [50, 50])
+        self.assertIsNone(c.item_trend({}, [114], now))
+
+
 if __name__ == "__main__":
     unittest.main()
