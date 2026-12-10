@@ -659,7 +659,8 @@ def main() -> int:
     # Optional extra: a failure here must never stop the price update.
     try:
         import invest
-        write_json(out / "invest.json", invest.build(history, SHARDS, house_ids, hour // 24, invest.load_notes()))
+        write_json(out / "invest.json", invest.build(history, SHARDS, house_ids, hour // 24, invest.load_notes(),
+                                                   meta.get("velocity")))
     except Exception as e:
         print(f"Investment signals failed: {e}", file=sys.stderr)
 

@@ -32,6 +32,46 @@ RISER_MIN_QTY = 20    # ...and this many units listed on average (ignores thin m
 RISER_MAX = 25
 
 
+# Demand check (velocity rows from velocity.py: [day, sold, value, sure, expired, cancelled, added, ...]).
+# The market value is the average of the cheapest 15% of units, so it also rises when cheap
+# listings expire or are cancelled with nobody buying. Sales tell the two apart.
+DEMAND_DAYS = 7
+DEMAND_MIN_HOURS = 24      # need a day of diffed snapshots before judging demand
+REAL_MIN_SOLD = 2.0        # units sold per day for "real demand"
+REAL_MIN_THROUGH = 0.3     # share of listings that left by selling, not expiring or being pulled
+
+
+def demand(entry: dict, covered_hours: int, today: int) -> dict | None:
+    """Sales vs expiries for one item and house over the last DEMAND_DAYS days.
+
+    sold     units sold per day (a floor: see velocity.py)
+    through  sold / (sold + expired + cancelled): how much of what left the house was bought
+    expired  expired / (sold + expired + cancelled)
+    kind     real (steady sales), thin (few sales or mostly expiries), or None when too
+             little velocity data to say
+    """
+    if covered_hours < DEMAND_MIN_HOURS:
+        return None
+    rows = [r for r in entry.get("v") or [] if r[0] > today - DEMAND_DAYS]
+    sold = sum(r[1] for r in rows)
+    expired = sum(r[4] for r in rows)
+    cancelled = sum(r[5] for r in rows)
+    gone = sold + expired + cancelled
+    per_day = sold * 24 / covered_hours
+    through = sold / gone if gone else None
+    exp_share = expired / gone if gone else None
+    if per_day >= REAL_MIN_SOLD and through is not None and through >= REAL_MIN_THROUGH and sold >= expired:
+        kind = "real"
+    else:
+        kind = "thin"
+    return {"sold": round(per_day, 1), "through": None if through is None else round(through, 2),
+            "expired": None if exp_share is None else round(exp_share, 2), "kind": kind}
+
+
+def covered(coverage: dict | None, house: int, today: int) -> int:
+    return sum(n for d, n in (coverage or {}).get(str(house), []) if d > today - DEMAND_DAYS)
+
+
 def load_notes(path: Path = NOTES_PATH) -> dict:
     return json.loads(path.read_text())
 
@@ -123,11 +163,17 @@ def label(s: dict, group: str) -> tuple[str, str]:
         lab = "hold"
     else:
         lab = "watch"
+    # A rise with few sales, or more expiring than selling, isn't demand: don't call it Hold.
+    dem = s.get("dem")
+    if lab == "hold" and dem and dem["kind"] == "thin":
+        lab = "watch"
     # Confidence: history length, volume, a Classic reference, and agreement with the thesis.
     score = (s["days"] >= 21) + (s["qty"] >= 50) + (s["vsc"] is not None)
     agrees = (group == "avoid" and lab == "avoid") or (
         group != "avoid" and lab in ("accumulate", "hold") and ((s["c7"] or 0) > -0.2))
     score += agrees
+    if dem and dem["kind"] == "real":
+        score += 1
     conf = "high" if score >= 3 else "medium" if score == 2 else "low"
     return lab, conf
 
@@ -139,11 +185,24 @@ def is_riser(s: dict | None) -> bool:
     )
 
 
-def build(history: dict, shards: int, house_ids: list[int], today: int, notes: dict) -> dict:
-    """invest.json: tracked items from the notes plus auto-detected steady risers."""
+def build(history: dict, shards: int, house_ids: list[int], today: int, notes: dict,
+          coverage: dict | None = None) -> dict:
+    """invest.json: tracked items from the notes plus auto-detected steady risers.
+
+    coverage = velocity hours per house and day (meta["velocity"]); without it no
+    demand check is made and risers are listed unchecked.
+    """
+    hours = {h: covered(coverage, h, today) for h in house_ids}
+
+    def with_demand(entry: dict, per: list) -> list:
+        for h, s in zip(house_ids, per):
+            if s:
+                s["dem"] = demand(entry.get(str(h)) or {}, hours[h], today)
+        return per
+
     def per_house(item_id: int, classic=None):
         entry = history[item_id % shards].get(str(item_id)) or {}
-        return [signals(entry.get(str(h)) or {}, today, classic) for h in house_ids]
+        return with_demand(entry, [signals(entry.get(str(h)) or {}, today, classic) for h in house_ids])
 
     items = {}
     for n in notes.get("items", []):
@@ -161,6 +220,8 @@ def build(history: dict, shards: int, house_ids: list[int], today: int, notes: d
                 continue
             per = [signals(entry.get(str(h)) or {}, today) for h in house_ids]
             hits = [s for s in per if is_riser(s)]
+            if hits:
+                with_demand(entry, per)
             if hits:
                 risers.append((max(s["slope"] for s in hits), item_id, per))
     risers.sort(reverse=True)
