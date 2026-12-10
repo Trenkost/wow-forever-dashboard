@@ -135,6 +135,54 @@ def prune_history(entry: dict, now_hour: int) -> None:
         daily.pop(0)
 
 
+SPARK_BUCKETS = 14   # 7-day sparkline: one point per 12 hours
+SPARK_HOURS = 7 * 24
+
+
+def item_trend(entry: dict, house_ids: list[int], now_hour: int) -> list | None:
+    """Small per-item summary so the dashboard can show trends without loading history.
+
+    entry = {house_id: {"h": [[hour, min, market, units], ...], ...}, ...}
+    Returns [changes, spark_house_index, spark] or None when there is no recent history:
+      changes: per house, 24h change in market value in tenths of a percent (24 = +2.4%), or None
+      spark:   SPARK_BUCKETS values scaled 0..99 for the house with the most points in 7 days
+               (None for an empty 12-hour bucket), or [] when fewer than 2 buckets have data
+    """
+    changes, best, best_n = [], None, 0
+    for idx, hid in enumerate(house_ids):
+        hourly = (entry.get(str(hid)) or {}).get("h") or []
+        change = None
+        if hourly and hourly[-1][0] >= now_hour - 3:
+            last = hourly[-1]
+            # Point closest to 24 hours before the latest one, within 3 hours of that.
+            target = last[0] - 24
+            past = min(hourly, key=lambda p: abs(p[0] - target))
+            if abs(past[0] - target) <= 3 and past[2] > 0:
+                change = int(round((last[2] / past[2] - 1) * 1000))
+        changes.append(change)
+        n = sum(1 for p in hourly if p[0] > now_hour - SPARK_HOURS)
+        if n > best_n:
+            best, best_n = idx, n
+    if best is None:
+        return None
+    hourly = entry[str(house_ids[best])]["h"]
+    span = SPARK_HOURS // SPARK_BUCKETS
+    start = now_hour - SPARK_HOURS + 1
+    sums = [[0, 0] for _ in range(SPARK_BUCKETS)]
+    for p in hourly:
+        b = (p[0] - start) // span
+        if 0 <= b < SPARK_BUCKETS:
+            sums[b][0] += p[2]
+            sums[b][1] += 1
+    avg = [s / n if n else None for s, n in sums]
+    have = [v for v in avg if v is not None]
+    spark = []
+    if len(have) >= 2:
+        lo, hi = min(have), max(have)
+        spark = [None if v is None else (int(round((v - lo) / (hi - lo) * 99)) if hi > lo else 50) for v in avg]
+    return [changes, best, spark]
+
+
 # --------------------------------------------------------------------------
 # HTTP
 # --------------------------------------------------------------------------
@@ -410,7 +458,15 @@ def main() -> int:
             for house_entry in entry.values():
                 prune_history(house_entry, hour)
 
+    trends = {}
+    for item_id in latest["items"]:
+        entry = history[int(item_id) % SHARDS].get(item_id)
+        t = item_trend(entry, house_ids, hour) if entry else None
+        if t:
+            trends[item_id] = t
+
     write_json(out / "meta.json", meta)
+    write_json(out / "trends.json", {"houses": house_ids, "hour": hour, "items": trends})
     write_json(out / "latest.json", latest)
     write_json(out / "items.json", items)
     write_json(out / "items_missing.json", missing)
