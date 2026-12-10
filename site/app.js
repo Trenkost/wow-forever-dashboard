@@ -1598,6 +1598,11 @@ async function renderCraft() {
 }
 
 // ---------- wiring ----------
+// Item window: a click outside it (on the dimmed backdrop) closes it, like Esc and Back.
+document.getElementById("detail").addEventListener("click", e => {
+  const d = e.currentTarget, r = d.getBoundingClientRect();
+  if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) d.close();
+});
 // Phones: start with the filters folded so the table is on the first screen.
 if (window.matchMedia?.("(max-width: 700px)").matches) document.getElementById("filters").open = false;
 const tabButtons = document.querySelectorAll('.tabs [role="tab"]');
