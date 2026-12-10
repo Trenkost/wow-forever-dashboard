@@ -27,13 +27,15 @@ async function getJSON(path) {
 async function load() {
   const status = document.getElementById("status");
   try {
-    const [meta, latest, items, trends, invest, market, retailLaunches] = await Promise.all([
+    const [meta, latest, items, trends, invest, market, retailLaunches, variants] = await Promise.all([
       getJSON("data/meta.json"), getJSON("data/latest.json"), getJSON("data/items.json"),
       getJSON("data/trends.json").catch(() => null), // optional: written by newer collector runs
       getJSON("data/invest.json").catch(() => null),  // optional: investment signals
       getJSON("data/market.json").catch(() => null),  // optional: gold traded per day
       getJSON("data/retail_launches.json").catch(() => null),  // optional: retail prices around expansion launches
+      getJSON("data/variants.json").catch(() => null),  // optional: random-suffix variants ("of the Bear")
     ]);
+    state.variants = variants;
     state.meta = meta; state.latest = latest; state.items = items; state.trends = trends; state.invest = invest; state.market = market;
     state.retailLaunches = retailLaunches;
   } catch (e) {
@@ -58,6 +60,7 @@ async function load() {
       chg, spark: t && t[2].length ? t[2] : null, sparkHouse,
     };
   });
+  state.rowsAll.push(...variantRows(tIdx));
   if (!state.rowsAll.length) {
     status.textContent = state.meta.status ? `Waiting: ${state.meta.status}.` : "No listings in the last scan.";
     return;
@@ -67,6 +70,67 @@ async function load() {
   initFilters(); renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket();
   // Market-wide heatmap loads on its own so it never delays the prices.
   getJSON("data/heatmap.json").then(hm => { state.heat = hm; renderMarketHeat(); }).catch(() => renderMarketHeat());
+}
+
+// ---------- random-suffix variants ----------
+// variants.json: items {"<item>:<bonus>": per-house stats like latest.json}, trends likewise,
+// names {bonus: [suffix, [stat names]]}. Each variant is a row of its own, named after its base item.
+const isVariant = id => typeof id === "string" && id.includes(":");
+const baseOf = id => isVariant(id) ? +id.split(":")[0] : id;
+const bonusOf = id => isVariant(id) ? +id.split(":")[1] : null;
+const toId = s => String(s).includes(":") ? String(s) : +s;  // data-* attributes back to row ids
+function suffixOf(id) {
+  const n = state.variants?.names?.[bonusOf(id)];
+  return n ? n[0] : `(bonus ${bonusOf(id)})`;
+}
+function variantRows(tIdx) {
+  const v = state.variants;
+  if (!v?.items) return [];
+  // variants.json may list houses in its own order: map them onto latest.json's.
+  const vIdx = state.allHouses.map(h => (v.houses || []).indexOf(h.id));
+  const byBase = {};
+  for (const key of Object.keys(v.items)) (byBase[baseOf(key)] ||= []).push(key);
+  const rows = [];
+  for (const [base, keys] of Object.entries(byBase)) {
+    const info = state.items[base];
+    const counts = {};
+    keys.forEach(k => { const n = suffixOf(k); counts[n] = (counts[n] || 0) + 1; });
+    for (const key of keys) {
+      const per = vIdx.map(i => i >= 0 ? v.items[key][i] : null);
+      const t = v.trends?.[key];
+      const chg = state.allHouses.map((h, i) => (t && tIdx[i] >= 0 && vIdx[i] >= 0 && t[0][vIdx[i]] != null) ? t[0][vIdx[i]] / 10 : null);
+      const sfx = suffixOf(key), dup = counts[sfx] > 1 ? ` · #${bonusOf(key)}` : "";
+      rows.push({
+        id: key, base: +base, bonus: bonusOf(key), suffix: sfx + dup, per, units: per.reduce((s, p) => s + (p ? p[3] : 0), 0),
+        name: `${info ? info[0] : `Item ${base}`} ${sfx}${dup}`, quality: info ? info[1] : "COMMON", icon: info ? info[4] : "",
+        cls: info ? info[2] || "" : "", sub: info ? info[3] || "" : "",
+        chg, spark: t && t[2].length ? t[2] : null, sparkHouse: t ? state.allHouses.find(h => vIdx[h.idx] === t[1]) : null,
+      });
+    }
+  }
+  return rows;
+}
+// Base item window: every suffix it is listed with, cheapest market value first, each opening its own window.
+function variantsPanel(id) {
+  const rows = state.rowsAll.filter(x => x.base === id).map(maskRow).filter(x => x.units);
+  if (!rows.length) return "";
+  const best = r => Math.min(...state.houses.map(h => r.per[h.idx]?.[1] ?? Infinity));
+  rows.sort((a, b) => best(a) - best(b));
+  const stats = r => (state.variants?.names?.[r.bonus]?.[1] || []).join(", ");
+  return `<section class="panel detail-wide">
+    <h3 class="panel-head">Suffix variants · ${rows.length} <span>each tracked on its own · click to open</span></h3>
+    <div class="scroll"><table class="grid variants"><thead><tr><th>Suffix</th><th class="hide-sm">Adds</th>${state.houses.map(h => `<th class="num" title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)}</th><th class="num hide-sm">Qty</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(r => `<tr data-open="${r.id}" tabindex="0"><td class="q-${esc(r.quality)}">${esc(r.suffix)}</td><td class="dim hide-sm">${esc(stats(r))}</td>${state.houses.map(h => {
+      const p = r.per[h.idx];
+      return p ? `<td class="num">${money(p[1])}</td><td class="num dim hide-sm">${p[3].toLocaleString()}</td>` : `<td class="num dim">–</td><td class="num dim hide-sm">–</td>`;
+    }).join("")}</tr>`).join("")}</tbody></table></div>
+    <p class="note">Market value per suffix. The ${esc(state.items[id]?.[0] || "item")} prices above combine every suffix.</p></section>`;
+}
+// Variant window: what the suffix adds, above the base item's own tooltip.
+function suffixNote(id) {
+  const n = state.variants?.names?.[bonusOf(id)];
+  const stats = n?.[1]?.length ? `+ ${n[1].join(", + ")}` : "Stats not in our suffix table yet";
+  return `<div class="tl tl-sp">${esc(suffixOf(id))}: ${esc(stats)}</div><div class="tl tl-i">Suffix amounts scale with item level; Wowhead shows the exact roll.</div>`;
 }
 
 // ---------- formatting ----------
@@ -554,9 +618,10 @@ function renderGaps() {
 
 // ---------- item detail ----------
 async function history(id) {
-  const shard = id % (state.meta.shards || 64);
-  if (!state.shards[shard]) state.shards[shard] = getJSON(`data/history/${shard}.json`).catch(() => ({}));
-  return (await state.shards[shard])[id] || {};
+  const shard = baseOf(id) % (state.meta.shards || 64);
+  const dir = isVariant(id) ? "vhistory" : "history", k = `${dir}/${shard}`;
+  if (!state.shards[k]) state.shards[k] = getJSON(`data/${k}.json`).catch(() => ({}));
+  return (await state.shards[k])[id] || {};
 }
 // In-game tooltip text (collector/tooltips.py), loaded on first use: binding, stats, effects, levels, flavour.
 let tooltipsP = null;
@@ -566,30 +631,33 @@ async function renderTooltip(id, wiki) {
   tooltipsP ||= getJSON("data/tooltips.json").catch(() => ({}));
   const tips = await tooltipsP;
   if (state.detailId !== id) return;
-  const t = tips[id];
+  const t = tips[baseOf(id)];
   const lines = t?.l || [];
+  const sfx = isVariant(id) ? suffixNote(id) : "";
   const line = ([k, text]) => {
     const cols = String(text).split("\t");
     const inner = cols.length > 1 ? `<span>${esc(cols[0])}</span><span>${esc(cols[1])}</span>` : esc(text);
     return `<div class="tl tl-${esc(k)}${cols.length > 1 ? " two" : ""}">${k === "f" ? `“${inner}”` : inner}</div>`;
   };
   if (!lines.length) {
-    el.innerHTML = `<p class="note">No in-game description in Blizzard's Forever item data for this item yet. <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">See it on Wowhead ↗</a></p>`;
+    el.innerHTML = sfx + `<p class="note">No in-game description in Blizzard's Forever item data for this item yet. <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">See it on Wowhead ↗</a></p>`;
     return;
   }
-  el.innerHTML = lines.map(line).join("") +
+  el.innerHTML = sfx + lines.map(line).join("") +
     (t.s === "u" ? `<p class="note">Blizzard's Forever item data has no record of this item; levels from Umbral Market. <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">Full tooltip on Wowhead ↗</a></p>` : "");
 }
 // Wowhead's WoW Forever database: item pages describe the item as it exists in Forever.
-const wikiUrl = id => `https://www.wowhead.com/forever/item=${encodeURIComponent(id)}`;
+const wikiUrl = id => `https://www.wowhead.com/forever/item=${baseOf(id)}${isVariant(id) ? `?bonus=${bonusOf(id)}` : ""}`;
 
 async function openDetail(id) {
   state.detailId = id;
   const raw = state.rows.find(x => x.id === id) || state.rowsAll.find(x => x.id === id);
   if (!raw) return;
   const r = maskRow(raw);
-  const info = state.items[id];
+  const info = state.items[baseOf(id)];
   const sub = info ? [info[2], info[3]].filter(Boolean).join(" · ") : "Name not in Blizzard's Forever item data yet";
+  const baseRow = isVariant(id) ? state.rowsAll.find(x => x.id === baseOf(id)) : null;
+  const idText = isVariant(id) ? `${baseOf(id)} · suffix bonus ${bonusOf(id)}` : id;
   const stats = state.houses.map(h => {
     const p = r.per[h.idx];
     return `<div class="stat"><div class="label"><span title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)} <span class="dim">${esc(houseSource(h).split(" · ").slice(0, 2).join(" · "))}</span></span><span class="dim">${Math.round(h.cut * 100)}% cut</span></div>
@@ -606,8 +674,9 @@ async function openDetail(id) {
   body.innerHTML = `
     <div class="detail-head"><a class="wiki-icon" href="${wiki}" target="_blank" rel="noopener noreferrer" title="Open ${esc(r.name)} on Wowhead (WoW Forever database)" aria-label="Open ${esc(r.name)} on Wowhead, WoW Forever database, in a new tab">${r.icon ? `<img src="${esc(r.icon)}" alt="">` : `<span class="noicon"></span>`}</a>
       <div><h2 id="detail-title" class="q-${esc(r.quality)}">${esc(r.name)}</h2>
-        <div class="meta">${id}${sub ? " · " + esc(sub) : ""} · ${units.toLocaleString()} units in <span class="market-tag-inline" title="${esc(state.houses.map(houseTitle).join("\n"))}">${esc(marketLabel())}</span> · <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">Wowhead ↗</a></div></div>
+        <div class="meta">${idText}${sub ? " · " + esc(sub) : ""} · ${units.toLocaleString()} units in <span class="market-tag-inline" title="${esc(state.houses.map(houseTitle).join("\n"))}">${esc(marketLabel())}</span> · <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">Wowhead ↗</a></div></div>
       <span style="margin-left:auto">${starBtn(id)}</span></div>
+    ${isVariant(id) ? `<p class="note variant-back">This suffix only. <a href="#" data-open="${baseOf(id)}">All ${esc(baseRow?.name || info?.[0] || "variants")} listings, every suffix ›</a></p>` : ""}
     <div class="item-tip" id="item-tip" aria-label="In-game tooltip"></div>
     <div class="stat-row">${stats}</div>
     ${investNote(id)}
@@ -632,6 +701,7 @@ async function openDetail(id) {
         ${flipCalc(r)}
       </section>
     </div>
+    ${isVariant(id) ? "" : variantsPanel(id)}
     <section class="panel detail-wide">
       <h3 class="panel-head">Current listings <span>cheapest first</span></h3>
       <div id="listings"><p class="note">Loading…</p></div>
@@ -651,7 +721,9 @@ async function openDetail(id) {
         </div>
         <div id="heat"><p class="note">Loading…</p></div>
       </section>`;
-  document.getElementById("detail").showModal();
+  const dlg = document.getElementById("detail");
+  if (!dlg.open) dlg.showModal();  // switching from a base item to one of its suffixes reuses the open window
+  body.scrollTop = 0; dlg.scrollTop = 0;
   renderTooltip(id, wiki);
   // Opening another item while this one's history loads must not wire this item's chart to that window.
   const token = state.detailToken = (state.detailToken || 0) + 1;
@@ -1529,7 +1601,7 @@ function acRender() {
     const listed = r.per.map((p, k) => p ? [p[1], state.allHouses[k]] : null).filter(Boolean).sort((a, b) => a[0] - b[0]);
     const icon = r.icon ? `<img src="${esc(r.icon)}" alt="" loading="lazy">` : `<span class="noicon"></span>`;
     return `<li id="ac-${i}" role="option" data-ac="${r.id}" aria-selected="${i === acActive}">
-      ${icon}<span class="ac-name q-${esc(r.quality)}">${esc(r.name)}</span><span class="dim">${r.id}</span>
+      ${icon}<span class="ac-name q-${esc(r.quality)}">${esc(r.name)}</span><span class="dim">${isVariant(r.id) ? `${r.base}·${r.bonus}` : r.id}</span>
       <span class="ac-price">${listed.length ? `${money(listed[0][0])} <span class="dim">${esc(listed[0][1].name[0])}</span>` : "–"}</span>
       <span class="dim ac-qty">${r.units.toLocaleString()}</span></li>`;
   }).join("");
@@ -1563,7 +1635,7 @@ acInput.addEventListener("keydown", e => {
 // mousedown, not click: picking must happen before the input's blur closes the list.
 acList.addEventListener("mousedown", e => {
   const li = e.target.closest("[data-ac]");
-  if (li) { e.preventDefault(); acPick(+li.dataset.ac); }
+  if (li) { e.preventDefault(); acPick(toId(li.dataset.ac)); }
 });
 document.getElementById("metric").addEventListener("change", e => { state.metric = +e.target.value; renderPrices(); renderWatch(); });
 document.getElementById("more").onclick = () => { state.shown += 200; renderPrices(); };
@@ -1600,7 +1672,7 @@ document.getElementById("craft-min").oninput = renderCraft;
 document.addEventListener("click", e => {
   const star = e.target.closest("[data-star]");
   if (star) {
-    const id = +star.dataset.star;
+    const id = toId(star.dataset.star);
     state.watch.has(id) ? state.watch.delete(id) : state.watch.add(id);
     localStorage.setItem("watch", JSON.stringify([...state.watch]));
     document.querySelectorAll(`[data-star="${id}"]`).forEach(s => s.outerHTML = starBtn(id));
@@ -1653,7 +1725,16 @@ document.addEventListener("click", e => {
     return;
   }
   const tr = e.target.closest("tbody tr[data-id], [data-open]");
-  if (tr && !e.target.closest("#detail")) openDetail(+(tr.dataset.id || tr.dataset.open));
+  if (tr && (!e.target.closest("#detail") || tr.matches("[data-open]"))) {
+    e.preventDefault();
+    openDetail(toId(tr.dataset.id || tr.dataset.open));
+  }
+});
+
+// Keyboard: Enter on a focusable row that opens an item (the suffix list in the item window).
+document.addEventListener("keydown", e => {
+  const row = e.key === "Enter" && e.target.closest?.("[data-open][tabindex]");
+  if (row) { e.preventDefault(); openDetail(toId(row.dataset.open)); }
 });
 
 load();
