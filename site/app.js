@@ -576,14 +576,10 @@ function drawChart(hist, range) {
   const t1 = Math.max(...withLead.map(p => p.t), span ? Date.now() / 1000 : -Infinity);
   const t0 = span ? t1 - span : Math.min(...all.map(p => p.t));
   // Prices sit far from zero, so the axis spans the data (padded) with round steps instead of starting at 0.
-<<<<<<< HEAD
   // Classic on the same day after its own launch, placed on Forever's timeline.
   const ref = classicRef(state.detailId).filter(p => p.t >= t0 - 86400 && p.t <= t1 + 86400);
-  const vals = all.map(p => p.mkt).concat(ref.map(p => p.mkt));
+  const vals = withLead.map(p => p.mkt).concat(ref.map(p => p.mkt));
   const vMin = Math.min(...vals), vMax = Math.max(...vals);
-=======
-  const vMin = Math.min(...withLead.map(p => p.mkt)), vMax = Math.max(...withLead.map(p => p.mkt));
->>>>>>> origin/main
   const step = niceStep(((vMax - vMin) || vMax || 1) * 1.2 / 4);
   const yMin = Math.max(0, Math.floor((vMin - step * 0.3) / step) * step);
   const yMax = Math.ceil((vMax + step * 0.3) / step) * step;
