@@ -71,3 +71,50 @@ class Umbral(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+import json as _json
+import collect as _collect
+
+
+class UmbralTooltip(unittest.TestCase):
+    PAYLOAD = {"id": 13127, "src": "client", "lines": [
+        {"t": "Item Level 32", "c": "y"}, {"t": "Binds when equipped"}, {"t": "Head", "r": "Mail"},
+        {"t": "182 Armor"}, {"t": "+4 Strength"}, {"t": "Durability 70 / 70"}, {"t": "Requires Level 27"},
+        {"t": "Equip: Improves your chance to hit by 1%.", "c": "g"}, {"k": "hr", "t": "-"},
+        {"t": "“Cold to the touch.”", "k": "desc"}, {"k": "money", "t": "Sell Price:", "m": 3021}]}
+
+    def test_maps_lines_to_kinds(self):
+        lines, est = t.from_umbral_tooltip(self.PAYLOAD)
+        self.assertTrue(est)
+        self.assertEqual(lines, [["i", "Item Level 32"], ["b", "Binds when equipped"], ["t", "Head\tMail"],
+                                 ["s", "182 Armor"], ["s", "+4 Strength"], ["i", "Durability 70 / 70"],
+                                 ["r", "Requires Level 27"], ["sp", "Equip: Improves your chance to hit by 1%."],
+                                 ["f", "Cold to the touch."]])
+        dmg, _ = t.from_umbral_tooltip({"src": "api", "lines": [{"t": "133 - 200 Damage", "r": "Speed 3.40"}]})
+        self.assertEqual(dmg, [["s", "133 - 200 Damage\tSpeed 3.40"]])
+
+    def test_fill_skips_blizzard_items_caps_and_retries_later(self):
+        tips = {"1": {"l": [["i", "x"]], "s": "b"}, "2": {"l": [["r", "Requires Level 5"]], "s": "u"}}
+        calls = []
+
+        def get(url, headers, retries=1, timeout=30):
+            item = int(url.split("/")[-2])
+            calls.append(item)
+            if item == 3:
+                raise _collect.HTTPError(404, url)
+            return _json.dumps(self.PAYLOAD).encode(), {}
+        n = _collect.fill_umbral_tooltips(tips, {1, 2, 3, 4}, 10 ** 7, 2, sleep=lambda s: None, get=get)
+        self.assertEqual((n, calls), (1, [2, 3]))
+        self.assertEqual((tips["2"]["s"], tips["2"]["e"]), ("ut", 1))
+        self.assertEqual(tips["3"], {"l": [], "s": "n", "ut": 10 ** 7})
+        calls.clear()
+        _collect.fill_umbral_tooltips(tips, {1, 2, 3, 4}, 10 ** 7 + 1000, 5, sleep=lambda s: None, get=get)
+        self.assertEqual(calls, [4])   # 2 done, 3 waits a week
+
+    def test_fill_stops_on_server_errors(self):
+        def get(url, headers, retries=1, timeout=30):
+            raise _collect.HTTPError(503, url)
+        tips = {}
+        self.assertEqual(_collect.fill_umbral_tooltips(tips, {5, 6}, 10 ** 7, 5, sleep=lambda s: None, get=get), 0)
+        self.assertEqual(tips, {})
