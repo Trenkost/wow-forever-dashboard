@@ -1,0 +1,138 @@
+import sys, tempfile, unittest
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "collector"))
+import velocity as v
+import crafting as cr
+
+SOLD, VALUE, SURE, EXPIRED, CANCELLED, ADDED = range(6)
+SELL0 = 6
+CUT0 = 6 + v.N_SELL
+
+
+def com(aid, item, price, qty, tl="LONG"):
+    return {"id": aid, "item": {"id": item}, "unit_price": price, "quantity": qty, "time_left": tl}
+
+
+def gear(aid, item, buyout, tl="LONG"):
+    return {"id": aid, "item": {"id": item}, "buyout": buyout, "quantity": 1, "time_left": tl}
+
+
+class Diff(unittest.TestCase):
+    def run_two(self, first, second, gap=1):
+        s0, f0 = v.diff(None, v.compact(first), 100)
+        self.assertEqual(f0, {})
+        return v.diff(s0, v.compact(second), 100 + gap)
+
+    def test_commodity_rules(self):
+        first = [
+            com(1, 5, 10, 20),                # shrinks to 7: 13 sold for certain
+            com(2, 5, 12, 5, "VERY_LONG"),    # vanishes, at/below cheapest survivor (10)? no, 12 > 10
+            com(3, 5, 9, 4),                  # vanishes, cheaper than survivor: sold
+            com(4, 5, 30, 5, "SHORT"),        # vanishes from SHORT: expired
+            com(5, 6, 50, 2, "MEDIUM"),       # vanishes from MEDIUM: expired
+        ]
+        second = [com(1, 5, 10, 7), com(6, 5, 11, 3)]
+        state, flows = self.run_two(first, second)
+        f = flows[5]
+        self.assertEqual(f[SOLD], 13 + 4)
+        self.assertEqual(f[VALUE], 13 * 10 + 4 * 9)
+        self.assertEqual(f[SURE], 13)
+        self.assertEqual(f[EXPIRED], 5)
+        self.assertEqual(f[CANCELLED], 5)
+        self.assertEqual(f[ADDED], 3)
+        self.assertEqual(flows[6][EXPIRED], 2)
+        self.assertEqual(state[6][5], 101)          # first seen this hour
+        self.assertEqual(state[1][5], -1)           # first seen unknown (before tracking)
+
+    def test_gear_rules(self):
+        first = [gear(1, 7, 1000), gear(2, 7, 1200), gear(3, 7, 900_000), gear(4, 8, 500)]
+        # 1 sells; 2 reposted cheaper as 9; 3 is an outlier (> 3x median) so cancelled; 4 sells
+        second = [gear(9, 7, 1100)]
+        _, flows = self.run_two(first, second)
+        self.assertEqual(flows[7][SOLD], 1)          # only auction 1 (1000 is not above 1100)
+        self.assertEqual(flows[7][CANCELLED], 2)
+        self.assertEqual(flows[8][SOLD], 1)
+
+    def test_time_to_sell_and_undercut(self):
+        s, _ = v.diff(None, v.compact([com(1, 5, 50, 10)]), 100)
+        # Hour 101: a new cheapest listing appears and is watched.
+        s, _ = v.diff(s, v.compact([com(1, 5, 50, 10), com(2, 5, 40, 10)]), 101)
+        self.assertEqual(s[2][6], 1)
+        # Hour 103: undercut by a newer listing at 35 (2 hours after posting).
+        s, f = v.diff(s, v.compact([com(1, 5, 50, 10), com(2, 5, 40, 10), com(3, 5, 35, 10)]), 103)
+        self.assertEqual(f[5][CUT0 + v.hist_index(2)], 1)
+        self.assertEqual(s[2][6], 0)
+        # Hour 104: listing 3 sells (gone with time left, cheapest); 3 sold in 1 hour.
+        s, f = v.diff(s, v.compact([com(1, 5, 50, 10), com(2, 5, 40, 10)]), 104)
+        self.assertEqual(f[5][SOLD], 10)
+        self.assertEqual(f[5][SELL0 + v.hist_index(1)], 1)
+        self.assertEqual(f[5][CUT0 + v.N_CUT - 1], 1)  # it left without being undercut
+
+    def test_rows_coverage_and_cache(self):
+        e = {}
+        flow = [1] * (v.ROW_LEN - 1)
+        v.merge_rows(e, 10, flow)
+        v.merge_rows(e, 10, flow)
+        v.merge_rows(e, 11, flow)
+        self.assertEqual(e["v"][0][:3], [10, 2, 2])
+        v.merge_rows(e, 10 + v.KEEP_DAYS, flow)
+        self.assertEqual([r[0] for r in e["v"]], [11, 18])
+        cov = {}
+        v.add_coverage(cov, 114, 10)
+        v.add_coverage(cov, 114, 10)
+        self.assertEqual(cov, {"114": [[10, 2]]})
+        with tempfile.TemporaryDirectory() as d:
+            p = str(Path(d) / "c.json.gz")
+            cache = {114: {"hour": 5, "lm": "x", "state": {7: [1, 2, 3, 2, 1, -1, 0]}}}
+            v.save_cache(p, cache)
+            self.assertEqual(v.load_cache(p), cache)
+        self.assertEqual(v.load_cache(None), {})
+
+    def test_snapshot_hour(self):
+        self.assertEqual(v.snapshot_hour("Thu, 10 Dec 2026 15:29:51 GMT", 0), 1796916591 // 3600)
+        self.assertEqual(v.snapshot_hour(None, 42), 42)
+
+
+class Crafting(unittest.TestCase):
+    def test_ladder_and_buy_cost(self):
+        lad = cr.ladders([com(1, 5, 10, 3), com(2, 5, 10, 2), com(3, 5, 20, 10), gear(4, 6, 500)])
+        self.assertEqual(lad[5], [[10, 5, 2], [20, 10, 1]])
+        self.assertEqual(lad[6], [[500, 1, 1]])
+        self.assertEqual(cr.buy_cost(lad[5], 7), 5 * 10 + 2 * 20)
+        self.assertIsNone(cr.buy_cost(lad[5], 16))
+
+    def test_calc_recipe_profit_and_make(self):
+        # Product 100 sells at 1000 (we list at 999); reagent 5: 2 per craft from a thin book.
+        lad = {100: [[1000, 4, 4]], 5: [[100, 6, 1], [450, 100, 1]]}
+        rec = ["Thing", "Tailoring", 100, 1.0, [[5, 2]]]
+        row = cr.calc_recipe(rec, lad, {}, 0.05, 10.0, False)
+        cost, sell, profit, spd, make, make_profit, flags = row
+        self.assertEqual((cost, sell, profit, flags), (200, int(999 * 0.95), int(999 * 0.95) - 200, 0))
+        # Crafts 1-3 use 100c reagents; craft 4 needs 2 at 450 (900) > 949 sale? 949 > 900, still pays;
+        # craft 5 also 900. Capped by 10 sold/day -> 10 crafts, each paying.
+        self.assertEqual(make, 10)
+        self.assertEqual(make_profit, 10 * sell - cr.buy_cost(lad[5], 20))
+        # A pricier second tier stops it after 3 crafts.
+        lad[5] = [[100, 6, 1], [600, 100, 1]]
+        self.assertEqual(cr.calc_recipe(rec, lad, {}, 0.05, 10.0, False)[4], 3)
+
+    def test_calc_flags_and_exclusions(self):
+        rec = ["Thing", "Tailoring", 100, 1.0, [[5, 2], [2320, 1]]]
+        self.assertIsNone(cr.calc_recipe(rec, {}, {}, 0.05, 1.0, True))           # bind on pickup
+        self.assertIsNone(cr.calc_recipe(["Ench", "Enchanting", None, 1.0, [[5, 1]]], {}, {}, 0.05, 1.0, False))
+        row = cr.calc_recipe(rec, {5: [[10, 5, 1]]}, {2320: 10}, 0.05, None, False)
+        self.assertEqual(row[0], 30)                     # 2 x 10 + vendor thread 10
+        self.assertEqual(row[6], 2 | 4)                  # product not listed, no sales data
+        self.assertIsNone(row[2])
+
+    def test_parse_recipe(self):
+        data = {"name": "Bolt of Linen Cloth", "crafted_item": {"id": 2996, "name": "Bolt of Linen Cloth"},
+                "reagents": [{"reagent": {"id": 2589, "name": "Linen Cloth"}, "quantity": 2}],
+                "crafted_quantity": {"value": 1.0}}
+        rec, names = cr.parse_recipe(data, "Tailoring")
+        self.assertEqual(rec, ["Bolt of Linen Cloth", "Tailoring", 2996, 1.0, [[2589, 2]]])
+        self.assertEqual(names[2589], "Linen Cloth")
+
+
+if __name__ == "__main__":
+    unittest.main()
