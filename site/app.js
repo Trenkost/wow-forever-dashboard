@@ -247,13 +247,26 @@ function rerenderAll() {
   if (d.open && state.detailId != null) openDetail(state.detailId);
 }
 function swatch(h) { return `<span class="sw" style="background:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"></span>`; }
-function starBtn(id) {
+function starBtn(id, big) {
   const on = state.watch.has(id);
+  if (big) return `<button class="star star-big ${on ? "on" : ""}" data-star="${id}" data-big="1" aria-pressed="${on}" title="${on ? "Remove from" : "Add to"} watchlist (F3)">${on ? "★ On watchlist" : "☆ Add to watchlist"}</button>`;
   return `<button class="star ${on ? "on" : ""}" data-star="${id}" aria-label="${on ? "Remove from" : "Add to"} watchlist">${on ? "★" : "☆"}</button>`;
 }
 
 // Largest market-value gap between two houses that can trade: Horde or Alliance with Blackwater,
 // never Horde with Alliance. A fraction (0.2 = 20%), or null with no tradeable pair listed.
+// Same-house flips by house id (spreads.json): the set of item ids, plus each suffix's base item.
+function sameHouseFlips() {
+  if (state.flipSets?.src === state.spreads) return state.flipSets.map;
+  const map = new Map();
+  for (const [hid, d] of Object.entries(state.spreads?.items || {})) {
+    const set = new Set();
+    for (const row of [...(d?.under || []), ...(d?.bids || [])]) { const id = toId(row[0]); set.add(id); set.add(baseOf(id)); }
+    map.set(+hid, set);
+  }
+  state.flipSets = { src: state.spreads, map };
+  return map;
+}
 function tradeSpread(r) {
   let best = null;
   for (const a of state.houses) for (const b of state.houses) {
@@ -333,9 +346,9 @@ function filteredRows() {
 
 // ---------- research filters ----------
 const QUALITY_RANK = { POOR: 0, COMMON: 1, UNCOMMON: 2, RARE: 3, EPIC: 4, LEGENDARY: 5, ARTIFACT: 6, HEIRLOOM: 6 };
-const FILTER_IDS = ["f-house", "f-class", "f-sub", "f-quality", "f-all", "f-pmin", "f-pmax", "f-qmin", "f-qmax", "f-lmin", "f-cmin", "f-cmax", "f-spread"];
+const FILTER_IDS = ["f-house", "f-class", "f-sub", "f-quality", "f-all", "f-pmin", "f-pmax", "f-qmin", "f-qmax", "f-lmin", "f-cmin", "f-cmax", "f-spread", "f-flip"];
 const PRESETS = {
-  flip: { "f-spread": 15, "f-qmin": 5 },
+  flip: { "f-flip": true },
   rising: { "f-cmin": 5, "f-qmin": 3 },
   falling: { "f-cmax": -5, "f-qmin": 3 },
   thin: { "f-qmax": 3 },
@@ -388,6 +401,12 @@ function filterTests() {
   }
   const spread = fNum("f-spread");
   if (spread != null) tests.push(r => (tradeSpread(r) ?? -1) * 100 >= spread);
+  // Flippable: a 15%+ gap between houses that can trade with 5+ listed, or a same-house flip
+  // (a gear bid well under market value, or a cheap layer of listings) in a house shown.
+  if (fVal("f-flip")) {
+    const fl = sameHouseFlips(), ids = priceHouses().filter(h => hi == null || h.idx === hi).map(h => h.id);
+    tests.push(r => ((tradeSpread(r) ?? -1) >= 0.15 && (qty(r) ?? 0) >= 5) || ids.some(id => fl.get(id)?.has(r.id)));
+  }
   return tests;
 }
 function fillSubtypes() {
@@ -800,7 +819,7 @@ async function openDetail(id) {
     <div class="detail-head"><a class="wiki-icon" href="${wiki}" target="_blank" rel="noopener noreferrer" title="Open ${esc(r.name)} on Wowhead (WoW Forever database)" aria-label="Open ${esc(r.name)} on Wowhead, WoW Forever database, in a new tab">${r.icon ? `<img src="${esc(r.icon)}" alt="">` : `<span class="noicon"></span>`}</a>
       <div><h2 id="detail-title" class="q-${esc(r.quality)}">${esc(r.name)}</h2>
         <div class="meta">${idText}${sub ? " · " + esc(sub) : ""} · ${units.toLocaleString()} units in <span class="market-tag-inline" title="${esc(state.houses.map(houseTitle).join("\n"))}">${esc(marketLabel())}</span> · <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">Wowhead ↗</a></div></div>
-      <span style="margin-left:auto">${starBtn(id)}</span></div>
+      <span class="detail-star">${starBtn(id, true)}</span></div>
     ${isVariant(id) ? `<p class="note variant-back">This suffix only. <a href="#" data-open="${baseOf(id)}">All ${esc(baseRow?.name || info?.[0] || "variants")} listings, every suffix ›</a></p>` : ""}
     <div class="item-tip" id="item-tip" aria-label="In-game tooltip"></div>
     <div class="stat-row">${stats}</div>
@@ -1821,7 +1840,7 @@ document.addEventListener("click", e => {
     const id = toId(star.dataset.star);
     state.watch.has(id) ? state.watch.delete(id) : state.watch.add(id);
     localStorage.setItem("watch", JSON.stringify([...state.watch]));
-    document.querySelectorAll(`[data-star="${id}"]`).forEach(s => s.outerHTML = starBtn(id));
+    document.querySelectorAll(`[data-star="${id}"]`).forEach(s => s.outerHTML = starBtn(id, s.dataset.big));
     renderWatch();
     return;
   }
