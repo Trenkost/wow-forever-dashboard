@@ -10,6 +10,7 @@ const state = {
   meta: null, latest: null, items: {}, houses: [], rows: [],
   sort: { key: "units", dir: -1 }, metric: 1, shown: 100,
   shards: {}, watch: new Set(JSON.parse(localStorage.getItem("watch") || "[]")),
+  chartHidden: new Set(JSON.parse(localStorage.getItem("chartHidden") || "[]")), // house ids (as strings) and "classic"
   profs: new Set(JSON.parse(localStorage.getItem("profs") || "[]")), craft: null,
 };
 
@@ -462,7 +463,7 @@ async function openDetail(id) {
       <section class="panel">
         <h3 class="panel-head">Market value by house <span>hover for values</span></h3>
         <div class="chart-controls">
-          <div class="legend">${state.houses.map(h => `<span><i style="border-color:${HOUSE_STYLE[h.name]?.color};${HOUSE_STYLE[h.name]?.dash ? "border-top-style:dashed" : ""}"></i>${esc(h.name)}</span>`).join("")}</div>
+          <div class="legend" role="group" aria-label="Show houses">${state.houses.map(h => `<button class="toggle" data-series="${h.id}" aria-pressed="${!state.chartHidden.has(String(h.id))}"><i style="border-color:${HOUSE_STYLE[h.name]?.color};${HOUSE_STYLE[h.name]?.dash ? "border-top-style:dashed" : ""}"></i>${esc(h.name)}</button>`).join("")}${classicRef(id).length ? `<button class="toggle" data-series="classic" aria-pressed="${!state.chartHidden.has("classic")}"><i class="classic-key"></i>Classic</button>` : ""}</div>
           <div class="seg" role="group" aria-label="Range">${["1d", "7d", "14d", "All"].map((k, i) => `<button class="fk" data-range="${k}" aria-pressed="${i === 1}">${k}</button>`).join("")}</div>
         </div>
         <div class="chart-wrap" id="chart"></div>
@@ -477,12 +478,22 @@ async function openDetail(id) {
   const hist = await history(id);
   document.getElementById("velocity").innerHTML = velocityPanel(hist);
   document.getElementById("listings").innerHTML = listingsPanel(hist, r);
-  const draw = range => drawChart(hist, range);
+  let range = "7d";
+  const draw = () => drawChart(hist, range);
   body.querySelectorAll("[data-range]").forEach(b => b.onclick = () => {
     body.querySelectorAll("[data-range]").forEach(x => x.setAttribute("aria-pressed", x === b));
-    draw(b.dataset.range);
+    range = b.dataset.range;
+    draw();
   });
-  draw("7d");
+  // House (and Classic) toggles: hidden series leave the chart, tooltip and table, and the axis rescales.
+  body.querySelectorAll("[data-series]").forEach(b => b.onclick = () => {
+    const k = b.dataset.series, on = state.chartHidden.has(k);
+    on ? state.chartHidden.delete(k) : state.chartHidden.add(k);
+    b.setAttribute("aria-pressed", on);
+    localStorage.setItem("chartHidden", JSON.stringify([...state.chartHidden]));
+    draw();
+  });
+  draw();
 }
 
 // Classic reference points for an item, as chart points on Forever's timeline.
@@ -562,11 +573,16 @@ function seriesFor(hist, range) {
 
 function drawChart(hist, range) {
   const el = document.getElementById("chart");
-  const series = seriesFor(hist, range);
+  const series = seriesFor(hist, range).filter(s => !state.chartHidden.has(String(s.house.id)));
   const span = { "1d": 86400, "7d": 7 * 86400, "14d": 14 * 86400 }[range];
   const withLead = series.flatMap(s => s.pts);
   const all = withLead.filter(p => !p.lead);
   const tableEl = document.getElementById("chart-table");
+  if (!series.length) {
+    el.innerHTML = `<p class="note" style="padding:30px 0;text-align:center">All houses are hidden. Click a house above to show it.</p>`;
+    tableEl.innerHTML = "";
+    return;
+  }
   if (withLead.length < 2) {
     el.innerHTML = `<p class="note" style="padding:30px 0;text-align:center">Not enough history yet for this range. A point is added every hour.</p>`;
     tableEl.innerHTML = "";
@@ -577,7 +593,7 @@ function drawChart(hist, range) {
   const t0 = span ? t1 - span : Math.min(...all.map(p => p.t));
   // Prices sit far from zero, so the axis spans the data (padded) with round steps instead of starting at 0.
   // Classic on the same day after its own launch, placed on Forever's timeline.
-  const ref = classicRef(state.detailId).filter(p => p.t >= t0 - 86400 && p.t <= t1 + 86400);
+  const ref = state.chartHidden.has("classic") ? [] : classicRef(state.detailId).filter(p => p.t >= t0 - 86400 && p.t <= t1 + 86400);
   const vals = withLead.map(p => p.mkt).concat(ref.map(p => p.mkt));
   const vMin = Math.min(...vals), vMax = Math.max(...vals);
   const step = niceStep(((vMax - vMin) || vMax || 1) * 1.2 / 4);
