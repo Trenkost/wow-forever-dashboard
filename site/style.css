@@ -270,3 +270,16 @@ kbd { color: var(--amber); font-family: inherit; }
 .controls label.check { text-transform: none; display: inline-flex; align-items: center; gap: 6px; }
 .controls label.check input { accent-color: var(--amber); width: 16px; height: 16px; }
 #riser-note { padding: 6px 12px; font-size: 11px; }
+/* launch comparison chart */
+.launch-panel { margin: 10px 0; }
+.lc-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.lc-line.retail { stroke: var(--text-secondary); stroke-width: 1.5; }
+.lc-hit { fill: transparent; }
+.lc-hit:hover { fill: var(--amber); }
+.lc-end { font-size: 11px; fill: var(--text-primary); }
+.lc-end.retail { fill: var(--text-secondary); }
+.lc-end.classic { fill: var(--amber-soft); }
+.gridline.base { stroke: var(--text-secondary); stroke-dasharray: 2 3; }
+.lc-key { display: inline-block; width: 14px; border-top: 2px solid var(--text-secondary); vertical-align: middle; margin-right: 6px; }
+.lc-key.classic { width: 8px; height: 8px; border: 0; background: var(--amber-soft); transform: rotate(45deg); }
+#launch-foot { font-size: 11px; }
