@@ -21,10 +21,11 @@ async function getJSON(path) {
 async function load() {
   const status = document.getElementById("status");
   try {
-    const [meta, latest, items] = await Promise.all([
+    const [meta, latest, items, trends] = await Promise.all([
       getJSON("data/meta.json"), getJSON("data/latest.json"), getJSON("data/items.json"),
+      getJSON("data/trends.json").catch(() => null), // optional: written by newer collector runs
     ]);
-    state.meta = meta; state.latest = latest; state.items = items;
+    state.meta = meta; state.latest = latest; state.items = items; state.trends = trends;
   } catch (e) {
     status.textContent = "No price data yet. The first hourly update hasn't run.";
     return;
@@ -33,10 +34,18 @@ async function load() {
   state.houses = (state.latest.houses || []).map((id, idx) => ({
     id, idx, name: byId[id]?.name || `House ${id}`, cut: byId[id]?.cut ?? 0.05, info: byId[id],
   }));
+  // trends.json lists houses in its own order; map them onto latest.json's.
+  const tIdx = state.houses.map(h => (state.trends?.houses || []).indexOf(h.id));
   state.rows = Object.entries(state.latest.items || {}).map(([id, per]) => {
     const info = state.items[id];
     const units = per.reduce((s, p) => s + (p ? p[3] : 0), 0);
-    return { id: +id, per, units, name: info ? info[0] : `Item ${id}`, quality: info ? info[1] : "COMMON", icon: info ? info[4] : "" };
+    const t = state.trends?.items?.[id];
+    const chg = state.houses.map((h, i) => (t && tIdx[i] >= 0 && t[0][tIdx[i]] != null) ? t[0][tIdx[i]] / 10 : null);
+    const sparkHouse = t ? state.houses.find((h, i) => tIdx[i] === t[1]) : null;
+    return {
+      id: +id, per, units, name: info ? info[0] : `Item ${id}`, quality: info ? info[1] : "COMMON", icon: info ? info[4] : "",
+      chg, spark: t && t[2].length ? t[2] : null, sparkHouse,
+    };
   });
   if (!state.rows.length) {
     status.textContent = state.meta.status ? `Waiting: ${state.meta.status}.` : "No listings in the last scan.";
@@ -47,7 +56,7 @@ async function load() {
     const n = state.rows.reduce((c, r) => c + (r.per[h.idx] ? 1 : 0), 0);
     return `<span class="h">${swatch(h)}${esc(h.name)} ${h.id} <span class="dim">${n.toLocaleString()} items</span></span>`;
   }).join("") + `<span class="dim">US · NORMAL · UPDATED ${t ? timeAgo(t).toUpperCase() : "UNKNOWN"}</span>`;
-  renderTicker(); renderPrices(); renderGaps(); renderWatch();
+  renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers();
 }
 
 // ---------- formatting ----------
@@ -74,6 +83,24 @@ function itemCell(r) {
   const icon = r.icon ? `<img src="${esc(r.icon)}" alt="" loading="lazy">` : `<span class="noicon"></span>`;
   return `<span class="item">${icon}<span class="q-${esc(r.quality)}">${esc(r.name)}</span></span>`;
 }
+function chgText(p) {
+  if (p == null) return "";
+  const up = p >= 0;
+  return `<span class="chg ${up ? "up" : "down"}">${up ? "▲" : "▼"}${Math.abs(p).toFixed(1)}%</span>`;
+}
+// 7-day sparkline from trends.json: 14 points scaled 0..99, gaps for empty 12-hour buckets.
+function sparkSvg(r, w = 84, h = 18) {
+  if (!r.spark) return `<span class="dim">–</span>`;
+  const n = r.spark.length;
+  let d = "", pen = false;
+  r.spark.forEach((v, i) => {
+    if (v == null) { pen = false; return; }
+    const x = 1 + i * (w - 2) / (n - 1), y = h - 2 - v / 99 * (h - 4);
+    d += `${pen ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`; pen = true;
+  });
+  const label = `7 day trend${r.sparkHouse ? `, ${r.sparkHouse.name}` : ""}`;
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><path d="${d}"/></svg>`;
+}
 function swatch(h) { return `<span class="sw" style="background:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"></span>`; }
 function starBtn(id) {
   const on = state.watch.has(id);
@@ -85,26 +112,43 @@ function starBtn(id) {
 function renderTicker() {
   const top = state.rows.slice().sort((a, b) => b.units - a.units).slice(0, 12);
   document.getElementById("ticker").innerHTML = top.map(r => {
+    const first = r.per.findIndex(Boolean);
     const prices = r.per.map(p => p ? p[1] : null).filter(v => v != null);
     const lo = Math.min(...prices), hi = Math.max(...prices);
     const spread = lo > 0 && hi > lo ? ` <span class="dim">SPREAD ${Math.round((hi / lo - 1) * 100)}%</span>` : "";
-    return `<span><span class="t-name">${esc(r.name)}</span> ${money(prices[0])}${spread}</span><span class="sep" aria-hidden="true">│</span>`;
+    return `<span><span class="t-name">${esc(r.name)}</span> ${money(prices[0])} ${chgText(r.chg[first])}${spread}</span><span class="sep" aria-hidden="true">│</span>`;
   }).join("");
+}
+
+// ---------- movers ----------
+// Biggest 24h changes in market value in one house, ignoring thin markets (under 5 listed).
+function renderMovers() {
+  const sel = document.getElementById("mover-house");
+  if (!sel.options.length) sel.innerHTML = state.houses.map(h => `<option value="${h.idx}">${esc(h.name)}</option>`).join("");
+  const i = +sel.value;
+  const list = state.rows.filter(r => r.chg[i] != null && r.per[i] && r.per[i][3] >= 5);
+  const row = r => `<div class="mini" data-open="${r.id}"><span class="name q-${esc(r.quality)}">${esc(r.name)}</span><span class="val">${money(r.per[i][1])} ${chgText(r.chg[i])}</span></div>`;
+  const up = list.filter(r => r.chg[i] > 0).sort((a, b) => b.chg[i] - a.chg[i]).slice(0, 5);
+  const down = list.filter(r => r.chg[i] < 0).sort((a, b) => a.chg[i] - b.chg[i]).slice(0, 5);
+  document.getElementById("side-movers").innerHTML = list.length
+    ? `<div class="movers"><div><div class="sub">Gainers</div>${up.map(row).join("") || `<div class="empty">None</div>`}</div>
+       <div><div class="sub">Decliners</div>${down.map(row).join("") || `<div class="empty">None</div>`}</div></div>`
+    : `<div class="empty">Needs a day of hourly history. Check back after the next updates.</div>`;
 }
 
 // ---------- prices table ----------
 function priceHeader() {
   const cols = state.houses.map(h =>
-    `<th class="num" data-sort="p${h.idx}">${swatch(h)}${esc(h.name)}</th><th class="num hide-sm" data-sort="q${h.idx}">Qty</th>`).join("");
-  return `<tr><th></th><th data-sort="name">Item</th>${cols}</tr>`;
+    `<th class="num" data-sort="p${h.idx}">${swatch(h)}${esc(h.name)}</th><th class="num hide-sm" data-sort="c${h.idx}">24h</th><th class="num hide-sm" data-sort="q${h.idx}">Qty</th>`).join("");
+  return `<tr><th></th><th data-sort="name">Item</th>${cols}<th class="hide-sm">7d</th></tr>`;
 }
 function priceRow(r) {
   const cells = state.houses.map(h => {
     const p = r.per[h.idx];
-    return p ? `<td class="num">${money(p[state.metric])}</td><td class="num dim hide-sm">${p[3].toLocaleString()}</td>`
-             : `<td class="num dim">–</td><td class="num dim hide-sm">–</td>`;
+    return p ? `<td class="num">${money(p[state.metric])}</td><td class="num hide-sm">${chgText(r.chg[h.idx])}</td><td class="num dim hide-sm">${p[3].toLocaleString()}</td>`
+             : `<td class="num dim">–</td><td class="num hide-sm"></td><td class="num dim hide-sm">–</td>`;
   }).join("");
-  return `<tr data-id="${r.id}"><td>${starBtn(r.id)}</td><td>${itemCell(r)}</td>${cells}</tr>`;
+  return `<tr data-id="${r.id}"><td>${starBtn(r.id)}</td><td>${itemCell(r)}</td>${cells}<td class="hide-sm">${sparkSvg(r)}</td></tr>`;
 }
 function sortRows(rows, sort) {
   const { key, dir } = sort;
@@ -114,6 +158,7 @@ function sortRows(rows, sort) {
     const idx = +key.slice(1);
     const p = r.per[idx];
     if (!p) return null;
+    if (key[0] === "c") return r.chg[idx];
     return key[0] === "p" ? p[state.metric] : p[3];
   };
   return rows.slice().sort((a, b) => {
@@ -133,7 +178,7 @@ function renderPrices() {
   table.tHead.innerHTML = priceHeader();
   const rows = sortRows(filteredRows(), state.sort);
   table.tBodies[0].innerHTML = rows.slice(0, state.shown).map(priceRow).join("") ||
-    `<tr><td colspan="${2 + state.houses.length * 2}" class="dim">No items match.</td></tr>`;
+    `<tr><td colspan="${3 + state.houses.length * 3}" class="dim">No items match.</td></tr>`;
   document.getElementById("price-count").textContent =
     `${Math.min(rows.length, state.shown).toLocaleString()} of ${rows.length.toLocaleString()}`;
   const more = document.getElementById("more");
@@ -145,11 +190,12 @@ function renderWatch() {
   table.tHead.innerHTML = priceHeader();
   const rows = sortRows(state.rows.filter(r => state.watch.has(r.id)), { key: "name", dir: 1 });
   table.tBodies[0].innerHTML = rows.map(priceRow).join("") ||
-    `<tr><td colspan="${2 + state.houses.length * 2}" class="dim">Star items in the Prices tab to track them here.</td></tr>`;
+    `<tr><td colspan="${3 + state.houses.length * 3}" class="dim">Star items in the Prices tab to track them here.</td></tr>`;
   document.getElementById("side-watch-count").textContent = `${rows.length} items`;
   document.getElementById("side-watch").innerHTML = rows.slice(0, 12).map(r => {
-    const p = r.per.find(Boolean);
-    return `<div class="mini" data-open="${r.id}"><span class="name q-${esc(r.quality)}">${esc(r.name)}</span><span class="val">${p ? money(p[state.metric]) : "–"}</span></div>`;
+    const i = r.per.findIndex(Boolean);
+    const p = r.per[i];
+    return `<div class="mini" data-open="${r.id}"><span class="name q-${esc(r.quality)}">${esc(r.name)}</span><span class="val">${sparkSvg(r, 64, 16)} ${p ? money(p[state.metric]) : "–"} ${chgText(r.chg[i])}</span></div>`;
   }).join("") || `<div class="empty">Star items (☆) to pin them here.</div>`;
 }
 
@@ -393,6 +439,7 @@ document.getElementById("search").addEventListener("input", () => { state.shown 
 document.getElementById("metric").addEventListener("change", e => { state.metric = +e.target.value; renderPrices(); renderWatch(); });
 document.getElementById("more").onclick = () => { state.shown += 200; renderPrices(); };
 document.getElementById("gap-route").onchange = renderGaps;
+document.getElementById("mover-house").onchange = renderMovers;
 document.getElementById("gap-qty").oninput = renderGaps;
 document.addEventListener("click", e => {
   const star = e.target.closest("[data-star]");

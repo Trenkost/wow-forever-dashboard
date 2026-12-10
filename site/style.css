@@ -117,6 +117,16 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; font-siz
 .mini:hover { background: #16120a; }
 .mini .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini .val { white-space: nowrap; }
+.chg { font-size: 11px; white-space: nowrap; }
+.chg.up { color: var(--good); }
+.chg.down { color: #ff7a6b; }
+.spark { display: inline-block; vertical-align: middle; }
+.spark path { fill: none; stroke: var(--amber); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.movers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.movers > div:first-child { border-right: 1px solid var(--border); }
+.movers .sub { padding: 4px 8px; color: var(--text-secondary); font-size: 11px; text-transform: uppercase; }
+.movers .mini { flex-direction: column; align-items: flex-start; gap: 0; }
+.head-select select { min-height: 22px; padding: 0 4px; font-size: 11px; background: #000; color: var(--amber); border: 0; }
 .empty { padding: 10px 8px; color: var(--text-secondary); font-size: 12px; }
 
 /* ---------- item detail ---------- */
