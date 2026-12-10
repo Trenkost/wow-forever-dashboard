@@ -1036,6 +1036,7 @@ async function openDetail(id) {
         ${flipCalc(r)}
       </section>
     </div>
+    ${launchNote(id)}
     ${isVariant(id) ? "" : variantsPanel(id)}
     <section class="panel detail-wide">
       <h3 class="panel-head">Current listings <span>cheapest first</span></h3>
@@ -1282,8 +1283,13 @@ function investNote(id) {
     const s = it.s[i], h = state.houses.find(x => x.id === hid);
     return s && h ? `${esc(h ? h.name : hid)}: <span class="call ${CALLS[s.label].cls}">${CALLS[s.label].text}</span>` : "";
   }).filter(Boolean).join(" · ");
-  return `<p class="note invest-note"><b>${esc(GROUP_NAMES[it.group] || it.group)}.</b> ${esc(it.note)} ${calls}</p>
-    <div class="note"><b>Same point after launch</b>${samePeriod(it, id)}</div>
+  return `<p class="note invest-note"><b>${esc(GROUP_NAMES[it.group] || it.group)}.</b> ${esc(it.note)} ${calls}</p>`;
+}
+// "Same point after launch" note and chart: below the market value chart.
+function launchNote(id) {
+  const it = state.invest?.items?.[id];
+  if (!it) return "";
+  return `<div class="note"><b>Same point after launch</b>${samePeriod(it, id)}</div>
     ${launchPanel(id)}`;
 }
 
