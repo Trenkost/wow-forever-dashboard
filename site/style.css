@@ -214,3 +214,10 @@ kbd { color: var(--amber); font-family: inherit; }
 .frow .spacer { flex: 1; }
 .presets .fk { min-height: 28px; padding: 0 10px; }
 .filters .note { padding: 0; font-size: 11px; }
+.classic-pt rect { fill: var(--amber-soft); stroke: #000; stroke-width: 1; }
+.classic-line { fill: none; stroke: var(--amber-soft); stroke-width: 1.5; stroke-dasharray: 2 4; }
+.same-period { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 6px 0 0; }
+.same-period dt { color: var(--amber); text-transform: uppercase; font-size: 11px; }
+.same-period dd { margin: 0; color: var(--text-primary); }
+.src { font-size: 10px; text-transform: uppercase; border: 1px solid var(--border); padding: 0 4px; color: var(--text-secondary); }
+.src.wu { border-style: dashed; }

@@ -152,7 +152,7 @@ def build(history: dict, shards: int, house_ids: list[int], today: int, notes: d
             if s:
                 s["label"], s["conf"] = label(s, n["group"])
         items[str(n["id"])] = {"name": n["name"], "group": n["group"], "note": n.get("note", ""),
-                               "classic": n.get("classic"), "s": per}
+                               "classic": n.get("classic"), "cp": n.get("classic_points", []), "s": per}
 
     risers = []
     for shard in history.values():
@@ -175,4 +175,5 @@ def build(history: dict, shards: int, house_ids: list[int], today: int, notes: d
         "houses": house_ids, "day": today, "updated": notes.get("updated"),
         "groups": notes.get("groups", {}), "events": notes.get("events", []),
         "sources": notes.get("sources", []), "items": items, "risers": rising,
+        "launches": notes.get("launches", {}), "retail": notes.get("retail", {}),
     }
