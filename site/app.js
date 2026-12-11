@@ -864,7 +864,7 @@ function illiquidWhy(g) {
   return `Sells ${num1(g.soldDay).replace(/<[^>]+>/g, "")} a day in ${g.s.name} with ${g.through == null ? "unknown" : Math.round(g.through * 100) + "%"} sell-through. Illiquid below ${L?.min_sold_day ?? 100} a day or ${Math.round((L?.min_through ?? 0.5) * 100)}% sell-through.`;
 }
 // How many to buy in the source house: its listings from the cheapest up while each still makes a
-// profit at the sell house's market value after its cut. Capped by what the sell house can take:
+// profit at the sell price (lowest buyout or market value, per Sell at) after its cut. Capped by what the sell house can take:
 // no more than it has listed right now (more would double its supply), and no more than 3 days
 // of its sales when we know them. g.qty units for g.cost, making g.total; g.profitable before the cap.
 const ABSORB_DAYS = 3;
@@ -886,7 +886,11 @@ function buyPlan(g) {
   }
   return Object.assign(g, { qty, cost, total, profitable, capWhy });
 }
+// Sell price on Faction gaps: "low" = the sell house's lowest buyout (what you'd undercut; the default,
+// since market value leans on last week's sale average), or "mkt" = its market value.
+const gapSellAt = () => document.getElementById("gap-sellat")?.value || "low";
 function computeGaps(route, minQty, buyId = "any", sellId = "any") {
+  const at = gapSellAt() === "mkt" ? 1 : 0;
   const houses = routeHouses(route);
   const out = [];
   for (const r of state.rows) {
@@ -896,7 +900,7 @@ function computeGaps(route, minQty, buyId = "any", sellId = "any") {
       if ((buyId !== "any" && String(b.id) !== buyId) || (sellId !== "any" && String(s.id) !== sellId)) continue;
       const pb = r.per[b.idx], ps = r.per[s.idx];
       if (!pb || !ps || ps[3] < minQty) continue;
-      const buy = pb[0], sell = ps[1] * (1 - s.cut), profit = sell - buy;
+      const buy = pb[0], sell = ps[at] * (1 - s.cut), profit = sell - buy;
       if (profit <= 0) continue;
       const g = buyPlan(scoreRoute({ r, b, s, buy, sell, profit, margin: profit / buy }));
       // Best route for the item: most expected profit a day, then most profit per unit.
@@ -934,6 +938,8 @@ function renderGaps() {
   fillGapDir();
   const buy = document.getElementById("gap-buy").value, sell = document.getElementById("gap-sell").value;
   localStorage.setItem("gapDir", JSON.stringify({ buy, sell }));
+  localStorage.setItem("gapSellAt", gapSellAt());
+  document.getElementById("gap-sell-head").textContent = gapSellAt() === "mkt" ? "Sell at (market)" : "Sell at (lowest)";
   const sortBy = document.getElementById("gap-sort").value, hideThin = document.getElementById("gap-liquid").checked;
   localStorage.setItem("gapSort", sortBy);
   const SORTS = { day: (x, y) => y.perDay - x.perDay || y.profit - x.profit, total: (x, y) => (y.total ?? 0) - (x.total ?? 0) || y.perDay - x.perDay, each: (x, y) => y.profit - x.profit, margin: (x, y) => y.margin - x.margin };
@@ -1389,7 +1395,7 @@ function flipCalc(r) {
     <div class="flip">
       <div class="line"><span>${title}</span><span></span></div>
       <div class="line"><span>Buy · ${esc(g.b.name)} lowest</span><span>${money(g.buy)}</span></div>
-      <div class="line"><span>Sell · ${esc(g.s.name)} market</span><span>${money(g.sell / (1 - g.s.cut))}</span></div>
+      <div class="line"><span>Sell · ${esc(g.s.name)} ${gapSellAt() === "mkt" ? "market" : "lowest"}</span><span>${money(g.sell / (1 - g.s.cut))}</span></div>
       <div class="line"><span>− ${esc(g.s.name)} cut ${Math.round(g.s.cut * 100)}%</span><span>−${money(g.sell / (1 - g.s.cut) * g.s.cut)}</span></div>
       <div class="line total"><span>Net per unit</span><span class="good">+${money(g.profit)} · ${Math.round(g.margin * 100)}%</span></div>
       <div class="line"><span>${esc(g.s.name)} sells / day</span><span>${g.soldDay == null ? "no data" : num1(g.soldDay)}</span></div>
@@ -2150,6 +2156,8 @@ document.getElementById("more").onclick = () => { state.shown += 200; renderPric
 document.getElementById("gap-route").onchange = renderGaps;
 document.getElementById("gap-sort").value = localStorage.getItem("gapSort") || "day";
 document.getElementById("gap-sort").onchange = renderGaps;
+document.getElementById("gap-sellat").value = localStorage.getItem("gapSellAt") || "low";
+document.getElementById("gap-sellat").onchange = renderGaps;
 document.getElementById("gap-liquid").onchange = renderGaps;
 {
   let o = {};
