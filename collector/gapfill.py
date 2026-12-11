@@ -125,6 +125,9 @@ def main() -> int:
     d.mkdir(parents=True, exist_ok=True)
     progress = load_json(d / "progress.json", {})
     points = load_json(d / "points.json", {})
+    # Progress belongs to one gap window; a new window starts fresh (points are kept).
+    if (progress.get("from"), progress.get("to")) != (args.start, args.end):
+        progress = {}
     done = set(progress.get("done", []))
     hours = list(range(parse_hour(args.start), parse_hour(args.end) + 1))
     house_ids = [h for h, _ in c.parse_houses(args.houses)]
