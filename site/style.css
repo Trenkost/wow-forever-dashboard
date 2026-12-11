@@ -574,3 +574,9 @@ label[title], .panel-head[title] { cursor: help; }
 #watch-table td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #watch-table td:nth-child(1) { padding-left: 4px; padding-right: 0; }
 @media (max-width: 700px) { .col-watch.closed .watch-toggle .wt-arrow { margin-left: auto; } }
+
+/* Drag to zoom on the price chart */
+.chart-wrap #hit { touch-action: pan-y; cursor: crosshair; }
+.chart-wrap .zoom-band { fill: var(--amber); fill-opacity: .14; stroke: var(--amber); stroke-opacity: .6; stroke-width: 1; pointer-events: none; }
+.chart-wrap .zoom-reset { position: absolute; top: 2px; left: 78px; padding: 2px 8px; font-size: 11px; }
+.chart-wrap .zoom-hint { position: absolute; top: 2px; left: 78px; font-size: 10.5px; pointer-events: none; }

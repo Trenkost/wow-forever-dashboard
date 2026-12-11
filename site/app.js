@@ -1261,13 +1261,20 @@ async function openDetail(id) {
   document.getElementById("velocity").innerHTML = velocityPanel(hist);
   document.getElementById("listings").innerHTML = listingsPanel(hist, r);
   initItemHeat(hist, r);
-  let range = "7d";
+  // range: "1d" | "7d" | "14d" | "All", or { t0, t1 } after a drag to zoom. Double-click or Reset zoom
+  // goes back to the last range button; a range button clears the zoom.
+  let range = "7d", preset = "7d";
   const draw = () => drawChart(hist, range);
+  const press = k => body.querySelectorAll("[data-range]").forEach(x => x.setAttribute("aria-pressed", x.dataset.range === k));
   body.querySelectorAll("[data-range]").forEach(b => b.onclick = () => {
-    body.querySelectorAll("[data-range]").forEach(x => x.setAttribute("aria-pressed", x === b));
-    range = b.dataset.range;
+    range = preset = b.dataset.range;
+    press(range);
     draw();
   });
+  state.zoomChart = (t0, t1) => {
+    if (t0 == null) { range = preset; press(preset); } else { range = { t0, t1 }; press(null); }
+    draw();
+  };
   state.redrawDetail = draw;  // used by the house toggles (handled in the document click listener)
   draw();
 }
@@ -1508,6 +1515,7 @@ function flipCalc(r) {
 function seriesFor(hist, range) {
   const now = Date.now() / 1000;
   const span = { "1d": 86400, "7d": 7 * 86400, "14d": 14 * 86400 }[range];
+  const zoom = typeof range === "object" ? range : null;
   return state.houses.map(h => {
     const e = hist[h.id] || { h: [], d: [] };
     const hourly = e.h.map(p => ({ t: p[0] * 3600, min: p[1], mkt: p[2], qty: p[3] }));
@@ -1516,7 +1524,13 @@ function seriesFor(hist, range) {
     const daily = e.d.map(p => ({ t: p[0] * 86400 + 43200, min: p[1], mkt: p[2], qty: p[3], daily: true }))
       .filter(p => p.t < firstHour);
     let pts = daily.concat(hourly);
-    if (span) {
+    if (zoom) {
+      // Zoomed: the points inside, plus one either side so the lines run to both edges.
+      const before = pts.filter(p => p.t < zoom.t0), after = pts.filter(p => p.t > zoom.t1);
+      pts = pts.filter(p => p.t >= zoom.t0 && p.t <= zoom.t1);
+      if (before.length) pts.unshift({ ...before[before.length - 1], lead: true });
+      if (after.length) pts.push({ ...after[0], lead: true });
+    } else if (span) {
       // Keep the last point before the window as a lead-in, so the line enters from the left edge.
       const before = pts.filter(p => p.t <= now - span);
       pts = pts.filter(p => p.t > now - span);
@@ -1572,8 +1586,9 @@ function drawChart(hist, range) {
   const vT = pB + 16, vB = panes.volume ? vT + 64 : pB;               // volume pane
   const rT = vB + 16, rB = panes.rsi ? rT + 76 : vB;                  // RSI pane
   const bottom = rB, H = bottom + m.b;
-  const t1 = Math.max(...withLead.map(p => p.t), span ? Date.now() / 1000 : -Infinity);
-  const t0 = span ? t1 - span : Math.min(...all.map(p => p.t));
+  const zoom = typeof range === "object" ? range : null;
+  const t1 = zoom ? zoom.t1 : Math.max(...withLead.map(p => p.t), span ? Date.now() / 1000 : -Infinity);
+  const t0 = zoom ? zoom.t0 : span ? t1 - span : Math.min(...all.map(p => p.t));
   // Prices sit far from zero, so the axis spans the data (padded) with round steps instead of starting at 0.
   // Classic on the same day after its own launch, placed on Forever's timeline.
   const ref = state.chartHidden.has("classic") ? [] : classicRef(state.detailId).filter(p => p.t >= t0 - 86400 && p.t <= t1 + 86400);
@@ -1716,7 +1731,10 @@ function drawChart(hist, range) {
   for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
   svg += ends.map(e => `<text x="${W - m.r + 6}" y="${e.y + 4}" font-size="11" fill="var(--text-primary)">${esc(e.name)}</text>`).join("");
   svg += `<line id="xh" y1="${m.t}" y2="${bottom}" stroke="var(--text-secondary)" stroke-width="1" opacity="0"/>`;
+  svg += `<rect id="zoom-band" class="zoom-band" x="0" y="${m.t}" width="0" height="${bottom - m.t}"/>`;
   svg += `<g id="xh-dots"></g><rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${bottom - m.t}" fill="transparent" id="hit"/></svg><div class="tip" hidden></div>`;
+  svg += zoom ? `<button type="button" class="fk zoom-reset" title="Back to the range you had picked (or double-click the chart)">Reset zoom</button>`
+    : `<span class="zoom-hint dim" aria-hidden="true">drag to zoom</span>`;
   if (rsiNote) svg += `<p class="note rsi-note">${rsiNote}</p>`;
   el.innerHTML = svg;
 
@@ -1738,13 +1756,43 @@ function drawChart(hist, range) {
     }
     dots.innerHTML = dotSvg;
     if (rows.includes("*</span>")) rows += `<div class="dim" style="margin-top:3px">* RSI low confidence: thin market or no sales data</div>`;
-    tip.innerHTML = `<div style="margin-bottom:3px;color:var(--text-secondary)">${new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: range === "All" ? undefined : "numeric" })}</div>${rows}`;
+    tip.innerHTML = `<div style="margin-bottom:3px;color:var(--text-secondary)">${new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: t1 - t0 > 20 * 86400 ? undefined : "numeric" })}</div>${rows}`;
     tip.hidden = false;
     const left = x(t) * box.width / W;
     tip.style.left = `${Math.min(left + 12, box.width - tip.offsetWidth - 4)}px`;
     tip.style.top = `8px`;
   });
   svgEl.querySelector("#hit").addEventListener("mouseleave", () => { tip.hidden = true; xh.setAttribute("opacity", 0); dots.innerHTML = ""; });
+  // Drag to zoom: press, drag across a stretch of time (a band shows it), let go to zoom to it.
+  // Double-click or Reset zoom goes back. Pointer events, so a finger drag works too.
+  const hit = svgEl.querySelector("#hit"), band = svgEl.querySelector("#zoom-band");
+  const svgX = ev => { const b = svgEl.getBoundingClientRect(); return Math.min(Math.max((ev.clientX - b.left) * W / b.width, m.l), W - m.r); };
+  const tOf = px => t0 + (px - m.l) / (W - m.l - m.r) * (t1 - t0);
+  let dragFrom = null;
+  hit.addEventListener("pointerdown", ev => {
+    if (ev.button) return;
+    dragFrom = svgX(ev);
+    hit.setPointerCapture(ev.pointerId);
+  });
+  hit.addEventListener("pointermove", ev => {
+    if (dragFrom == null) return;
+    const a = Math.min(dragFrom, svgX(ev)), b = Math.max(dragFrom, svgX(ev));
+    band.setAttribute("x", a); band.setAttribute("width", b - a);
+  });
+  const endDrag = ev => {
+    if (dragFrom == null) return;
+    const a = Math.min(dragFrom, svgX(ev)), b = Math.max(dragFrom, svgX(ev));
+    dragFrom = null;
+    band.setAttribute("width", 0);
+    if (b - a < 6) return;   // a click, not a drag
+    const za = tOf(a), zb = tOf(b);
+    if (zb - za < 2 * 3600) return;   // under two hours: too little to draw
+    state.zoomChart?.(za, zb);
+  };
+  hit.addEventListener("pointerup", endDrag);
+  hit.addEventListener("pointercancel", () => { dragFrom = null; band.setAttribute("width", 0); });
+  hit.addEventListener("dblclick", () => { if (zoom) state.zoomChart?.(null); });
+  el.querySelector(".zoom-reset")?.addEventListener("click", () => state.zoomChart?.(null));
 
   // Table view of the same points. Where a house has gear bids, its lowest buyout (ask), highest bid
   // and the spread between them sit beside the market value.
@@ -1780,7 +1828,10 @@ function moneyShort(c) {
 }
 function fmtTime(t, span) {
   const d = new Date(t * 1000);
-  return span <= 2 * 86400 ? d.toLocaleTimeString([], { hour: "numeric" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
+  if (span <= 2 * 86400) return d.toLocaleTimeString([], { hour: "numeric" });
+  // Zoomed to a few days: date and hour, so ticks inside one day don't repeat the date.
+  if (span <= 6 * 86400) return d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric" });
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
 // ---------- price action heatmaps ----------
