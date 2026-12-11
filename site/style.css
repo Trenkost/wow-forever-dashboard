@@ -789,18 +789,15 @@ dialog#sync-dlg { width: min(620px, 96vw); max-height: 92vh; overflow-y: auto; b
 .sync-body p { margin: 0; }
 .sync-body a { color: var(--amber); }
 .sy-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.sy-row input, .sync-body textarea { flex: 1 1 220px; min-width: 0; background: var(--surface-2); color: var(--text-primary); border: 1px solid #5a4a1a; min-height: 32px; padding: 0 8px; font: inherit; }
-.sync-body textarea { flex: none; min-height: 0; width: 100%; padding: 6px 8px; resize: vertical; word-break: break-all; font-size: 11px; }
+.sy-row input { flex: 1 1 220px; min-width: 0; background: var(--surface-2); color: var(--text-primary); border: 1px solid #5a4a1a; min-height: 32px; padding: 0 8px; font: inherit; }
 .sy-row .fk { min-height: 32px; white-space: nowrap; }
-.sync-body .sy-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .sy-state[data-state="ok"] { color: var(--good); }
 .sy-state[data-state="err"] { color: #ff8a3d; }
 .sync-body .tf-err { color: #ff8a3d; }
 .sync-body .tf-err:empty { display: none; }
-.sy-link-box { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
-.sy-qr { width: 180px; height: 180px; background: #fff; flex: none; }
-.sy-qr svg { width: 100%; height: 100%; display: block; }
-.sy-code-col { flex: 1 1 220px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sy-code { font-size: 28px; font-weight: 700; letter-spacing: .12em; color: var(--amber); padding: 2px 8px; border: 1px solid #5a4a1a; background: var(--surface-2); }
+#sy-code { flex: 0 1 140px; font-size: 18px; letter-spacing: .12em; text-align: center; }
+.sync-btn[hidden], #tr-sync[hidden] { display: none; }
 @media (max-width: 700px) {
   dialog#sync-dlg { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; }
   .sync-btn { padding: 6px 10px; border-left: 0; }

@@ -1,0 +1,18 @@
+# Sync server for the dashboard (see README "Sync between devices"). Deployed by
+# .github/workflows/deploy-sync.yml to Cloudflare's free Workers plan.
+name = "wf-ah-sync"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+# Sites allowed to call this server (comma-separated). Others get no CORS headers.
+ALLOWED_ORIGINS = "https://trenkost.github.io,http://localhost:8766"
+
+[[durable_objects.bindings]]
+name = "STORE"
+class_name = "Store"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Store"]

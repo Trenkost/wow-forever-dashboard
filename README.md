@@ -23,7 +23,7 @@ Costs nothing: the repo is public, so Actions minutes and Pages hosting are free
 - **Invest:** research-backed calls (Accumulate, Hold, Take profit, Avoid, Watch) for about 30 items whose prices rose over time in Classic, early retail and Forever's first weeks, plus items that have risen steadily in Forever on their own. The research lives in `collector/invest_notes.json` (edit it to add items or content dates); the signals are computed from this site's own history in `collector/invest.py`. Not financial advice.
 - **Trades (F7):** a profit tracker. Log buys, sells, materials used in crafts and lost listing fees (from the + on F2 and F3 rows, "+ Log trade" in an item window, or by hand) and see realized profit, unrealized value of what you hold at current prices after the cut, gold tied up, and profit and return by strategy and by item. First in, first out per item. Saved in your browser (`localStorage`), with CSV export and import for backups. It also tracks your characters' wallet gold, gold in bids and listed auctions, and charts net worth (those plus items held) over time. All of it stays in your browser; "Backup all" saves it to one file. Code in `site/trades.js`.
 
-- **Sync between devices:** the **Sync** button at the top right (or *Sync devices* on F7) keeps your watchlist, trades, characters and net worth, price alerts, chosen houses, professions and the Portfolio value setting the same on your phone and other browsers. The first device needs a GitHub token with only the `gist` scope (the dialog links to a pre-filled token page). It creates a secret gist on your own account, and the data is encrypted in the browser (AES-GCM, random key) before upload, so the gist holds only unreadable text and nothing touches this repo or the site. Other devices link by scanning the QR code or pasting the sync code, which carries the gist id, token and key. Each sync is a three-way merge per record against the last synced copy, so trades logged on two devices both survive and deletes carry over; if one record was changed differently on both, the device syncing wins. It syncs on opening the page, on returning to the tab, a few seconds after a change, and every 5 minutes. Code in `site/sync.js`; QR codes by [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT, `site/vendor/qrcode.js`).
+- **Sync between devices:** the **Sync** button at the top right (or *Sync devices* on F7) keeps your watchlist, trades, characters and net worth, price alerts, chosen houses, professions and the Portfolio value setting the same on your phone and other browsers. *Turn on sync* gives you a permanent 6-digit code; enter it under Sync on another device to link it. No account needed. Data is encrypted in the browser (AES-GCM, key derived from the code) before it goes to a small Cloudflare Worker (`sync-worker/`), so the server stores scrambled text; it's basic protection, since anyone with the code can use it, and each visitor gets at most 20 wrong codes per 10 minutes. Each sync is a three-way merge per record against the last synced copy, and the server only accepts saves made on top of its latest version, so trades logged on two devices both survive and deletes carry over; if one record was changed differently on both, the device syncing wins. It syncs on opening the page, on returning to the tab, a few seconds after a change, and every 5 minutes. Code in `site/sync.js`. The buttons stay hidden until the sync server is set up (below).
 
 ## One-time setup
 
@@ -33,6 +33,17 @@ Costs nothing: the repo is public, so Actions minutes and Pages hosting are free
 4. **First run.** *Actions → Update prices and deploy → Run workflow*. After that it runs by itself every hour.
 
 History starts building from the first run. Hourly points are kept for 14 days, then rolled up into daily points kept for a year.
+
+## Sync server (optional, free)
+
+Sync between devices needs somewhere to keep the data, so it runs on Cloudflare's free Workers plan (100,000 requests a day, far more than this needs). One-time setup:
+
+1. Create a free account at https://dash.cloudflare.com/sign-up and verify your email.
+2. Go to *My Profile → API Tokens → Create Token*, pick the **Edit Cloudflare Workers** template, set *Account Resources* to your account and *Zone Resources* to All zones, then *Continue to summary → Create Token*. Copy the token.
+3. In this repo: *Settings → Secrets and variables → Actions → New repository secret*, name `CLOUDFLARE_API_TOKEN`, paste the token.
+4. *Actions → Deploy sync server → Run workflow*. It deploys `sync-worker/` (registering a workers.dev subdomain if your account has none), then starts a site update, which writes the server's address into `site/sync.json`. The Sync button appears a few minutes later.
+
+The workflow runs again by itself when `sync-worker/` changes. If the token is missing, the site simply has no Sync button.
 
 ## Seeding past price history (one-off)
 

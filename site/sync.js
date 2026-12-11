@@ -1,23 +1,25 @@
 "use strict";
 // ---------- Sync between devices ----------
 // Your watchlist, trades, characters and net worth, price alerts and a few settings live in this browser's
-// localStorage. Sync keeps a copy in a secret GitHub Gist that only you can write to, so a phone and a desktop
-// see the same data. Nothing goes to this repo or the public site.
+// localStorage. Sync keeps a copy on a small server (sync-worker/, a free Cloudflare Worker) under a permanent
+// 6-digit sync code, so a phone and a desktop with the same code see the same data. Nothing goes to this repo
+// or the public site.
 //
-// Privacy: the copy is encrypted here before upload (AES-GCM, a random 256-bit key made on the first device),
-// so the gist only ever holds unreadable text. The key, the gist id and your GitHub token travel together as
-// the "sync code" (or the QR link, whose #fragment never leaves the browser) and are kept in this browser's
-// localStorage under "syncCfg". The token needs only the gist scope.
+// Privacy, basic by design: the copy is encrypted here before upload (AES-GCM with a key made from the code),
+// so the server only stores scrambled text. Anyone who knows your code can use it; the server allows each
+// visitor only a few wrong codes per 10 minutes, so codes can't be found by trying them all.
 //
 // Merging: each device remembers what the data looked like at its last sync ("syncBase"). A sync is a
 // three-way merge per record (a trade, a character, a watchlist item...): whatever changed on only one side
 // wins, so trades logged on two devices both survive and a delete on one device carries over. If the same
-// record was changed differently on both sides, this device's version wins.
+// record was changed differently on both sides, this device's version wins. The server only accepts a save
+// made on top of the latest version, so two devices saving at once merge instead of overwriting each other.
 //
 // When: on opening the page, on coming back to the tab, a few seconds after a synced key changes, and every
 // few minutes while the tab is open. Loaded first, so it sees every localStorage write the other files make.
+// The server address comes from sync.json, written at deploy time (no file: Sync says it isn't available).
 
-const SY_CFG = "syncCfg", SY_BASE = "syncBase", SY_FILE = "wf-ah-sync.json";
+const SY_CFG = "syncCfg", SY_BASE = "syncBase";
 // What syncs. Screen layout (open panels, chart ranges, filters) stays per device.
 //  list: an array of ids, rec: an array of records with .id, map: an object of values, val: one value.
 const SY_KEYS = {
@@ -30,8 +32,9 @@ const SY_KEYS = {
   houses: { kind: "val" },
   portBasis: { kind: "val" },
 };
-const SY = { cfg: null, busy: null, again: false, timer: 0, pending: false, last: 0, err: "", applying: false, dev: "" };
+const SY = { api: undefined, keys: {}, cfg: null, busy: null, again: false, timer: 0, pending: false, last: 0, err: "", applying: false, dev: "" };
 try { SY.cfg = JSON.parse(localStorage.getItem(SY_CFG) || "null"); } catch { SY.cfg = null; }
+if (!/^\d{6}$/.test(SY.cfg?.code || "")) SY.cfg = null;
 SY.dev = localStorage.getItem("syncDevice") || (() => { const d = Math.random().toString(36).slice(2, 10); localStorage.setItem("syncDevice", d); return d; })();
 
 // ---------- records: localStorage text <-> { recordKey: canonical JSON } ----------
@@ -79,23 +82,25 @@ const sySame = (a, b) => a.size === b.size && [...a].every(([k, v]) => b.get(k) 
 // ---------- encryption (AES-GCM, gzip first where the browser can) ----------
 const syB64 = u8 => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
 const syUnB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-const syB64u = s => btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const syUnB64u = s => atob(s.replace(/-/g, "+").replace(/_/g, "/"));
 async function syPipe(u8, Stream) { return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new Stream("gzip"))).arrayBuffer()); }
-const syKey = k => crypto.subtle.importKey("raw", syUnB64(k), "AES-GCM", false, ["encrypt", "decrypt"]);
-async function syEncrypt(obj, k) {
+// The key comes from the code itself (PBKDF2), so typing the code is all another device needs.
+function syKey(code) {
+  return SY.keys[code] ||= crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveKey"])
+    .then(base => crypto.subtle.deriveKey({ name: "PBKDF2", salt: new TextEncoder().encode("wf-ah-sync-v1"), iterations: 100000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
+}
+async function syEncrypt(obj, key) {
   let u8 = new TextEncoder().encode(syJ(obj)), z = 0;
   if (typeof CompressionStream === "function") { u8 = await syPipe(u8, CompressionStream); z = 1; }
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await syKey(k), u8));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, u8));
   return syJ({ app: "wf-ah-sync", v: 1, z, iv: syB64(iv), data: syB64(ct) });
 }
-async function syDecrypt(text, k) {
+async function syDecrypt(text, key) {
   const o = JSON.parse(text);
-  if (o?.app !== "wf-ah-sync") throw new Error("The gist doesn't hold dashboard sync data.");
+  if (o?.app !== "wf-ah-sync") throw new Error("The synced data isn't from this dashboard.");
   let u8;
-  try { u8 = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: syUnB64(o.iv) }, await syKey(k), syUnB64(o.data))); }
-  catch { throw new Error("Couldn't unlock the synced data: the sync code's key doesn't match. Paste the code again from a linked device."); }
+  try { u8 = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: syUnB64(o.iv) }, key, syUnB64(o.data))); }
+  catch { throw new Error("Couldn't unlock the synced data for this code."); }
   if (o.z) {
     if (typeof DecompressionStream !== "function") throw new Error("This browser is too old to read the synced data.");
     u8 = await syPipe(u8, DecompressionStream);
@@ -103,30 +108,31 @@ async function syDecrypt(text, k) {
   return JSON.parse(new TextDecoder().decode(u8));
 }
 
-// ---------- storage: a secret GitHub Gist ----------
-async function syGH(path, { method = "GET", body, token } = {}) {
-  const r = await fetch(`https://api.github.com${path}`, {
-    method, cache: "no-store",
-    headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { "Content-Type": "application/json" } : {}) },
-    body: body ? syJ(body) : undefined,
-  });
-  if (r.status === 401) throw new Error("GitHub turned the token down. It may have expired or been deleted: set sync up again with a new token.");
-  if (r.status === 403 || r.status === 429) throw new Error(r.headers.get("x-ratelimit-remaining") === "0" ? "GitHub's rate limit is used up for now. Sync will try again later." : "GitHub refused: the token needs the gist scope.");
-  if (r.status === 404) throw new Error("The sync gist wasn't found. It may have been deleted, or the token can't see it.");
-  if (!r.ok) throw new Error(`GitHub answered ${r.status}. Sync will try again later.`);
-  return r.json();
+// ---------- storage: the sync server (sync-worker/worker.js) ----------
+async function syApi() {
+  if (SY.api === undefined) {
+    try { const r = await fetch("sync.json", { cache: "no-store" }); SY.api = r.ok ? ((await r.json()).api || "").replace(/\/$/, "") || null : null; }
+    catch { SY.api = null; }
+  }
+  if (!SY.api) throw new Error("Sync isn't switched on for this site yet.");
+  return SY.api;
+}
+async function syCall(path, { method = "GET", body } = {}) {
+  let r;
+  try { r = await fetch(`${await syApi()}${path}`, { method, cache: "no-store", headers: body ? { "Content-Type": "application/json" } : {}, body: body ? syJ(body) : undefined }); }
+  catch (e) { if (/switched on/.test(e.message)) throw e; throw new Error("Couldn't reach the sync server. Sync will try again later."); }
+  const o = await r.json().catch(() => ({}));
+  if (r.status === 404) throw new Error("No sync data for that code. Check the 6 digits.");
+  if (r.status === 429) throw new Error("Too many wrong codes from here. Try again in a few minutes.");
+  if (r.status === 409) return { conflict: true, ...o };
+  if (!r.ok) throw new Error(`The sync server answered ${r.status}. Sync will try again later.`);
+  return o;
 }
 const SY_STORE = {
-  async create(token, text) { return (await syGH("/gists", { method: "POST", token, body: { public: false, description: "WF·AH dashboard sync (encrypted)", files: { [SY_FILE]: { content: text } } } })).id; },
-  async get(cfg) {
-    const f = (await syGH(`/gists/${cfg.g}`, { token: cfg.t })).files?.[SY_FILE];
-    if (!f) return null;
-    if (!f.truncated) return f.content;
-    const r = await fetch(f.raw_url, { cache: "no-store" });
-    if (!r.ok) throw new Error(`GitHub answered ${r.status} for the synced file.`);
-    return r.text();
-  },
-  async put(cfg, text) { await syGH(`/gists/${cfg.g}`, { method: "PATCH", token: cfg.t, body: { files: { [SY_FILE]: { content: text } } } }); },
+  async create() { return (await syCall("/v1/new", { method: "POST" })).code; },
+  get: cfg => syCall(`/v1/s/${cfg.code}`),                                                 // { rev, data }
+  put: (cfg, rev, data) => syCall(`/v1/s/${cfg.code}`, { method: "PUT", body: { rev, data } }), // { rev } or { conflict }
+  forget: cfg => syCall(`/v1/s/${cfg.code}`, { method: "DELETE" }),
 };
 
 // ---------- a sync ----------
@@ -142,9 +148,9 @@ function syNow() {
   return SY.busy;
 }
 async function syRun() {
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const cfg = SY.cfg, text = await SY_STORE.get(cfg);
-    const remote = text ? await syDecrypt(text, cfg.k) : null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const cfg = SY.cfg, got = await SY_STORE.get(cfg);
+    const remote = got.data ? await syDecrypt(got.data, await syKey(cfg.code)) : null;
     const rkeys = remote?.keys || {}, base = syBase(), local = syLocal();
     const merged = {}, changedLocal = [];
     let pushNeeded = !remote;
@@ -155,16 +161,12 @@ async function syRun() {
       if (!sySame(m, lm)) changedLocal.push(k);
       if (!sySame(m, rm)) pushNeeded = true;
     }
-    // Something was written here while we were talking to GitHub: start over with it.
+    // Something was written here while we were talking to the server: start over with it.
     const now = syLocal();
     if (Object.keys(SY_KEYS).some(k => now[k] !== local[k])) continue;
-    let nonce = "";
     if (pushNeeded) {
-      nonce = Math.random().toString(36).slice(2);
-      await SY_STORE.put(cfg, await syEncrypt({ v: 1, t: Date.now(), dev: SY.dev, nonce, keys: merged }, cfg.k));
-      // GitHub has no compare-and-swap for gists: read back, and merge again if another device wrote in between.
-      const check = await SY_STORE.get(cfg).then(t => syDecrypt(t, cfg.k)).catch(() => null);
-      if (check?.nonce !== nonce) { if (attempt < 3) continue; }
+      const r = await SY_STORE.put(cfg, got.rev, await syEncrypt({ v: 1, t: Date.now(), dev: SY.dev, keys: merged }, await syKey(cfg.code)));
+      if (r.conflict) continue;  // another device saved first: merge with theirs and try again
     }
     syApply(merged, changedLocal);
     localStorage.setItem(SY_BASE, syJ(merged));
@@ -172,7 +174,7 @@ async function syRun() {
     localStorage.setItem("syncLast", String(SY.last));
     return;
   }
-  throw new Error("Another device kept writing at the same moment. Sync will try again shortly.");
+  throw new Error("Another device kept saving at the same moment. Sync will try again shortly.");
 }
 // Write merged data into this browser and refresh what's on screen.
 function syApply(merged, keys) {
@@ -209,35 +211,25 @@ function syLater(ms = 4000) { if (!SY.cfg) return; clearTimeout(SY.timer); SY.pe
 }
 
 // ---------- sync code ----------
-const syCode = cfg => `wfs1-${syB64u(syJ({ g: cfg.g, t: cfg.t, k: cfg.k }))}`;
-function syReadCode(s) {
-  s = String(s || "").trim();
-  const m = s.match(/wfs1-[A-Za-z0-9_-]+/);
-  if (!m) return null;
-  try { const o = JSON.parse(syUnB64u(m[0].slice(5))); return o.g && o.t && o.k ? { g: o.g, t: o.t, k: o.k } : null; } catch { return null; }
-}
-const syLink = cfg => `${location.origin}${location.pathname}#sync=${syCode(cfg)}`;
+const syShow = code => `${code.slice(0, 3)} ${code.slice(3)}`;
 function sySave(cfg) {
   SY.cfg = cfg;
   if (cfg) localStorage.setItem(SY_CFG, syJ(cfg)); else { localStorage.removeItem(SY_CFG); localStorage.removeItem(SY_BASE); localStorage.removeItem("syncLast"); }
 }
-async function sySetup(token) {
-  token = token.trim();
-  if (!token) throw new Error("Paste the token first.");
-  const k = syB64(crypto.getRandomValues(new Uint8Array(32)));
-  const g = await SY_STORE.create(token, await syEncrypt({ v: 1, t: Date.now(), dev: SY.dev, nonce: "", keys: {} }, k));
+async function sySetup() {
+  const code = await SY_STORE.create();
   localStorage.removeItem(SY_BASE);
-  sySave({ g, t: token, k });
+  sySave({ code });
   await syNow();
   if (SY.err) throw new Error(SY.err);
 }
-async function syLinkCode(code) {
-  const cfg = syReadCode(code);
-  if (!cfg) throw new Error("That isn't a sync code. It starts with wfs1-.");
-  const text = await SY_STORE.get(cfg);
-  if (text) await syDecrypt(text, cfg.k);  // check the key before keeping anything
-  localStorage.removeItem(SY_BASE);        // first sync here: everything on both sides is kept
-  sySave(cfg);
+async function syLinkCode(input) {
+  const code = String(input || "").replace(/\D/g, "");
+  if (code.length !== 6) throw new Error("Enter the 6-digit code from your other device.");
+  const got = await SY_STORE.get({ code });
+  if (got.data) await syDecrypt(got.data, await syKey(code));
+  localStorage.removeItem(SY_BASE);  // first sync here: everything on both sides is kept
+  sySave({ code });
   await syNow();
   if (SY.err) throw new Error(SY.err);
 }
@@ -256,54 +248,37 @@ function syStatus() {
   b.title = !SY.cfg ? "Sync your watchlist, trades and alerts with your other devices" : SY.err ? SY.err : `Synced with your other devices${last ? `, ${syAgo(last)}` : ""}. Click for options.`;
   if (syEl("sync-dlg")?.open && syEl("sy-now")) syRender();  // the linked view; never wipe a half-typed form
 }
-const SY_TOKEN_URL = "https://github.com/settings/tokens/new?scopes=gist&description=WF%C2%B7AH%20dashboard%20sync";
-function syRender(linkForm = false) {
-  const body = syEl("sync-body"), cfg = linkForm ? null : SY.cfg, last = SY.last || +localStorage.getItem("syncLast") || 0;
+function syRender() {
+  const body = syEl("sync-body"), cfg = SY.cfg, last = SY.last || +localStorage.getItem("syncLast") || 0;
   const what = `<p class="note">Syncs your watchlist, trades, characters and net worth, price alerts, chosen houses, professions and the Portfolio value setting. Panel layout, filters and chart settings stay per device.</p>`;
   if (!cfg) {
     body.innerHTML = `
-      <p>Keep this dashboard's watchlist and portfolio the same on your phone and computer. Your data is encrypted in this browser and kept in a secret gist on your own GitHub account. Nobody else using the dashboard can see it.</p>
+      <p>Keep your watchlist and portfolio the same on your phone and computer: turn on sync here to get a 6-digit code, then type that code into Sync on your other devices. No account needed.</p>
       ${what}
-      <h3>Already set up on another device?</h3>
-      <p class="note">On that device open Sync, then copy the sync code or scan the QR code.</p>
-      <div class="sy-row"><input id="sy-code" placeholder="Paste the sync code (wfs1-…)" autocomplete="off" spellcheck="false"><button type="button" class="fk" id="sy-link">Link this device</button></div>
-      <h3>First device: set up sync</h3>
-      <ol class="note sy-steps">
-        <li><a href="${SY_TOKEN_URL}" target="_blank" rel="noopener">Create a GitHub token</a> (sign in or create a free account). The link ticks only the <b>gist</b> scope, which is all it needs. Pick <b>No expiration</b>, or you'll need a new one when it runs out. Click <b>Generate token</b> and copy it.</li>
-        <li>Paste it here. It's kept in this browser only and goes nowhere except GitHub.</li>
-      </ol>
-      <div class="sy-row"><input id="sy-token" type="password" placeholder="ghp_…" autocomplete="off" spellcheck="false"><button type="button" class="fk" id="sy-setup">Set up sync</button></div>
-      <p class="note tf-err" id="sy-msg" role="status">${esc0(SY.err)}</p>`;
+      <h3>Have a code from another device?</h3>
+      <div class="sy-row"><input id="sy-code" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="123 456" aria-label="6-digit sync code"><button type="button" class="fk" id="sy-link">Link this device</button></div>
+      <h3>First device</h3>
+      <div class="sy-row"><button type="button" class="fk" id="sy-setup">Turn on sync</button></div>
+      <p class="note tf-err" id="sy-msg" role="status">${esc0(SY.err)}</p>
+      <p class="note">Your data is encrypted with the code before it leaves this browser. Anyone with the code can see and change it, so share it only with your own devices.</p>`;
     return;
   }
   body.innerHTML = `
     <div class="sy-row"><b class="sy-state" data-state="${SY.busy ? "busy" : SY.err ? "err" : "ok"}">${SY.busy ? "Syncing…" : SY.err ? "Sync error" : `Synced${last ? ` ${syAgo(last)}` : ""}`}</b>
       <span class="spacer"></span><button type="button" class="fk" id="sy-now">Sync now</button></div>
     <p class="note tf-err" id="sy-msg" role="status">${esc0(SY.err)}</p>
+    <h3>Your sync code</h3>
+    <div class="sy-row"><span class="sy-code" id="sy-code-out">${syShow(cfg.code)}</span><button type="button" class="fk" id="sy-copy">Copy</button></div>
+    <p class="note">On your phone or another browser, open this dashboard, click Sync and enter this code. Keep it to yourself: anyone with it can see and change your synced data.</p>
     ${what}
-    <h3>Add another device</h3>
-    <p class="note">Scan this with your phone's camera, or copy the sync code and paste it into Sync on the other device. Treat it like a password: it unlocks your synced data.</p>
-    <div class="sy-link-box"><div class="sy-qr" id="sy-qr" aria-label="QR code with this device's sync link"></div>
-      <div class="sy-code-col"><textarea id="sy-code-out" readonly rows="4" spellcheck="false">${esc0(syCode(cfg))}</textarea>
-        <div class="sy-row"><button type="button" class="fk" id="sy-copy">Copy sync code</button><button type="button" class="fk" id="sy-copy-link">Copy link</button></div></div></div>
     <h3>Stop syncing</h3>
-    <p class="note">Unlinking keeps everything in this browser and on your other devices; this device just stops syncing. To delete the synced copy for good, delete the gist “WF·AH dashboard sync” on <a href="https://gist.github.com/" target="_blank" rel="noopener">gist.github.com</a> and the token on <a href="https://github.com/settings/tokens" target="_blank" rel="noopener">GitHub</a>.</p>
-    <div class="sy-row"><button type="button" class="fk" id="sy-unlink">Unlink this device</button></div>`;
-  syQR(syLink(cfg));
+    <p class="note">Unlinking keeps everything in this browser and on your other devices; this device just stops syncing. Delete removes the synced copy from the server too (your devices keep their own data), and the code stops working.</p>
+    <div class="sy-row"><button type="button" class="fk" id="sy-unlink">Unlink this device</button><button type="button" class="fk" id="sy-forget">Delete synced copy</button></div>`;
 }
 const esc0 = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-function syQR(text) {
-  const draw = () => {
-    const el = syEl("sy-qr"); if (!el) return;
-    const q = qrcode(0, "L"); q.addData(text); q.make();
-    el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 3, scalable: true });
-  };
-  if (typeof qrcode === "function") return draw();
-  const s = document.createElement("script"); s.src = "vendor/qrcode.js"; s.onload = draw; document.head.append(s);
-}
 function syOpen() { syRender(); syEl("sync-dlg").showModal(); }
 async function syCopy(text, btn) {
-  try { await navigator.clipboard.writeText(text); } catch { const t = syEl("sy-code-out"); t.select(); document.execCommand("copy"); }
+  try { await navigator.clipboard.writeText(text); } catch { return; }
   const was = btn.textContent; btn.textContent = "Copied"; setTimeout(() => btn.textContent = was, 1500);
 }
 {
@@ -315,28 +290,22 @@ async function syCopy(text, btn) {
     const b = e.target.closest("button"); if (!b) return;
     const msg = t => { const m = syEl("sy-msg"); if (m) m.textContent = t; };
     if (b.id === "sy-now") syNow();
-    else if (b.id === "sy-copy") syCopy(syCode(SY.cfg), b);
-    else if (b.id === "sy-copy-link") syCopy(syLink(SY.cfg), b);
-    else if (b.id === "sy-unlink") {
-      if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Click again to unlink"; return; }
+    else if (b.id === "sy-copy") syCopy(SY.cfg.code, b);
+    else if (b.id === "sy-unlink" || b.id === "sy-forget") {
+      if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = b.id === "sy-unlink" ? "Click again to unlink" : "Click again to delete"; return; }
+      if (b.id === "sy-forget") { try { await SY_STORE.forget(SY.cfg); } catch (err) { b.dataset.armed = ""; b.textContent = "Delete synced copy"; return msg(err.message); } }
       sySave(null); SY.err = ""; syStatus(); syRender();
     } else if (b.id === "sy-setup" || b.id === "sy-link") {
-      b.disabled = true; msg(b.id === "sy-setup" ? "Creating your sync gist…" : "Linking…");
-      try { b.id === "sy-setup" ? await sySetup(syEl("sy-token").value) : await syLinkCode(syEl("sy-code").value); syRender(); }
+      b.disabled = true; msg(b.id === "sy-setup" ? "Getting your code…" : "Linking…");
+      try { b.id === "sy-setup" ? await sySetup() : await syLinkCode(syEl("sy-code").value); syRender(); }
       catch (err) { sySave(null); SY.err = ""; msg(err.message || String(err)); b.disabled = false; syStatus(); }
     }
   });
-  // A sync link (#sync=wfs1-…) opened this page: offer to link this device, then drop it from the address bar.
-  const m = location.hash.match(/[#&]sync=(wfs1-[A-Za-z0-9_-]+)/);
-  if (m) {
-    history.replaceState(null, "", location.pathname + location.search);
-    if (!SY.cfg || syCode(SY.cfg) !== m[1]) {
-      syRender(true); dlg.showModal();
-      syEl("sy-code").value = m[1];
-      syEl("sy-msg").textContent = SY.cfg ? "This device already syncs with a different code. Link this device to switch to the one in the link." : "Sync link opened. Click Link this device to sync with it.";
-    }
-  }
+  dlg.addEventListener("input", e => { if (e.target.id === "sy-code") { const m = syEl("sy-msg"); if (m) m.textContent = ""; } });
+  dlg.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "sy-code") syEl("sy-link").click(); });
   syStatus();
+  // No sync server deployed for this site (no sync.json): hide the buttons.
+  syApi().catch(() => { for (const id of ["sync-btn", "tr-sync"]) { const el = syEl(id); if (el) el.hidden = true; } });
   document.addEventListener("visibilitychange", () => {
     if (!SY.cfg) return;
     if (document.visibilityState === "visible" && Date.now() - (SY.last || 0) > 30e3) syNow();
