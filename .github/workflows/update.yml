@@ -82,6 +82,13 @@ jobs:
           path: .cache/listings.json.gz
           key: listings-${{ github.run_id }}-${{ github.run_attempt }}
 
+      # Tell the Sync button where the sync server is (deploy-sync.yml). No token or no server: no sync.json,
+      # and the dashboard hides Sync.
+      - name: Point Sync at the sync server
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python tools/cf_sync.py json > site/sync.json 2>/dev/null || rm -f site/sync.json
+
       # Stamp the commit into asset URLs so browsers fetch the new app.js and style.css
       # right after a deploy instead of mixing a cached old script with the new page.
       - name: Version static assets

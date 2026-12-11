@@ -992,3 +992,30 @@ figure.sp-fig { margin: 10px 0 4px; }
 .lc-sel { fill: var(--amber); fill-opacity: .15; stroke: var(--amber); stroke-opacity: .5; }
 .live-chart .lc-hit, .live-chart .lc-hit:hover { fill: transparent; cursor: crosshair; touch-action: pan-y; }
 .lc-tip { position: absolute; }
+
+/* ---------- sync between devices (sync.js) ---------- */
+.sync-btn { display: flex; align-items: center; gap: 6px; background: transparent; color: var(--text-secondary); border: 0; border-left: 1px solid var(--border);
+  padding: 6px 14px; font-size: 12px; text-transform: uppercase; cursor: pointer; white-space: nowrap; }
+.sync-btn:hover, .sync-btn:focus-visible { color: var(--amber); }
+.sy-dot { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--text-secondary); }
+.sync-btn[data-state="ok"] .sy-dot { background: var(--good); border-color: var(--good); }
+.sync-btn[data-state="busy"] .sy-dot { background: var(--amber); border-color: var(--amber); }
+.sync-btn[data-state="err"] .sy-dot { background: #ff8a3d; border-color: #ff8a3d; }
+.sync-btn[data-state="err"] { color: #ff8a3d; }
+dialog#sync-dlg { width: min(620px, 96vw); max-height: 92vh; overflow-y: auto; border: 1px solid var(--amber); background: var(--surface-0); color: var(--text-primary); padding: 0; }
+.sync-body p { margin: 0; }
+.sync-body a { color: var(--amber); }
+.sy-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sy-row input { flex: 1 1 220px; min-width: 0; background: var(--surface-2); color: var(--text-primary); border: 1px solid #5a4a1a; min-height: 32px; padding: 0 8px; font: inherit; }
+.sy-row .fk { min-height: 32px; white-space: nowrap; }
+.sy-state[data-state="ok"] { color: var(--good); }
+.sy-state[data-state="err"] { color: #ff8a3d; }
+.sync-body .tf-err { color: #ff8a3d; }
+.sync-body .tf-err:empty { display: none; }
+.sy-code { font-size: 28px; font-weight: 700; letter-spacing: .12em; color: var(--amber); padding: 2px 8px; border: 1px solid #5a4a1a; background: var(--surface-2); }
+#sy-code { flex: 0 1 140px; font-size: 18px; letter-spacing: .12em; text-align: center; }
+.sync-btn[hidden], #tr-sync[hidden] { display: none; }
+@media (max-width: 700px) {
+  dialog#sync-dlg { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; }
+  .sync-btn { padding: 6px 10px; border-left: 0; }
+}
