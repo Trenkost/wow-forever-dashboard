@@ -537,3 +537,5 @@ label[title], .panel-head[title] { cursor: help; }
 .stat .vals .value { margin-top: 2px; }
 .stat .vals .value-low { color: var(--text-secondary); }
 .legend .low-key { width: 18px; height: 0; border: 0; border-top: 2px solid var(--text-secondary); opacity: .6; }
+.grid thead th.tsort { cursor: pointer; }
+.grid thead th .sort-mark { white-space: nowrap; }

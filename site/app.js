@@ -547,9 +547,11 @@ const METRIC_NAMES = ["Lowest buyout", "Market value", "Median"];
 const hg = (h, first, cls = "num") => `class="${cls} hg${first ? " hg0" : ""}" style="--hc:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"`;
 const velText = v => v >= 100 ? Math.round(v).toLocaleString() : v >= 1 ? v.toFixed(1) : v > 0 ? v.toFixed(2) : "0";
 function soldPerDay(r, h) { return (r.base ? null : liqOf(r, h)?.[0]) ?? null; }
-const sortMark = key => state.sort.key === key ? (state.sort.dir > 0 ? " ▲" : " ▼") : "";
-const ariaSort = key => state.sort.key === key ? ` aria-sort="${state.sort.dir > 0 ? "ascending" : "descending"}"` : "";
-function priceHeader() {
+let HSORT = null;  // the sort priceHeader marks: state.sort for Prices, state.watchSort for the watchlist
+const sortMark = key => (HSORT || state.sort).key === key ? ((HSORT || state.sort).dir > 0 ? " ▲" : " ▼") : "";
+const ariaSort = key => (HSORT || state.sort).key === key ? ` aria-sort="${(HSORT || state.sort).dir > 0 ? "ascending" : "descending"}"` : "";
+function priceHeader(sort = state.sort) {
+  HSORT = sort;
   const vt = h => ` title="Units sold in ${esc(h.name)}, average over the last 7 days"`;
   const cols = priceHouses().map(h =>
     `<th ${hg(h, 1)} data-sort="p${h.idx}"${ariaSort(`p${h.idx}`)} title="${esc(houseTitle(h) + "\n\n" + (state.metric === 1 ? MV_NOTE : METRIC_NAMES[state.metric] + " per unit."))}">${swatch(h)}${esc(h.name)}${sortMark(`p${h.idx}`)}<span class="th-sub">${esc(METRIC_NAMES[state.metric])}${state.metric === 1 ? " · low under it" : ""}</span></th><th ${hg(h)} data-sort="c${h.idx}"${ariaSort(`c${h.idx}`)} title="Change in the last 24 hours">24h <span class="delta">Δ</span>${sortMark(`c${h.idx}`)}</th><th ${hg(h)} data-sort="q${h.idx}"${ariaSort(`q${h.idx}`)}>Qty${sortMark(`q${h.idx}`)}</th><th ${hg(h)} data-sort="v${h.idx}"${ariaSort(`v${h.idx}`)}${vt(h)}>Sold/h${sortMark(`v${h.idx}`)}</th><th ${hg(h)} data-sort="d${h.idx}"${ariaSort(`d${h.idx}`)}${vt(h)}>Sold/day${sortMark(`d${h.idx}`)}</th>`).join("");
@@ -720,8 +722,9 @@ function renderPrices() {
 }
 function renderWatch() {
   const table = document.getElementById("watch-table");
-  table.tHead.innerHTML = priceHeader();
-  const rows = sortRows(state.rows.filter(r => state.watch.has(r.id)), { key: "name", dir: 1 });
+  state.watchSort ||= { key: "name", dir: 1 };
+  table.tHead.innerHTML = priceHeader(state.watchSort);
+  const rows = sortRows(state.rows.filter(r => state.watch.has(r.id)), state.watchSort);
   table.tBodies[0].innerHTML = rows.map(priceRow).join("") ||
     `<tr><td colspan="${3 + priceHouses().length * PRICE_COLS}" class="dim">Star items in the Prices tab to track them here.</td></tr>`;
   document.getElementById("side-watch-count").textContent = `${rows.length} items`;
@@ -2331,6 +2334,12 @@ document.addEventListener("click", e => {
     return;
   }
   const th = e.target.closest("th[data-sort]");
+  if (th && th.closest("#watch-table")) {
+    const key = th.dataset.sort, cur = state.watchSort || {};
+    state.watchSort = { key, dir: cur.key === key ? -cur.dir : (key === "name" ? 1 : -1) };
+    renderWatch();
+    return;
+  }
   if (th) {
     const key = th.dataset.sort;
     state.sort = { key, dir: state.sort.key === key ? -state.sort.dir : (key === "name" ? 1 : -1) };
@@ -2359,3 +2368,90 @@ document.getElementById("house-menu").addEventListener("change", e => {
   if (!ids.length) { box.checked = true; return; }  // keep at least one house
   setHouses(ids);
 });
+
+// ---------- header sort for every other table ----------
+// Tables without their own sort (Prices, Watchlist, Faction gaps and Sectors have one) sort by
+// clicking a header: again to reverse, an arrow shows which way. The sort sticks when the table
+// redraws (new hour, house change), by table and column name.
+const TSORT = new Map();
+const OWN_SORT = "#price-table, #watch-table, #gap-table, #sec-table";
+function tableKey(t) {
+  const host = t.id || t.closest("[id]")?.id || "";
+  return `${host}|${t.className}`;
+}
+function headCells(t) { const r = t.tHead?.rows; return r && r.length ? [...r[r.length - 1].cells] : []; }
+function colIndexOf(t, th) {
+  let i = 0;
+  for (const c of headCells(t)) { if (c === th) return i; i += c.colSpan || 1; }
+  return -1;
+}
+function cellSortVal(td) {
+  if (!td) return null;
+  if (td.dataset.v != null) return +td.dataset.v;
+  const t = td.textContent.replace(/\s+/g, " ").trim();
+  if (!t || /^[–—-]$/.test(t)) return null;
+  const m = t.match(/^(?:(\d[\d,]*)g)?\s*(?:(\d+)s)?\s*(?:(\d+)c)?(?=\s|$|\D)/);
+  if (m && (m[1] || m[2] || m[3])) return (+(m[1] || "0").replace(/,/g, "")) * 10000 + (+(m[2] || 0)) * 100 + (+(m[3] || 0));
+  const n = t.match(/^([▲▼+−-]?)\s*~?([\d,]*\.?\d+)\s*([kM])?/);
+  if (n) {
+    let v = +n[2].replace(/,/g, "") * (n[3] === "k" ? 1e3 : n[3] === "M" ? 1e6 : 1);
+    if (n[1] === "▼" || n[1] === "−" || n[1] === "-") v = -v;
+    return v;
+  }
+  return t.toLowerCase();
+}
+function applyTableSort(t) {
+  const st = TSORT.get(tableKey(t)), body = t.tBodies[0];
+  if (!body) return;
+  const labelOf = c => c.textContent.replace(/[▲▼]/g, "").trim();
+  const th = st ? headCells(t).find(c => labelOf(c) === st.label) : null;
+  const mark = st ? (st.dir > 0 ? " ▲" : " ▼") : "";
+  // Only touch the header where it differs, so redraws don't loop through the observer below.
+  for (const c of headCells(t)) {
+    if (!c.classList.contains("tsort")) c.classList.add("tsort");
+    const m = c.querySelector(".sort-mark");
+    if (c === th) {
+      if (m?.textContent !== mark) { m?.remove(); c.insertAdjacentHTML("beforeend", `<span class="sort-mark">${mark}</span>`); }
+      c.setAttribute("aria-sort", st.dir > 0 ? "ascending" : "descending");
+    } else if (m) { m.remove(); c.removeAttribute("aria-sort"); }
+  }
+  if (!th) return;
+  const col = colIndexOf(t, th), width = headCells(t).reduce((a, c) => a + (c.colSpan || 1), 0);
+  const rows = [...body.rows];
+  const keep = rows.filter(r => r.cells.length === width || [...r.cells].reduce((a, c) => a + c.colSpan, 0) === width);
+  if (keep.length < 2) return;
+  const rest = rows.filter(r => !keep.includes(r));
+  const at = r => { let i = 0; for (const c of r.cells) { if (i === col) return c; i += c.colSpan || 1; } return null; };
+  const vals = new Map(keep.map(r => [r, cellSortVal(at(r))]));
+  keep.sort((a, b) => {
+    const x = vals.get(a), y = vals.get(b);
+    if (x == null && y == null) return 0;
+    if (x == null) return 1;
+    if (y == null) return -1;
+    if (typeof x !== typeof y) return typeof x === "number" ? -1 : 1;
+    return (x < y ? -1 : x > y ? 1 : 0) * st.dir;
+  });
+  const order = keep.concat(rest);
+  if (order.every((r, i) => body.rows[i] === r)) return;
+  body.append(...order);
+}
+function sortAllTables() {
+  for (const t of document.querySelectorAll("table.grid")) if (!t.matches(OWN_SORT) && t.tHead) applyTableSort(t);
+}
+document.addEventListener("click", e => {
+  const th = e.target.closest("table.grid thead th");
+  if (!th) return;
+  const t = th.closest("table");
+  if (t.matches(OWN_SORT) || th.matches("[data-sort], [data-gsort], [data-sec-sort]")) return;
+  if (e.target.closest("a, button, input, select")) return;
+  const label = th.textContent.replace(/[▲▼]/g, "").trim(), key = tableKey(t), cur = TSORT.get(key);
+  const first = cellSortVal(t.tBodies[0]?.rows[0]?.cells[colIndexOf(t, th)]);
+  TSORT.set(key, { label, dir: cur?.label === label ? -cur.dir : (typeof first === "string" ? 1 : -1) });
+  applyTableSort(t);
+});
+let tsortQueued = false;
+new MutationObserver(() => {
+  if (tsortQueued) return;
+  tsortQueued = true;
+  requestAnimationFrame(() => { tsortQueued = false; sortAllTables(); });
+}).observe(document.body, { childList: true, subtree: true });
