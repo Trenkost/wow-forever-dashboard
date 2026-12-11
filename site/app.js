@@ -547,11 +547,13 @@ const METRIC_NAMES = ["Lowest buyout", "Market value", "Median"];
 const hg = (h, first, cls = "num") => `class="${cls} hg${first ? " hg0" : ""}" style="--hc:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"`;
 const velText = v => v >= 100 ? Math.round(v).toLocaleString() : v >= 1 ? v.toFixed(1) : v > 0 ? v.toFixed(2) : "0";
 function soldPerDay(r, h) { return (r.base ? null : liqOf(r, h)?.[0]) ?? null; }
+const sortMark = key => state.sort.key === key ? (state.sort.dir > 0 ? " ▲" : " ▼") : "";
+const ariaSort = key => state.sort.key === key ? ` aria-sort="${state.sort.dir > 0 ? "ascending" : "descending"}"` : "";
 function priceHeader() {
   const vt = h => ` title="Units sold in ${esc(h.name)}, average over the last 7 days"`;
   const cols = priceHouses().map(h =>
-    `<th ${hg(h, 1)} data-sort="p${h.idx}" title="${esc(houseTitle(h) + "\n\n" + (state.metric === 1 ? MV_NOTE : METRIC_NAMES[state.metric] + " per unit."))}">${swatch(h)}${esc(h.name)}<span class="th-sub">${esc(METRIC_NAMES[state.metric])}${state.metric === 1 ? " · low under it" : ""}</span></th><th ${hg(h)} data-sort="c${h.idx}" title="Change in the last 24 hours">24h <span class="delta">Δ</span></th><th ${hg(h)} data-sort="q${h.idx}">Qty</th><th ${hg(h)} data-sort="v${h.idx}"${vt(h)}>Sold/h</th><th ${hg(h)} data-sort="d${h.idx}"${vt(h)}>Sold/day</th>`).join("");
-  return `<tr><th></th><th data-sort="name">Item</th>${cols}<th class="hide-sm">7d</th></tr>`;
+    `<th ${hg(h, 1)} data-sort="p${h.idx}"${ariaSort(`p${h.idx}`)} title="${esc(houseTitle(h) + "\n\n" + (state.metric === 1 ? MV_NOTE : METRIC_NAMES[state.metric] + " per unit."))}">${swatch(h)}${esc(h.name)}${sortMark(`p${h.idx}`)}<span class="th-sub">${esc(METRIC_NAMES[state.metric])}${state.metric === 1 ? " · low under it" : ""}</span></th><th ${hg(h)} data-sort="c${h.idx}"${ariaSort(`c${h.idx}`)} title="Change in the last 24 hours">24h <span class="delta">Δ</span>${sortMark(`c${h.idx}`)}</th><th ${hg(h)} data-sort="q${h.idx}"${ariaSort(`q${h.idx}`)}>Qty${sortMark(`q${h.idx}`)}</th><th ${hg(h)} data-sort="v${h.idx}"${ariaSort(`v${h.idx}`)}${vt(h)}>Sold/h${sortMark(`v${h.idx}`)}</th><th ${hg(h)} data-sort="d${h.idx}"${ariaSort(`d${h.idx}`)}${vt(h)}>Sold/day${sortMark(`d${h.idx}`)}</th>`).join("");
+  return `<tr><th></th><th data-sort="name"${ariaSort("name")}>Item${sortMark("name")}</th>${cols}<th class="hide-sm">7d</th></tr>`;
 }
 const priceTitle = p => `Market value ${moneyText(p[1])} · lowest buyout ${moneyText(p[0])} · median ${moneyText(p[2])}`;
 function priceRow(r) {
@@ -889,11 +891,59 @@ function buyPlan(g) {
 // Sell price on Faction gaps: "low" = the sell house's lowest buyout (what you'd undercut; the default,
 // since market value leans on last week's sale average), or "mkt" = its market value.
 const gapSellAt = () => document.getElementById("gap-sellat")?.value || "low";
-function computeGaps(route, minQty, buyId = "any", sellId = "any") {
+// F3 filters: the Prices filters, on the house you buy from (g.b). Off for the side panel.
+const GAP_FILTER_IDS = ["g-class", "g-sub", "g-quality", "g-pmin", "g-pmax", "g-qmin", "g-qmax", "g-lmin", "g-cmin", "g-cmax", "g-margin"];
+function gapFilterTests() {
+  const v = id => fEl(id).value.trim(), n = id => v(id) === "" || isNaN(+v(id)) ? null : +v(id);
+  const item = [], route = [];
+  const cls = v("g-class"), sub = v("g-sub"), qual = n("g-quality");
+  if (cls) item.push(r => r.cls === cls);
+  if (sub) item.push(r => r.sub === sub);
+  if (qual != null) item.push(r => (QUALITY_RANK[r.quality] ?? 1) >= qual);
+  const pmin = parseMoney(v("g-pmin")), pmax = parseMoney(v("g-pmax"));
+  if (pmin != null) route.push(g => g.buy >= pmin);
+  if (pmax != null) route.push(g => g.buy <= pmax);
+  const at = g => g.r.per[g.b.idx];
+  const qmin = n("g-qmin"), qmax = n("g-qmax"), lmin = n("g-lmin"), cmin = n("g-cmin"), cmax = n("g-cmax"), mmin = n("g-margin");
+  if (qmin != null) route.push(g => at(g)[3] >= qmin);
+  if (qmax != null) route.push(g => at(g)[3] <= qmax);
+  if (lmin != null) route.push(g => at(g)[4] >= lmin);
+  if (cmin != null) route.push(g => g.r.chg[g.b.idx] != null && g.r.chg[g.b.idx] >= cmin);
+  if (cmax != null) route.push(g => g.r.chg[g.b.idx] != null && g.r.chg[g.b.idx] <= cmax);
+  if (mmin != null) route.push(g => g.margin * 100 >= mmin);
+  return { item: r => item.every(t => t(r)), route: g => route.every(t => t(g)), n: item.length + route.length };
+}
+function fillGapSubtypes() {
+  const cls = fEl("g-class").value, sel = fEl("g-sub"), keep = sel.value;
+  const subs = [...new Set(state.rows.filter(r => !cls || r.cls === cls).map(r => r.sub).filter(Boolean))].sort();
+  sel.innerHTML = `<option value="">All</option>` + subs.map(x => `<option>${esc(x)}</option>`).join("");
+  sel.value = subs.includes(keep) ? keep : "";
+}
+let gapFiltersReady = false;
+function initGapFilters() {
+  if (gapFiltersReady || !state.rows?.length) return;
+  gapFiltersReady = true;
+  const classes = [...new Set(state.rows.map(r => r.cls).filter(Boolean))].sort();
+  fEl("g-class").innerHTML = `<option value="">All</option>` + classes.map(c => `<option>${esc(c)}</option>`).join("");
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem("gapFilters") || "{}"); } catch { saved = {}; }
+  const set = vals => {
+    for (const id of GAP_FILTER_IDS) { fEl(id).value = vals[id] ?? ""; if (id === "g-class") fillGapSubtypes(); }
+  };
+  set(saved);
+  if (Object.keys(saved).length) fEl("gap-filters").open = true;
+  for (const id of GAP_FILTER_IDS) fEl(id).addEventListener(fEl(id).tagName === "SELECT" ? "change" : "input", () => {
+    if (id === "g-class") fillGapSubtypes();
+    renderGaps();
+  });
+  fEl("g-reset").onclick = () => { set({}); renderGaps(); };
+}
+function computeGaps(route, minQty, buyId = "any", sellId = "any", filt = null) {
   const at = gapSellAt() === "mkt" ? 1 : 0;
   const houses = routeHouses(route);
   const out = [];
   for (const r of state.rows) {
+    if (filt && !filt.item(r)) continue;
     let best = null;
     for (const b of houses) for (const s of houses) {
       if (!canTrade(b, s)) continue;
@@ -903,6 +953,7 @@ function computeGaps(route, minQty, buyId = "any", sellId = "any") {
       const buy = pb[0], sell = ps[at] * (1 - s.cut), profit = sell - buy;
       if (profit <= 0) continue;
       const g = buyPlan(scoreRoute({ r, b, s, buy, sell, profit, margin: profit / buy }));
+      if (filt && !filt.route(g)) continue;
       // Best route for the item: most expected profit a day, then most profit per unit.
       if (!best || g.perDay > best.perDay || (g.perDay === best.perDay && g.profit > best.profit)) best = g;
     }
@@ -925,6 +976,26 @@ function fillGapDir() {
     sel.value = [...sel.options].some(o => o.value === keep) ? keep : "any";
   }
 }
+// Click a Faction gaps header to sort by it; again to reverse. Picking from Sort clears it.
+const GAP_COLS = {
+  name: g => g.r.name.toLowerCase(), b: g => g.b.name, buy: g => g.buy, s: g => g.s.name, sell: g => g.sell,
+  qty: g => g.qty, cost: g => g.cost, total: g => g.total, day: g => g.perDay, each: g => g.profit,
+  margin: g => g.margin, sold: g => g.soldDay, thru: g => g.through,
+};
+const GAP_KEYS = ["name", "b", "buy", "s", "sell", "qty", "cost", "total", "day", "each", "margin", "sold", "thru"];
+function gapHeads() {
+  document.querySelectorAll("#gap-table thead th").forEach((th, i) => {
+    const key = GAP_KEYS[i];
+    if (!key) return;
+    th.dataset.gsort = key;
+    th.querySelector(".sort-mark")?.remove();
+    th.removeAttribute("aria-sort");
+    if (state.gapSort?.key === key) {
+      th.setAttribute("aria-sort", state.gapSort.dir > 0 ? "ascending" : "descending");
+      th.insertAdjacentHTML("beforeend", `<span class="sort-mark">${state.gapSort.dir > 0 ? " ▲" : " ▼"}</span>`);
+    }
+  });
+}
 function buyCells(g) {
   if (g.qty == null) return `<td class="num dim">–</td><td class="num dim hide-sm">–</td><td class="num dim">–</td>`;
   const why = `${g.profitable.toLocaleString()} listed in ${g.b.name} under the ${money(g.sell).replace(/<[^>]+>/g, "")} you'd get each in ${g.s.name}. ` +
@@ -942,8 +1013,21 @@ function renderGaps() {
   document.getElementById("gap-sell-head").textContent = gapSellAt() === "mkt" ? "Sell at (market)" : "Sell at (lowest)";
   const sortBy = document.getElementById("gap-sort").value, hideThin = document.getElementById("gap-liquid").checked;
   localStorage.setItem("gapSort", sortBy);
+  const col = GAP_COLS[state.gapSort?.key];
   const SORTS = { day: (x, y) => y.perDay - x.perDay || y.profit - x.profit, total: (x, y) => (y.total ?? 0) - (x.total ?? 0) || y.perDay - x.perDay, each: (x, y) => y.profit - x.profit, margin: (x, y) => y.margin - x.margin };
-  const out = computeGaps(route, minQty, buy, sell).filter(g => !hideThin || !g.illiquid).sort(SORTS[sortBy] || SORTS.day);
+  const byCol = col && ((x, y) => {
+    const a = col(x), b = col(y);
+    if (a == null || Number.isNaN(a)) return 1;
+    if (b == null || Number.isNaN(b)) return -1;
+    return (a < b ? -1 : a > b ? 1 : 0) * state.gapSort.dir;
+  });
+  initGapFilters();
+  const filt = gapFilterTests(), saved = {};
+  for (const id of GAP_FILTER_IDS) if (fEl(id).value.trim()) saved[id] = fEl(id).value.trim();
+  localStorage.setItem("gapFilters", JSON.stringify(saved));
+  fEl("g-active").textContent = filt.n ? `· ${filt.n} active` : "";
+  const out = computeGaps(route, minQty, buy, sell, filt).filter(g => !hideThin || !g.illiquid).sort(byCol || SORTS[sortBy] || SORTS.day);
+  gapHeads();
   document.querySelector("#gap-table tbody").innerHTML = out.slice(0, 200).map(g => `
     <tr data-id="${g.r.id}"${g.illiquid ? ` class="illiquid"` : ""}><td>${itemCell(g.r)}</td>
       <td>${swatch(g.b)}${esc(g.b.name)}</td><td class="num">${money(g.buy)}</td>
@@ -2155,7 +2239,14 @@ document.getElementById("metric").addEventListener("change", e => { state.metric
 document.getElementById("more").onclick = () => { state.shown += 200; renderPrices(); };
 document.getElementById("gap-route").onchange = renderGaps;
 document.getElementById("gap-sort").value = localStorage.getItem("gapSort") || "day";
-document.getElementById("gap-sort").onchange = renderGaps;
+document.getElementById("gap-sort").onchange = () => { state.gapSort = null; renderGaps(); };
+document.querySelector("#gap-table thead").addEventListener("click", e => {
+  const th = e.target.closest("th[data-gsort]");
+  if (!th) return;
+  const key = th.dataset.gsort, text = ["name", "b", "s"].includes(key);
+  state.gapSort = { key, dir: state.gapSort?.key === key ? -state.gapSort.dir : (text ? 1 : -1) };
+  renderGaps();
+});
 document.getElementById("gap-sellat").value = localStorage.getItem("gapSellAt") || "low";
 document.getElementById("gap-sellat").onchange = renderGaps;
 document.getElementById("gap-liquid").onchange = renderGaps;
