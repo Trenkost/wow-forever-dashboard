@@ -26,32 +26,32 @@ async function getJSON(path) {
   return r.json();
 }
 
-async function load() {
-  const status = document.getElementById("status");
-  try {
-    const [meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads, gapLad, vendor] = await Promise.all([
-      getJSON("data/meta.json"), getJSON("data/latest.json"), getJSON("data/items.json"),
-      getJSON("data/trends.json").catch(() => null), // optional: written by newer collector runs
-      getJSON("data/invest.json").catch(() => null),  // optional: investment signals
-      getJSON("data/market.json").catch(() => null),  // optional: gold traded per day
-      getJSON("data/retail_launches.json").catch(() => null),  // optional: retail prices around expansion launches
-      getJSON("data/variants.json").catch(() => null),  // optional: random-suffix variants ("of the Bear")
-      getJSON("data/liquidity.json").catch(() => null),  // optional: sold per day and sell-through per house
-      getJSON("data/spreads.json").catch(() => null),  // optional: same-house undercuts and gear bids
-      getJSON("data/gaps.json").catch(() => null),  // optional: cheap listings per house, for "how many to buy"
-      getJSON("data/vendor.json").catch(() => null),  // optional: vendor sell prices, for deposits
-    ]);
-    state.vendor = vendor || {};
-    state.spreads = spreads;
-    state.gapLad = gapLad;
-    state.variants = variants;
-    state.liq = liquidity;
-    state.meta = meta; state.latest = latest; state.items = items; state.trends = trends; state.invest = invest; state.market = market;
-    state.retailLaunches = retailLaunches;
-  } catch (e) {
-    status.textContent = "No price data yet. The first hourly update hasn't run.";
-    return;
-  }
+// Every file the tables are built from, fetched together. Optional ones come back null when missing.
+async function fetchCore() {
+  const [meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads, gapLad, vendor] = await Promise.all([
+    getJSON("data/meta.json"), getJSON("data/latest.json"), getJSON("data/items.json"),
+    getJSON("data/trends.json").catch(() => null), // optional: written by newer collector runs
+    getJSON("data/invest.json").catch(() => null),  // optional: investment signals
+    getJSON("data/market.json").catch(() => null),  // optional: gold traded per day
+    getJSON("data/retail_launches.json").catch(() => null),  // optional: retail prices around expansion launches
+    getJSON("data/variants.json").catch(() => null),  // optional: random-suffix variants ("of the Bear")
+    getJSON("data/liquidity.json").catch(() => null),  // optional: sold per day and sell-through per house
+    getJSON("data/spreads.json").catch(() => null),  // optional: same-house undercuts and gear bids
+    getJSON("data/gaps.json").catch(() => null),  // optional: cheap listings per house, for "how many to buy"
+    getJSON("data/vendor.json").catch(() => null),  // optional: vendor sell prices, for deposits
+  ]);
+  return { meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads, gapLad, vendor };
+}
+// Put fetched data into state and build the item rows (state.rowsAll).
+function applyCore(d) {
+  state.vendor = d.vendor || {};
+  state.spreads = d.spreads;
+  state.gapLad = d.gapLad;
+  state.variants = d.variants;
+  state.liq = d.liquidity;
+  state.meta = d.meta; state.latest = d.latest; state.items = d.items; state.trends = d.trends; state.invest = d.invest; state.market = d.market;
+  state.retailLaunches = d.retailLaunches;
+  state.flipSets = null;
   const byId = Object.fromEntries((state.meta.houses || []).map(h => [h.id, h]));
   state.allHouses = (state.latest.houses || []).map((id, idx) => ({
     id, idx, name: byId[id]?.name || `House ${id}`, cut: byId[id]?.cut ?? 0.05, info: byId[id],
@@ -73,13 +73,9 @@ async function load() {
   });
   state.rowsAll.push(...variantRows(tIdx));
   finishRows(state.rowsAll);
-  if (!state.rowsAll.length) {
-    status.textContent = state.meta.status ? `Waiting: ${state.meta.status}.` : "No listings in the last scan.";
-    return;
-  }
-  initRealm();
-  applyMarket();
-  initFilters(); renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket(); renderTrades();
+}
+// The two files that load after the tables (they are large): refetched on every live update too.
+function loadLate() {
   // Market-wide heatmap loads on its own so it never delays the prices.
   getJSON("data/heatmap.json").then(hm => { state.heat = hm; renderMarketHeat(); }).catch(() => renderMarketHeat());
   // How long faction gaps last (collector/gap_history.py): a few MB, so it loads after the tables.
@@ -87,6 +83,28 @@ async function load() {
     state.gapHist = gh; renderGaps();
     if (state.detailId != null) renderGapHist(state.detailId);
   }).catch(() => { state.gapHist = { missing: true }; renderGaps(); if (state.detailId != null) renderGapHist(state.detailId); });
+}
+
+async function load() {
+  const status = document.getElementById("status");
+  try {
+    applyCore(await fetchCore());
+  } catch (e) {
+    status.textContent = "No price data yet. The first hourly update hasn't run.";
+    live.start();  // the first update may land while this page is open
+    return;
+  }
+  if (!state.rowsAll.length) {
+    status.textContent = state.meta.status ? `Waiting: ${state.meta.status}.` : "No listings in the last scan.";
+    live.start();
+    return;
+  }
+  initRealm();
+  applyMarket();
+  initFilters(); renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket(); renderTrades();
+  loadLate();
+  state.loaded = true;
+  live.start();
 }
 
 // ---------- random-suffix variants ----------
@@ -246,7 +264,7 @@ function initRealm() {
     ". Only this one is collected right now.";
   const status = document.getElementById("status"), t = state.latest.updatedAt || state.meta.updatedAt;
   status.innerHTML = state.allHouses.map(h => `<span class="h" title="${esc(houseTitle(h))}">${swatch(h)}${esc(houseSource(h))} <span class="dim">#${h.id}</span></span>`).join("") +
-    `<span class="fresh">${freshText(t)}</span>`;
+    `<span class="fresh">${liveDot()}${freshText(t)}</span>`;
 }
 // Two clocks: when our update last ran (every run resets it, deploy-only runs too), and when
 // Blizzard took the auction snapshot the prices come from (each house's Last-Modified). One time
@@ -267,6 +285,128 @@ function freshText(t) {
     : "PRICES " + snaps.map(x => `${x.h.name[0]} ${hhmm(x.t)}`).join(" · ").toUpperCase();
   return `${run}<span class="${old.length ? "warn-stale" : "dim"}" title="${esc(tip)}">${old.length ? "⚠ " : ""}${body}</span>`;
 }
+// ---------- live updates ----------
+// The open page picks up each hourly update on its own. Every LIVE_POLL it asks for meta.json (about
+// 1 KB); when the update time or a house's snapshot time differs from what is shown, it fetches the data
+// files again and redraws in place, keeping the tab, filters, sort, rows shown, scroll, house pickers and an
+// open item window (its scroll and chart zoom). Paused while the tab is hidden; checks at once on return.
+// A banner then says which snapshot arrived and how many prices rose and fell. The header dot: green = live, grey = paused, amber = offline.
+const LIVE_POLL = 2 * 60 * 1000;
+const live = {
+  timer: null, clock: null, busy: false, state: "live", lastCheck: 0,
+  key: m => m ? JSON.stringify([m.updatedAt, (m.houses || []).map(h => h.lastModified)]) : "",
+  start() {
+    if (this.clock) return;
+    this.clock = setInterval(() => this.tickClock(), 30 * 1000);
+    document.addEventListener("visibilitychange", () => this.schedule());
+    window.addEventListener("online", () => this.schedule());
+    this.schedule();
+  },
+  schedule() {
+    clearTimeout(this.timer);
+    if (document.hidden) { this.setDot("paused"); return; }
+    if (this.state === "paused") this.setDot("live");
+    const wait = Math.max(0, LIVE_POLL - (Date.now() - this.lastCheck));
+    this.timer = setTimeout(() => this.check(), wait);
+  },
+  async check() {
+    this.lastCheck = Date.now();
+    try {
+      const m = await getJSON("data/meta.json");
+      this.setDot("live");
+      if (this.key(m) !== this.key(state.meta)) await this.refresh();
+    } catch (e) {
+      this.setDot("offline");
+    }
+    this.schedule();
+  },
+  setDot(s) {
+    this.state = s;
+    const dot = document.getElementById("live-dot");
+    if (!dot) return;
+    dot.dataset.state = s;
+    dot.title = s === "live" ? `Live: checks for new prices every ${LIVE_POLL / 60000} min and updates this page on its own.`
+      : s === "paused" ? "Paused while this tab is hidden. Checks again when you come back."
+      : "Offline: couldn't reach the data. Retrying.";
+  },
+  // Header clocks ("UPDATED 5 MIN AGO") are rebuilt so they don't freeze at the time the page opened.
+  tickClock() {
+    const el = document.querySelector("#status .fresh");
+    if (el && state.meta) el.innerHTML = liveDot() + freshText(state.latest?.updatedAt || state.meta.updatedAt);
+  },
+  async refresh() {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      if (!state.loaded) { await load(); return; }
+      const prevSnap = this.key(state.meta), old = new Map(state.rowsAll.map(r => [String(r.id), r.per]));
+      const oldHouses = state.allHouses.map(h => h.id).join();
+      applyCore(await fetchCore());
+      // Which prices moved, per item and house: +1 up, -1 down (in the Price setting shown).
+      const changes = new Map();
+      let up = 0, down = 0;
+      for (const r of state.rowsAll) {
+        const was = old.get(String(r.id));
+        if (!was) continue;
+        r.per.forEach((p, i) => {
+          const q = was[i];
+          if (!p || !q || (p[0] === q[0] && p[1] === q[1] && p[2] === q[2])) return;
+          const dir = Math.sign(p[state.metric] - q[state.metric]) || Math.sign(p[1] - q[1]) || Math.sign(p[0] - q[0]);
+          if (!dir) return;
+          changes.set(`${r.id}|${i}`, dir);
+          if (!r.combined && state.houses.some(h => h.idx === i)) dir > 0 ? up++ : down++;
+        });
+      }
+      this.redraw(oldHouses !== state.allHouses.map(h => h.id).join());
+      liveAnnounce({ changes, up, down, newSnapshot: this.key(state.meta) !== prevSnap });
+    } catch (e) {
+      this.setDot("offline");
+    } finally {
+      this.busy = false;
+    }
+  },
+  // Redraw every tab with the new data, keeping what the person set up.
+  redraw(housesChanged) {
+    const scrolls = [document.scrollingElement, ...document.querySelectorAll(".scroll, .book-scroll, .col-watch .scroll")]
+      .map(el => [el, el.scrollTop, el.scrollLeft]);
+    initRealm();
+    if (housesChanged) { applyMarket(); rerenderAll(); return; }
+    state.rows = state.rowsAll.filter(r => !r.combined).map(maskRow).filter(r => r.per.some(Boolean));
+    state.shards = {};  // item history shards gained an hour too
+    renderPrices(); renderTicker(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket(); renderTrades();
+    if (state.view === "flips") renderSpreads();
+    if (state.view === "sectors") renderSectors();
+    if (state.craft && !state.craft.missing) { state.craft = null; renderCraft(); }
+    loadLate();
+    for (const [el, top, left] of scrolls) if (el.isConnected) { el.scrollTop = top; el.scrollLeft = left; }
+    const d = document.getElementById("detail");
+    if (d.open && state.detailId != null) openDetail(state.detailId, { keep: true });
+  },
+};
+function liveDot() { return `<span class="live-dot" id="live-dot" data-state="${live.state}" aria-hidden="true"></span>`; }
+
+// A strip slides in under the header for 8 s: the new snapshot time and how many prices rose and fell
+// in the houses shown. Screen readers hear the same line.
+function liveAnnounce({ changes, up, down, newSnapshot }) {
+  const dot = document.getElementById("live-dot");
+  if (dot) { dot.classList.remove("lv-ping"); void dot.offsetWidth; dot.classList.add("lv-ping"); }
+  if (!newSnapshot && !changes.size) return;
+  const sr = document.getElementById("live-sr");
+  const ts = (state.meta.houses || []).map(h => Date.parse(h.lastModified || "") / 1000).filter(Boolean);
+  const when = ts.length ? new Date(Math.max(...ts) * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+  const msg = `New prices${when ? ` from the ${when} snapshot` : ""}: ${up.toLocaleString()} up, ${down.toLocaleString()} down.`;
+  if (sr) sr.textContent = msg;
+  const bar = document.getElementById("live-banner");
+  bar.innerHTML = `<span class="live-dot" data-state="live" aria-hidden="true"></span><b>NEW SNAPSHOT${when ? ` ${esc(when.toUpperCase())}` : ""}</b>
+    <span>${(up + down).toLocaleString()} prices moved</span><span class="chg up">▲${up.toLocaleString()}</span><span class="chg down">▼${down.toLocaleString()}</span>
+    <button type="button" class="lb-x" aria-label="Dismiss">×</button>`;
+  bar.hidden = false;
+  bar.classList.remove("lv-in"); void bar.offsetWidth; bar.classList.add("lv-in");
+  bar.querySelector(".lb-x").onclick = () => { bar.hidden = true; };
+  clearTimeout(live.bannerT);
+  live.bannerT = setTimeout(() => { bar.hidden = true; }, 8000);
+}
+
 // The chosen houses become state.houses on every tab and panel, and rows hide prices from the others.
 // The item window keeps its own per-line toggles on top of this.
 function applyMarket() {
@@ -814,7 +954,7 @@ function renderWatch() {
     const h = hs.sort((a, b) => r.per[a.idx][state.metric] - r.per[b.idx][state.metric])[0];
     const p = h && r.per[h.idx], c = h ? r.chg[h.idx] : null;
     return `<tr data-id="${r.id}"><td>${starBtn(r.id)}</td><td>${itemCell(r)}</td>
-      <td class="num" data-v="${p ? p[state.metric] : ""}" title="${p ? esc(`${h.name}: ${priceTitle(p)}`) : ""}">${p ? `${money(p[state.metric])}<span class="low-sub">${state.metric !== 0 ? `low ${money(p[0])} · ` : ""}${esc(h.name[0])}</span>` : `<span class="dim">–</span>`}</td>
+      <td class="num" data-v="${p ? p[state.metric] : ""}"${h ? `` : ""} title="${p ? esc(`${h.name}: ${priceTitle(p)}`) : ""}">${p ? `${money(p[state.metric])}<span class="low-sub">${state.metric !== 0 ? `low ${money(p[0])} · ` : ""}${esc(h.name[0])}</span>` : `<span class="dim">–</span>`}</td>
       <td class="num" data-v="${c ?? ""}">${chgText(c)}</td></tr>`;
   }).join("");
   table.hidden = !rows.length;
@@ -1389,7 +1529,10 @@ async function renderTooltip(id, wiki) {
 // Wowhead's WoW Forever database: item pages describe the item as it exists in Forever.
 const wikiUrl = id => `https://www.wowhead.com/forever/item=${baseOf(id)}${isVariant(id) ? `?bonus=${bonusOf(id)}` : ""}`;
 
-async function openDetail(id) {
+// keep: a live update redrawing the open window: its scroll and chart zoom stay as they were.
+async function openDetail(id, { keep = false } = {}) {
+  const dlg = document.getElementById("detail");
+  const kept = keep && dlg.open && state.detailId === id ? { top: dlg.scrollTop, range: state.detailRange, preset: state.detailPreset } : null;
   state.detailId = id;
   const raw = state.rows.find(x => x.id === id) || state.rowsAll.find(x => x.id === id);
   if (!raw) return;
@@ -1478,9 +1621,8 @@ async function openDetail(id) {
         </div>
         <div id="vheat"><p class="note">Loading…</p></div>
       </section>`;
-  const dlg = document.getElementById("detail");
   if (!dlg.open) dlg.showModal();  // switching from a base item to one of its suffixes reuses the open window
-  body.scrollTop = 0; dlg.scrollTop = 0;
+  body.scrollTop = 0; dlg.scrollTop = kept ? kept.top : 0;
   renderTooltip(id, wiki);
   renderGapHist(id);
   // Opening another item while this one's history loads must not wire this item's chart to that window.
@@ -1497,8 +1639,8 @@ async function openDetail(id) {
   // range: "1d" | "7d" | "14d" | "All", or { t0, t1 } after a drag to zoom. Double-click or Reset zoom
   // goes back to the last range button; a range button clears the zoom.
   // The last range button picked is remembered (localStorage "chartRange"), so every item opens on it.
-  let range = chartRangePref(), preset = range;
-  const draw = () => drawChart(hist, range);
+  let range = kept?.range ?? chartRangePref(), preset = kept?.preset ?? chartRangePref();
+  const draw = () => { state.detailRange = range; state.detailPreset = preset; drawChart(hist, range); };
   const press = k => body.querySelectorAll("[data-range]").forEach(x => x.setAttribute("aria-pressed", x.dataset.range === k));
   body.querySelectorAll("[data-range]").forEach(b => b.onclick = () => {
     range = preset = b.dataset.range;
@@ -1511,7 +1653,9 @@ async function openDetail(id) {
     draw();
   };
   state.redrawDetail = draw;  // used by the house toggles (handled in the document click listener)
+  if (kept && typeof range === "string") press(range); else if (kept) press(null);
   draw();
+  if (kept) dlg.scrollTop = kept.top;  // the panels above may have grown while history loaded
 }
 
 // Classic reference points for an item, as chart points on Forever's timeline.
