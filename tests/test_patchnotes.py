@@ -48,6 +48,10 @@ class Parse(unittest.TestCase):
         self.assertNotIn("Hunter", texts)
         self.assertNotIn("Barrow Deeps", texts)
 
+    def test_body_as_div_too(self):
+        html = FIXTURE.read_text().replace('<section class="blog">', '<div class="blog"><div>').replace("</section>", "</div></div>")
+        self.assertEqual(len(pn.parse_article(html)["notes"]), len(self.art["notes"]))
+
     def test_entities_and_curly_quotes(self):
         texts = [n["text"] for n in self.art["notes"]]
         self.assertIn("All enemies' melee damage reduced by 25%.", texts)
