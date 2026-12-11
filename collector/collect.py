@@ -286,7 +286,7 @@ def load_published(base_url: str | None) -> dict:
     Any failure other than "the site has no data yet" aborts the run, so a
     transient error can never wipe the stored history.
     """
-    state = {"meta": {}, "items": {}, "missing": {}, "tooltips": {}, "history": {i: {} for i in range(SHARDS)},
+    state = {"meta": {}, "items": {}, "missing": {}, "tooltips": {}, "vendor": {}, "history": {i: {} for i in range(SHARDS)},
              "variants": {}, "vhistory": {i: {} for i in range(SHARDS)}}
     if not base_url:
         print("No published site URL given; starting with empty history.")
@@ -308,6 +308,11 @@ def load_published(base_url: str | None) -> dict:
     state["missing"] = fetch("items_missing.json")
     try:  # added later than the rest: a site without it starts empty
         state["tooltips"] = fetch("tooltips.json")
+    except HTTPError as e:
+        if e.status != 404:
+            raise
+    try:  # vendor sell prices (vendor.py), added later: a site without them starts from the seed
+        state["vendor"] = fetch("vendor.json")
     except HTTPError as e:
         if e.status != 404:
             raise
@@ -751,6 +756,8 @@ def main() -> int:
                     help="seed daily history from Umbral Market's 90-day house history")
     ap.add_argument("--max-umbral-tooltips", type=int, default=int(os.environ.get("MAX_UMBRAL_TOOLTIPS", "500")),
                     help="full tooltips per run from Umbral Market for items Blizzard lacks")
+    ap.add_argument("--max-vendor-prices", type=int, default=int(os.environ.get("MAX_VENDOR_PRICES", "250")),
+                    help="vendor sell prices per run from Umbral Market's tooltips (for deposits)")
     ap.add_argument("--refresh-retail", action="store_true", default=os.environ.get("REFRESH_RETAIL") == "true",
                     help="fetch retail launch history from Undermine Exchange again")
     ap.add_argument("--listings-cache", default=os.environ.get("LISTINGS_CACHE"),
@@ -1114,12 +1121,28 @@ def main() -> int:
             t.append(week_changes(entry, house_ids, hour))  # [3]: 7-day change per house
             trends[item_id] = t
 
+    # Vendor sell prices, which set auction deposits (vendor.py). An extra: never stops the update.
+    import vendor
+    prices = vendor.with_seed(state.get("vendor"))
+    if not args.no_fallback and args.max_vendor_prices > 0:
+        def tip(i):
+            body, _ = http_get(f"{UMBRAL_API}/item/{i}/tooltip", {"User-Agent": USER_AGENT}, retries=1, timeout=30)
+            return json.loads(body)
+        try:
+            got = vendor.fill(prices, vendor.todo(prices, latest.get("items") or {}, args.max_vendor_prices),
+                              tip, time.sleep, UMBRAL_TIP_DELAY)
+            print(f"Vendor prices: {got} added, {len(prices)} known.")
+        except Exception as e:
+            print(f"Vendor prices stopped: {e}", file=sys.stderr)
+    write_json(out / "vendor.json", prices)
+
     # Investment considerations: signals from this history plus the research notes.
     # Optional extra: a failure here must never stop the price update.
     try:
         import invest
+        cuts = {hid: CUTS.get(name, 0.05) for hid, name in houses}
         write_json(out / "invest.json", invest.build(history, SHARDS, house_ids, hour // 24, invest.load_notes(),
-                                                   meta.get("velocity")))
+                                                   meta.get("velocity"), vendor=prices, cuts=cuts))
     except Exception as e:
         print(f"Investment signals failed: {e}", file=sys.stderr)
 

@@ -124,5 +124,85 @@ class Build(unittest.TestCase):
         self.assertIn("forever", notes["launches"])
 
 
+class Spikes(unittest.TestCase):
+    def test_hold_after_a_jump_is_watch(self):
+        prices = [int(1000 * 1.02 ** i) for i in range(27)] + [2200] * 3
+        s = inv.signals(entry_from(prices, qty=20), TODAY)
+        self.assertGreaterEqual(s["c7"], inv.SPIKE_WEEK)
+        self.assertTrue(inv.spiking(s))
+        self.assertEqual(inv.label(s, "raid")[0], "watch")
+        self.assertFalse(inv.is_riser(s))
+
+    def test_last_day_jump_stops_a_riser(self):
+        prices = [int(1000 * 1.02 ** i) for i in range(29)]
+        prices.append(int(prices[-1] * 1.15))
+        s = inv.signals(entry_from(prices), TODAY)
+        self.assertGreaterEqual(s["dev3"], inv.SPIKE_DAY)
+        self.assertFalse(inv.is_riser(s))
+
+    def test_far_above_week_median_is_take_profit(self):
+        prices = [1000] * 29 + [1400]
+        s = inv.signals(entry_from(prices, qty=60), TODAY)
+        self.assertAlmostEqual(s["dev7"], 0.4)
+        self.assertEqual(inv.label(s, "raid")[0], "take-profit")
+        thin = inv.signals(entry_from(prices, qty=10), TODAY)  # one listing moves a thin market
+        self.assertNotEqual(inv.label(thin, "raid")[0], "take-profit")
+
+
+def dip_entry(low_now, usual=1000, qty=100, ladder=None, sold=10, expired=10):
+    e = entry_from([usual] * 29, qty)
+    e["h"] = [[TODAY * 24 + 1, low_now, usual, qty]]
+    e["v"] = [vrow(TODAY, sold, expired)]
+    if ladder is not None:
+        e["l"] = ladder
+    return e
+
+
+class Dips(unittest.TestCase):
+    def test_lows(self):
+        e = dip_entry(600)
+        self.assertEqual(inv.lows(e, TODAY), (600, 1000))
+        self.assertEqual(inv.lows({"h": [[TODAY * 24, 600, 900, 5]]}, TODAY), (600, None))  # under 4 days
+
+    def test_relists_follow_sell_through(self):
+        self.assertEqual(inv.relists(0.5), 1.0)
+        self.assertEqual(inv.relists(0.25), 3.0)
+        self.assertEqual(inv.relists(1.0), 0.0)
+
+    def test_dip_charges_lost_deposits(self):
+        e = dip_entry(600, ladder=[[600, 3, 1], [700, 5, 1], [990, 50, 1]], sold=20, expired=20)
+        s = inv.signals(e, TODAY)
+        s["dem"] = inv.demand(e, 24, TODAY)
+        self.assertEqual(s["dem"]["through"], 0.5)                     # 1 failed listing per sale
+        d = inv.dip(s, e, 100, 0.05)                                    # deposit 60 per failed listing
+        self.assertEqual((d["fails"], d["dep"]), (1.0, 60))
+        self.assertEqual(d["net"], 1000 * 0.95 - 60 - 600)              # 290 a unit at 6s
+        self.assertEqual(d["units"], 6)                                 # 10% of 3 days of 20 a day
+        self.assertEqual(d["gold"], 3 * 290 + 3 * 190)
+        # Blackwater: 15% cut and 300% deposits leave nothing.
+        self.assertIsNone(inv.dip(s, e, 100, 0.15))
+        # Not far enough under its usual, no vendor price, or too few sales: no call.
+        s2 = inv.signals(dip_entry(800), TODAY)
+        s2["dem"] = s["dem"]
+        self.assertIsNone(inv.dip(s2, e, 100, 0.05))
+        self.assertIsNone(inv.dip(s, e, None, 0.05))
+        s["dem"] = inv.demand(dip_entry(600, sold=2, expired=0), 24, TODAY)
+        self.assertIsNone(inv.dip(s, e, 100, 0.05))
+
+    def test_low_sell_through_is_skipped(self):
+        e = dip_entry(300, sold=10, expired=90)
+        s = inv.signals(e, TODAY)
+        s["dem"] = inv.demand(e, 24, TODAY)
+        self.assertIsNone(inv.dip(s, e, 0, 0.05))
+
+    def test_build_lists_dips_per_house(self):
+        e = dip_entry(600, ladder=[[600, 3, 1]], sold=20, expired=20)
+        out = inv.build({0: {"30": {"1": e}}}, 1, [1], TODAY, {"items": []}, {"1": [[TODAY, 24]]},
+                        vendor={"30": 100}, cuts={1: 0.05})
+        self.assertEqual([x[0] for x in out["dips"]["1"]], [30])
+        out = inv.build({0: {"30": {"1": e}}}, 1, [1], TODAY, {"items": []}, {"1": [[TODAY, 24]]})
+        self.assertEqual(out["dips"]["1"], [])  # no vendor price yet
+
+
 if __name__ == "__main__":
     unittest.main()

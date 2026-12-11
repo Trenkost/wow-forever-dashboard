@@ -774,8 +774,8 @@ setWatchOpen(localStorage.getItem("watchOpen") ? localStorage.getItem("watchOpen
 // ---------- investment considerations ----------
 const CALLS = {
   accumulate: { text: "Accumulate", cls: "good", tip: "Well under its post-launch peak and leveling off, with supply falling or a price under Classic's" },
-  hold: { text: "Hold", cls: "amber", tip: "Trending up over 14 days" },
-  "take-profit": { text: "Take profit", cls: "warn", tip: "Up 40%+ in a week and at least 1.5x Classic's price at the same point" },
+  hold: { text: "Hold", cls: "amber", tip: "Trending up over 14 days, and not straight after a jump (30%+ in a week, or 10%+ over the last 3 days)" },
+  "take-profit": { text: "Take profit", cls: "warn", tip: "30%+ above its 7-day median with 50+ listed, or up 40%+ in a week and at least 1.5x Classic's price at the same point" },
   avoid: { text: "Avoid", cls: "bad", tip: "Leveling material still falling" },
   watch: { text: "Watch", cls: "dim", tip: "No clear signal yet, or under 7 days of history" },
 };
@@ -849,6 +849,8 @@ function renderInvest() {
       <td>${demCell(s.dem)}</td></tr>`).join("") ||
     `<tr><td colspan="10" class="dim">None in this house yet. Needs 14 days of history with prices rising most days.</td></tr>`;
 
+  renderDips(inv, i);
+
   const counts = {};
   for (const { s } of rows) if (s) counts[s.label] = (counts[s.label] || 0) + 1;
   const today = new Date().toISOString().slice(0, 10);
@@ -861,11 +863,36 @@ function renderInvest() {
   document.getElementById("invest-about").innerHTML = `
     <ul class="note">${Object.entries(CALLS).map(([, c]) => `<li><b>${c.text}:</b> ${esc(c.tip)}.</li>`).join("")}
       <li><b>Demand:</b> from hourly snapshots, listings that left the house are split into sold, expired and cancelled. <b>Real</b> = at least 2 sold a day and 30%+ of leaving listings bought, with more sold than expired. <b>Thin</b> = anything less. A rise on a thin market is often cheap listings expiring, not buyers, so it never gets a Hold call.</li>
+      <li><b>Spikes:</b> backtested on every item's daily prices since launch, an item 30%+ above its 7-day median, or a Hold after a 30%+ week, fell back against the market about 70% of the time over the next 3 to 7 days. So those get Take profit or Watch, and steady risers leave out items whose last day jumped 10%+.</li>
+      <li><b>Dips to buy:</b> a lowest buyout 25%+ under its usual (the median daily low of the 7 days before) was back up within 3 days two times in three. Each listing sells with the item's sell-through rate t, so you expect (1 − t) ÷ t listings to expire or be pulled before one sells, each losing its deposit (${Math.round((inv.deposit?.faction ?? 0.6) * 100)}% of the vendor price for 24 hours in Horde and Alliance, ${Math.round((inv.deposit?.neutral ?? 3) * 100)}% in Blackwater). Net/unit = usual price after the cut − lost deposits − what you pay. Items under 20% sell-through aren't listed: deposits ate nearly every dip there. Sell-through counts every listing, overpriced ones included, so one listed at the lowest price usually does better.</li>
       <li><b>Confidence</b> (H, M, L) rises with 21+ days of history, 50+ units listed, a Classic reference price, a call that matches the research, and real demand.</li>
       <li><b>vs Classic:</b> this price divided by Classic's price at the same point after launch (EU, published estimates). Under 1 means cheaper than Classic was. * = from write-ups, not a scraped price series.</li>
       <li><b>Same point after launch</b> (item detail): Classic's price on the same day after its launch, and this same item's retail price after the Dragonflight, The War Within and Midnight launches. The "Same point after launch" chart draws all of them by days since each launch, against their first week, with a toggle per line.</li>
       <li><b>Groups:</b> ${Object.entries(inv.groups || {}).map(([g, t]) => `${esc(GROUP_NAMES[g] || g)}: ${esc(t)}`).join(" ")}</li></ul>
     <p class="note">Sources: ${(inv.sources || []).map(x => `<a href="${esc(x.url)}" rel="noopener" target="_blank">${esc(x.name)}</a>`).join(" · ")}</p>`;
+}
+
+function renderDips(inv, i) {
+  const hid = (inv.houses || [])[i];
+  const dips = (inv.dips || {})[String(hid)];
+  const note = document.getElementById("dip-note");
+  const body = document.querySelector("#dip-table tbody");
+  if (!dips) {
+    note.textContent = "";
+    body.innerHTML = `<tr><td colspan="10" class="dim">Dips appear after the next hourly update.</td></tr>`;
+    return;
+  }
+  const total = dips.reduce((a, [, d]) => a + d.gold, 0);
+  note.textContent = dips.length ? `${dips.length} dips, about ${moneyText(total)} if each sells back at its usual price. Needs a vendor price and a day of sales data, so the list grows as both fill in.` : "";
+  body.innerHTML = dips.map(([id, d]) => `
+    <tr data-id="${id}"><td>${itemCell(investItem(id))}</td>
+      <td class="num">${money(d.low)}</td><td class="num">${money(d.usual)}</td><td class="num hide-sm">${pct(d.off)}</td>
+      <td class="num">${Math.round(d.t * 100)}%${seedTag(d.src)}</td>
+      <td class="num" title="Sold by the 3rd listing ${Math.round(d.p3 * 100)}% of the time">${d.fails.toFixed(1)}</td>
+      <td class="num hide-sm">${d.dep ? money(d.dep) : `<span class="dim">–</span>`}</td>
+      <td class="num">${money(d.net)}</td><td class="num hide-sm">${d.units.toLocaleString()}</td>
+      <td class="num">${money(d.gold)}</td></tr>`).join("") ||
+    `<tr><td colspan="10" class="dim">No dips worth buying in this house right now.</td></tr>`;
 }
 
 // ---------- faction gaps ----------

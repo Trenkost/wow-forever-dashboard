@@ -320,7 +320,7 @@ kbd { color: var(--amber); font-family: inherit; }
 .mkt-nums .sub { padding: 0 !important; }
 .controls label.check { text-transform: none; display: inline-flex; align-items: center; gap: 6px; }
 .controls label.check input { accent-color: var(--amber); width: 16px; height: 16px; }
-#riser-note { padding: 6px 12px; font-size: 11px; }
+#riser-note, #dip-note { padding: 6px 12px; font-size: 11px; }
 
 /* crafting skill + market value info */
 .prof { display: inline-flex; align-items: center; gap: 4px; }
@@ -443,15 +443,16 @@ label[title], .panel-head[title] { cursor: help; }
   #spread-table th:first-child, #spread-table td:first-child,
   #invest-table th:first-child, #invest-table td:first-child,
   #riser-table th:first-child, #riser-table td:first-child,
+  #dip-table th:first-child, #dip-table td:first-child,
   #craft-table th:first-child, #craft-table td:first-child {
     position: sticky; left: 0; z-index: 1; background: var(--surface-0);
     max-width: 150px; overflow: hidden; text-overflow: ellipsis; box-shadow: 1px 0 0 var(--amber);
   }
   #price-table thead th:nth-child(2), #watch-table thead th:nth-child(2), #gap-table thead th:first-child, #spread-table thead th:first-child,
-  #invest-table thead th:first-child, #riser-table thead th:first-child, #craft-table thead th:first-child { z-index: 2; background: #c9a227; }
+  #invest-table thead th:first-child, #riser-table thead th:first-child, #dip-table thead th:first-child, #craft-table thead th:first-child { z-index: 2; background: #c9a227; }
   #price-table tbody tr:nth-child(even) td:nth-child(2), #watch-table tbody tr:nth-child(even) td:nth-child(2),
   #gap-table tbody tr:nth-child(even) td:first-child, #spread-table tbody tr:nth-child(even) td:first-child, #invest-table tbody tr:nth-child(even) td:first-child,
-  #riser-table tbody tr:nth-child(even) td:first-child, #craft-table tbody tr:nth-child(even) td:first-child { background: #070604; }
+  #riser-table tbody tr:nth-child(even) td:first-child, #dip-table tbody tr:nth-child(even) td:first-child, #craft-table tbody tr:nth-child(even) td:first-child { background: #070604; }
   .grid .item { min-width: 0; }
   .grid .item > span:not(.noicon) { overflow: hidden; text-overflow: ellipsis; }
   #craft-table td:first-child { white-space: normal; min-width: 150px; }
