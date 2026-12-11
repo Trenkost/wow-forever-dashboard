@@ -78,7 +78,8 @@ class _Notes(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.title = ""
         self.published = None
-        self.in_body = 0          # depth inside <div class="blog">
+        self.in_body = 0          # depth inside the class="blog" element
+        self.body_tag = None
         self.depth = 0
         self.tag_stack: list[str] = []
         self.p_text: list[str] | None = None
@@ -98,11 +99,12 @@ class _Notes(HTMLParser):
             self.in_ld, self.ld_text = True, []
         if tag == "h1":
             self.in_title = True
-        if tag == "div":
-            if self.in_body:
-                self.in_body += 1
-            elif "blog" in (a.get("class") or "").split():
-                self.in_body = 1
+        # The body is <section class="blog"> on the live site (it has been a <div> too):
+        # count nesting of whichever tag opened it.
+        if self.in_body and tag == self.body_tag:
+            self.in_body += 1
+        elif not self.in_body and "blog" in (a.get("class") or "").split():
+            self.in_body, self.body_tag = 1, tag
         if not self.in_body:
             return
         if tag == "strong":
@@ -130,7 +132,7 @@ class _Notes(HTMLParser):
             self.in_title = False
         if not self.in_body:
             return
-        if tag == "div":
+        if tag == self.body_tag:
             self.in_body -= 1
             return
         if tag == "strong":
@@ -397,7 +399,9 @@ def fetch_articles(get, log=print) -> list[dict]:
     except Exception as e:  # the feed is a convenience; the hotfix post is fetched anyway
         log(f"Patch notes: news feed failed ({e}).")
     if not any(p.startswith(HOTFIX_ARTICLE + "/") for p in paths):
-        paths.insert(0, HOTFIX_ARTICLE)
+        # The bare id redirects to a stale cached copy, so there is no safe fallback:
+        # the previous run's copy of the post is kept instead (merge_articles).
+        log("Patch notes: the Forever hotfix post is not on the news feed this run; keeping the last copy.")
     out = []
     for p in paths:
         try:
@@ -409,6 +413,8 @@ def fetch_articles(get, log=print) -> list[dict]:
         if art["notes"]:
             art["url"] = ARTICLE_BASE + p
             out.append(art)
+        else:
+            log(f"Patch notes: {p} had no notes the parser could read ({len(body)} bytes).")
     return out
 
 
