@@ -12,8 +12,12 @@ bids:  gear auctions with a bid and little time left (SHORT under 30 min, MEDIUM
 
 Market value is the sales-weighted value from latest.json (collect.blend_market), and an item
 needs sales in the last week to count, so a lone overpriced listing can't make a fake flip.
-Deposits aren't counted: Blizzard's data has no vendor price here, and the dashboard weights
-every flip by sell-through instead (unsold listings are where a deposit is lost).
+dips:  items whose lowest buyout is 25%+ under its usual level (dips.py); buy the dip layer
+       and relist at the usual lowest buyout.
+
+Deposits are charged on the page: with sell-through t, (1 - t) / t listings expire or are
+pulled before one sells, each losing its deposit, a share of the vendor price (vendor.json):
+DEPOSIT_FACTION for a 24-hour listing in Horde and Alliance, DEPOSIT_NEUTRAL in Blackwater.
 Suffix gear ("of the Bear") is priced per variant key "<item>:<bonus>" where we have one.
 """
 
@@ -26,6 +30,11 @@ BID_STEP = 0.05       # assumed minimum raise over the current bid
 BID_BUCKETS = {"SHORT": 0, "MEDIUM": 1}   # time left worth bidding on (LONG = 2, VERY_LONG = 3)
 MAX_LEVELS = 40       # price levels considered per item
 KEEP = 300            # rows kept per house and kind
+# 24-hour deposit as a share of the vendor sell price: 60% in faction houses (2.5% an hour,
+# Wowhead's Classic auction house guide); 300% in neutral houses per the same guide, not
+# confirmed in Forever.
+DEPOSIT_FACTION = 0.60
+DEPOSIT_NEUTRAL = 3.00
 
 
 def _key(a: dict):
@@ -121,6 +130,13 @@ def house(auctions: list[dict], stats: dict, vstats: dict | None, cut: float) ->
     return {"under": under[:KEEP], "bids": bids[:KEEP]}
 
 
-def build(by_house: dict, house_ids: list[int], hour: int) -> dict:
+def build(by_house: dict, house_ids: list[int], hour: int, dips: dict | None = None) -> dict:
+    items = {}
+    for h in house_ids:
+        d = by_house.get(h)
+        if d is not None and dips:
+            d = {**d, "dips": dips.get(h) or []}
+        items[str(h)] = d
     return {"houses": house_ids, "hour": hour, "min_gap": MIN_GAP, "min_bid_gap": MIN_BID_GAP,
-            "bid_step": BID_STEP, "items": {str(h): by_house.get(h) for h in house_ids}}
+            "bid_step": BID_STEP, "deposit": {"faction": DEPOSIT_FACTION, "neutral": DEPOSIT_NEUTRAL},
+            "items": items}
