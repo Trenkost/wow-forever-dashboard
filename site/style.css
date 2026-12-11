@@ -224,6 +224,18 @@ details.table-view .scroll { max-height: 320px; overflow: auto; margin-top: 6px;
 .flip .line > span:first-child { color: var(--text-secondary); text-transform: uppercase; }
 .flip .total { border-top: 1px solid var(--border); padding-top: 6px; font-size: 14px; font-weight: 600; }
 .flip .total > span:first-child { color: var(--amber); }
+/* How long gaps last (item window): one block per route, hourly strip oldest left. */
+.gh-routes { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.gh-route { padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); }
+.gh-route .line { display: flex; justify-content: space-between; gap: 8px; }
+.gh-route .line > span:first-child { color: var(--text-secondary); text-transform: uppercase; }
+.gh-route details summary { cursor: pointer; font-size: 11px; text-transform: uppercase; }
+.gap-strip { width: 100%; height: 12px; display: block; }
+.gap-strip .bg { fill: var(--surface-2); stroke: var(--border); stroke-width: 1; }
+.gap-strip rect:not(.bg) { fill: var(--good); }
+.gh-axis { display: flex; justify-content: space-between; font-size: 10px; }
+#gap-hist > .note { padding: 6px 12px; }
+#gap-table td.amber { color: var(--amber); }
 
 footer { padding: 8px 12px 14px; color: var(--text-secondary); font-size: 11px; border-top: 1px solid var(--border); }
 footer a { color: var(--amber); }

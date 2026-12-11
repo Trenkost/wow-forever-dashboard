@@ -1184,6 +1184,15 @@ def main() -> int:
             print(f"Faction gap listings: {len(g['items'])} items with listings that could sell at a profit elsewhere.")
         except Exception as e:
             print(f"Faction gap listings failed: {e}", file=sys.stderr)
+    try:  # how long faction gaps last, per item and route (gap_history.py)
+        import gap_history
+        gh = gap_history.build(history, vhistory, houses, {h: CUTS.get(n, 0.05) for h, n in houses}, hour,
+                               VARIANT_KEEP_HOURS)
+        write_json(out / "gap_history.json", gh)
+        print(f"Gap history: {len(gh['items'])} items with a profitable route at some point, "
+              f"{max(gh['hours'].values(), default=0)} scanned hours.")
+    except Exception as e:
+        print(f"Gap history failed: {e}", file=sys.stderr)
     # Suffix variants: latest stats and trends per "<item>:<bonus>", plus suffix names.
     prev_v = state["variants"] if state["variants"].get("houses") == house_ids else {}
     vlatest = (prev_v.get("items") or {}) if not vstats_by_house else {}

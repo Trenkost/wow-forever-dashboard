@@ -80,6 +80,11 @@ async function load() {
   initFilters(); renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket(); renderTrades();
   // Market-wide heatmap loads on its own so it never delays the prices.
   getJSON("data/heatmap.json").then(hm => { state.heat = hm; renderMarketHeat(); }).catch(() => renderMarketHeat());
+  // How long faction gaps last (collector/gap_history.py): a few MB, so it loads after the tables.
+  getJSON("data/gap_history.json").then(gh => {
+    state.gapHist = gh; renderGaps();
+    if (state.detailId != null) renderGapHist(state.detailId);
+  }).catch(() => { state.gapHist = { missing: true }; renderGaps(); if (state.detailId != null) renderGapHist(state.detailId); });
 }
 
 // ---------- random-suffix variants ----------
@@ -934,7 +939,7 @@ function buyPlan(g) {
 const gapSellAt = () => document.getElementById("gap-sellat")?.value || "low";
 // F3 filters: the Prices filters, on the house you buy from (g.b). Off for the side panel.
 const GAP_FILTER_IDS = ["g-class", "g-sub", "g-quality", "g-pmin", "g-pmax", "g-qmin", "g-qmax", "g-lmin", "g-cmin", "g-cmax", "g-margin",
-  "g-mmax", "g-smin", "g-smax", "g-tmin", "g-tmax", "g-emin", "g-emax", "g-dmin", "g-dmax"];
+  "g-mmax", "g-smin", "g-smax", "g-tmin", "g-tmax", "g-emin", "g-emax", "g-dmin", "g-dmax", "g-omin", "g-omax", "g-lasts", "g-days"];
 function gapFilterTests() {
   const v = id => fEl(id).value.trim(), n = id => v(id) === "" || isNaN(+v(id)) ? null : +v(id);
   const item = [], route = [];
@@ -963,6 +968,10 @@ function gapFilterTests() {
   range(n("g-tmin"), n("g-tmax"), g => g.through == null ? null : g.through * 100);
   range(parseMoney(v("g-emin")), parseMoney(v("g-emax")), g => g.profit);
   range(parseMoney(v("g-dmin")), parseMoney(v("g-dmax")), g => g.perDay);
+  // How long gaps last (gap_history.json): hours open now, typical length, share of days with a gap.
+  range(n("g-omin"), n("g-omax"), g => g.openFor);
+  range(n("g-lasts"), null, g => g.typical);
+  range(n("g-days"), null, g => g.dayShare == null ? null : g.dayShare * 100);
   return { item: r => item.every(t => t(r)), route: g => route.every(t => t(g)), n: item.length + route.length };
 }
 function fillGapSubtypes() {
@@ -1004,7 +1013,7 @@ function computeGaps(route, minQty, buyId = "any", sellId = "any", filt = null) 
       if (!pb || !ps || ps[3] < minQty) continue;
       const buy = pb[0], sell = ps[at] * (1 - s.cut), profit = sell - buy;
       if (profit <= 0) continue;
-      const g = buyPlan(scoreRoute({ r, b, s, buy, sell, profit, margin: profit / buy }));
+      const g = gapHistStats(buyPlan(scoreRoute({ r, b, s, buy, sell, profit, margin: profit / buy })));
       if (filt && !filt.route(g)) continue;
       // Best route for the item: most expected profit a day, then most profit per unit.
       if (!best || g.perDay > best.perDay || (g.perDay === best.perDay && g.profit > best.profit)) best = g;
@@ -1033,8 +1042,9 @@ const GAP_COLS = {
   name: g => g.r.name.toLowerCase(), b: g => g.b.name, buy: g => g.buy, s: g => g.s.name, sell: g => g.sell,
   qty: g => g.qty, cost: g => g.cost, total: g => g.total, day: g => g.perDay, each: g => g.profit,
   margin: g => g.margin, sold: g => g.soldDay, thru: g => g.through,
+  open: g => g.openFor, lasts: g => g.typical, days: g => g.dayShare,
 };
-const GAP_KEYS = ["name", "b", "buy", "s", "sell", "qty", "cost", "total", "day", "each", "margin", "sold", "thru"];
+const GAP_KEYS = ["name", "b", "buy", "s", "sell", "qty", "cost", "total", "day", "each", "margin", "sold", "thru", "open", "lasts", "days"];
 function gapHeads() {
   document.querySelectorAll("#gap-table thead th").forEach((th, i) => {
     const key = GAP_KEYS[i];
@@ -1054,6 +1064,85 @@ function buyCells(g) {
     (g.qty < g.profitable ? `Capped at ${g.qty.toLocaleString()}: ${g.capWhy}.` : `All of them: ${g.capWhy}.`);
   return `<td class="num" title="${esc(why)}">${g.qty.toLocaleString()}${g.qty < g.profitable ? ` <span class="dim">of ${g.profitable.toLocaleString()}</span>` : ""}</td>
     <td class="num hide-sm">${money(g.cost)}</td><td class="num good">${money(Math.round(g.total))}</td>`;
+}
+// ---------- how long gaps last (collector/gap_history.py) ----------
+// Per item and route, for the Sell at setting: [open_since, at_least, closed, typical, longest,
+// hours_open, hours_seen, days_open, days_seen, episodes [[start hour, hours, flags 1 open 2 at least]]].
+const NEW_GAP_HOURS = 2;
+function gapHistFor(id, b, s) {
+  const pair = state.gapHist?.items?.[id]?.[`${b.id}-${s.id}`];
+  return pair ? pair[gapSellAt() === "mkt" ? 1 : 0] : null;
+}
+// The open run is the last episode, flagged 1, its length counted to the latest scan.
+const openHours = x => { const e = x?.[9]?.at(-1); return x && x[0] != null && e && e[2] & 1 ? e[1] : null; };
+const fmtHours = h => h == null ? "–" : h < 48 ? `${Math.round(h)}h` : `${(h / 24).toFixed(h < 240 ? 1 : 0)}d`;
+const hourText = h => new Date(h * 3600 * 1000).toLocaleString([], { weekday: "short", hour: "numeric" });
+function gapHistStats(g) {
+  const x = gapHistFor(g.r.id, g.b, g.s);
+  g.hist = x;
+  g.openFor = openHours(x);
+  g.atLeast = !!(x && x[1]);
+  g.typical = x ? x[3] : null;
+  g.dayShare = x && x[8] ? x[7] / x[8] : null;
+  return g;
+}
+function gapHistCells(g) {
+  const gh = state.gapHist;
+  if (!gh) return `<td class="num dim">…</td><td class="num dim">…</td><td class="num dim hide-sm">…</td>`;
+  if (gh.missing) return `<td class="num dim">–</td><td class="num dim">–</td><td class="num dim hide-sm">–</td>`;
+  const x = g.hist;
+  if (!x) return `<td class="num dim" title="No profitable hour for this route in the stored history yet">new</td><td class="num dim">–</td><td class="num dim hide-sm">–</td>`;
+  const open = g.openFor == null
+    ? `<td class="num dim" title="Not open at the last hourly scan in the history">–</td>`
+    : `<td class="num" title="${esc(g.atLeast ? `Open at every scan since our hourly tracking began (${hourText(x[0])}), so it may have opened earlier` : `Open at every hourly scan since ${hourText(x[0])}`)}">${fmtHours(g.openFor)}${g.atLeast ? "+" : ""}${!g.atLeast && g.openFor <= NEW_GAP_HOURS ? ` <span class="call good">new</span>` : ""}</td>`;
+  const willOutlast = g.typical != null && g.openFor != null && g.openFor > g.typical;
+  const lasts = x[3] == null
+    ? `<td class="num dim" title="${esc(x[9].length ? "None seen to close yet. Longest so far: " + fmtHours(x[4]) + (x[9].some(e => e[2] & 2) ? "+" : "") : "No hourly gaps on this route yet; see Days with gap")}">–</td>`
+    : `<td class="num${willOutlast ? " amber" : ""}" title="${esc(`Median of ${x[2]} gap${x[2] === 1 ? "" : "s"} seen open and then close on this route. Longest ${fmtHours(x[4])}. Open ${x[5]} of ${x[6]} scanned hours.${willOutlast ? " This one is already older than usual." : ""}`)}">~${fmtHours(x[3])}</td>`;
+  const days = x[8]
+    ? `<td class="num hide-sm" title="${esc(`Days with a profitable gap at some point, last ${x[8]} days with prices in both houses (hourly scans, plus daily prices before them)`)}">${x[7]}<span class="dim">/${x[8]}</span></td>`
+    : `<td class="num dim hide-sm">–</td>`;
+  return open + lasts + days;
+}
+function gapHistNote() {
+  const gh = state.gapHist;
+  if (!gh) return "Loading how long gaps last…";
+  if (gh.missing) return "How long gaps last isn't published yet; it appears after the next hourly update.";
+  const hrs = Math.max(0, ...Object.values(gh.hours || {}));
+  const from = Math.min(...Object.values(gh.from || {}).filter(v => v != null));
+  return `Open for, Usually lasts and Days with gap use ${hrs} hourly scans since ${isFinite(from) ? hourText(from) : "–"} and daily prices over the last ${gh.days} days.` +
+    (hrs < 72 ? ` That's little hourly history, so Usually lasts rests on few gaps and Open for shows + where a gap was already open when tracking began. It firms up by itself as hourly scans build (14 days are kept).` : "");
+}
+// Item window: each route's open and closed runs, for the Sell at setting.
+function renderGapHist(id) {
+  const el = document.getElementById("gap-hist");
+  if (!el || state.detailId !== id) return;
+  const gh = state.gapHist;
+  if (!gh || gh.missing) { el.innerHTML = `<p class="note">${esc(gapHistNote())}</p>`; return; }
+  const last = gh.hour, hs = state.houses;
+  const blocks = [];
+  for (const b of hs) for (const s of hs) {
+    if (!canTrade(b, s)) continue;
+    const x = gapHistFor(id, b, s);
+    if (!x) continue;
+    const start = Math.max(gh.from?.[b.id] ?? last, last - 14 * 24 + 1), n = last - start + 1;
+    const cells = new Array(Math.max(0, n)).fill(0);
+    for (const [st, len, f] of x[9]) for (let h = Math.max(st, start); h < st + len && h <= last; h++) cells[h - start] = 1;
+    const w = 280, cw = w / Math.max(n, 1);
+    const strip = n > 0 ? `<svg class="gap-strip" viewBox="0 0 ${w} 12" preserveAspectRatio="none" role="img" aria-label="Hourly scans, oldest left: filled = gap open">
+      <rect class="bg" x="0" y="0" width="${w}" height="12"/>${cells.map((v, i) => v ? `<rect x="${(i * cw).toFixed(2)}" y="0" width="${Math.max(cw - (n < 60 ? 1 : 0), 0.6).toFixed(2)}" height="12"><title>${esc(hourText(start + i))}</title></rect>` : "").join("")}</svg>` : "";
+    const openNow = openHours(x) != null ? `open now for <b>${fmtHours(openHours(x))}${x[1] ? "+" : ""}</b>` : "closed now";
+    const eps = x[9].slice(-5).reverse().map(([st, len, f]) => `${hourText(st)} · ${fmtHours(len)}${f & 2 ? "+" : ""}${f & 1 ? " (open)" : ""}`).join("<br>");
+    blocks.push(`<div class="gh-route"><div class="line"><span>${swatch(b)}${esc(b.name)} → ${swatch(s)}${esc(s.name)}</span><span>${openNow}</span></div>
+      ${strip}<div class="gh-axis dim"><span>${esc(hourText(start))}</span><span>now</span></div>
+      <div class="line"><span>Usually lasts</span><span>${x[3] == null ? `<span class="dim">none closed yet</span>` : `~${fmtHours(x[3])} <span class="dim">(${x[2]} closed)</span>`}</span></div>
+      <div class="line"><span>Longest</span><span>${fmtHours(x[4])}</span></div>
+      <div class="line"><span>Hours open</span><span>${x[5]} of ${x[6]} scans</span></div>
+      <div class="line"><span>Days with gap</span><span>${x[8] ? `${x[7]} of ${x[8]}` : "–"}</span></div>
+      ${eps ? `<details><summary class="dim">Latest gaps</summary><div class="note">${eps}</div></details>` : ""}</div>`);
+  }
+  el.innerHTML = `<div class="gh-routes">${blocks.join("") || `<p class="note">No profitable hour or day on any route in the stored history.</p>`}</div>` +
+    `<p class="note">At the F3 Sell at price (${gapSellAt() === "mkt" ? "market value" : "lowest buyout"}), after the cut. Strip: hourly scans, oldest left, green = open. ${state.gapHist.hours && Math.max(...Object.values(state.gapHist.hours)) < 72 ? "Few hourly scans so far, so lengths firm up over the coming days. " : ""}Days with gap also uses daily prices from before our hourly tracking.</p>`;
 }
 function renderGaps() {
   const route = document.getElementById("gap-route").value;
@@ -1080,15 +1169,16 @@ function renderGaps() {
   fEl("g-active").textContent = filt.n ? `· ${filt.n} active` : "";
   const out = computeGaps(route, minQty, buy, sell, filt).filter(g => !hideThin || !g.illiquid).sort(byCol || SORTS[sortBy] || SORTS.day);
   gapHeads();
+  fEl("gap-hist-note").textContent = gapHistNote();
   document.querySelector("#gap-table tbody").innerHTML = out.slice(0, 200).map(g => `
     <tr data-id="${g.r.id}"${g.illiquid ? ` class="illiquid"` : ""}><td>${itemCell(g.r)}</td>
       <td>${swatch(g.b)}${esc(g.b.name)}</td><td class="num">${money(g.buy)}</td>
       <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="num">${money(g.sell)}</td>${buyCells(g)}
       <td class="num ${g.perDay > 0 ? "good" : "dim"}" title="${esc(`${money(g.profit).replace(/<[^>]+>/g, "")} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day × ${g.through == null ? "?" : Math.round(g.through * 100) + "%"} sell-through`)}">${g.perDay > 0 ? money(Math.round(g.perDay)) : "–"}${illiquidTag(g)}</td>
-      <td class="num">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g)}
+      <td class="num">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g)}${gapHistCells(g)}
       <td class="tr-act">${logBtn({ type: "buy", item: g.r.id, house: g.b.id, qty: g.qty || 1, price: g.qty ? Math.round(g.cost / g.qty) : g.buy, strat: "gap",
         note: `Sell in ${g.s.name} at ${moneyText(Math.round(g.sell / (1 - g.s.cut)))}` })}</td></tr>`).join("") ||
-    `<tr><td colspan="14" class="dim">${routeHouses(route).length < 2 || !routeHouses(route).some(h => h.name === "Blackwater") ? "Every route goes through Blackwater: turn Blackwater on in Houses above, with Horde or Alliance." : "No profitable gaps right now with these filters."}</td></tr>`;
+    `<tr><td colspan="17" class="dim">${routeHouses(route).length < 2 || !routeHouses(route).some(h => h.name === "Blackwater") ? "Every route goes through Blackwater: turn Blackwater on in Houses above, with Horde or Alliance." : "No profitable gaps right now with these filters."}</td></tr>`;
   // Side panel: most expected profit a day on the Horde route, liquid routes first.
   const side = computeGaps("horde", 5).sort((x, y) => x.illiquid - y.illiquid || y.perDay - x.perDay).slice(0, 8);
   document.getElementById("side-gaps").innerHTML = side.map(g =>
@@ -1270,6 +1360,10 @@ async function openDetail(id) {
         ${flipCalc(r)}
       </section>
     </div>
+    <section class="panel detail-wide">
+      <h3 class="panel-head" title="Runs of hourly scans when each route made a profit at the F3 Sell at price, after the cut">How long faction gaps last <span>per route · hourly scans</span></h3>
+      <div id="gap-hist"><p class="note">Loading…</p></div>
+    </section>
     ${launchNote(id)}
     ${isVariant(id) ? "" : variantsPanel(id)}
     <section class="panel detail-wide">
@@ -1295,6 +1389,7 @@ async function openDetail(id) {
   if (!dlg.open) dlg.showModal();  // switching from a base item to one of its suffixes reuses the open window
   body.scrollTop = 0; dlg.scrollTop = 0;
   renderTooltip(id, wiki);
+  renderGapHist(id);
   // Opening another item while this one's history loads must not wire this item's chart to that window.
   const token = state.detailToken = (state.detailToken || 0) + 1;
   state.redrawDetail = null;
