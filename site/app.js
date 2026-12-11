@@ -290,15 +290,10 @@ function freshText(t) {
 // 1 KB); when the update time or a house's snapshot time differs from what is shown, it fetches the data
 // files again and redraws in place, keeping the tab, filters, sort, rows shown, scroll, house pickers and an
 // open item window (its scroll and chart zoom). Paused while the tab is hidden; checks at once on return.
-// Changed prices are then marked (see LIVE_ANIM). The header dot: green = live, grey = paused, amber = offline.
+// A banner then says which snapshot arrived and how many prices rose and fell. The header dot: green = live, grey = paused, amber = offline.
 const LIVE_POLL = 2 * 60 * 1000;
-const LIVE_ANIM = (() => {
-  const q = new URLSearchParams(location.search).get("anim");
-  if (q) { try { localStorage.setItem("liveAnim", q); } catch (e) {} }
-  return q || localStorage.getItem("liveAnim") || "flash";
-})();
 const live = {
-  timer: null, clock: null, busy: false, state: "live", lastCheck: 0, changes: null,
+  timer: null, clock: null, busy: false, state: "live", lastCheck: 0,
   key: m => m ? JSON.stringify([m.updatedAt, (m.houses || []).map(h => h.lastModified)]) : "",
   start() {
     if (this.clock) return;
@@ -362,7 +357,6 @@ const live = {
           if (!r.combined && state.houses.some(h => h.idx === i)) dir > 0 ? up++ : down++;
         });
       }
-      this.changes = changes;
       this.redraw(oldHouses !== state.allHouses.map(h => h.id).join());
       liveAnnounce({ changes, up, down, newSnapshot: this.key(state.meta) !== prevSnap });
     } catch (e) {
@@ -391,37 +385,17 @@ const live = {
 };
 function liveDot() { return `<span class="live-dot" id="live-dot" data-state="${live.state}" aria-hidden="true"></span>`; }
 
-// How an update is shown. Drafts, picked with ?anim=flash | banner | tick (remembered in this browser):
-//   flash:  every changed price cell flashes green (up) or red (down), fading out over ~2.5 s,
-//           and the header's snapshot time glows amber.
-//   banner: a strip slides in under the header for 8 s: new snapshot time and how many prices rose and fell.
-//   tick:   changed prices keep a small ▲/▼ mark beside them until the next update, so a glance later
-//           still shows what moved; the header's snapshot time glows amber.
-function liveMark(root = document) {
-  const ch = live.changes;
-  if (!ch?.size || LIVE_ANIM === "banner") return;
-  root.querySelectorAll("[data-pc]").forEach(el => {
-    const dir = ch.get(el.dataset.pc);
-    if (!dir) return;
-    if (LIVE_ANIM === "tick") { el.classList.add("lv-tick", dir > 0 ? "lv-up" : "lv-down"); return; }
-    el.classList.remove("lv-flash-up", "lv-flash-down");
-    void el.offsetWidth;  // restart the animation
-    el.classList.add(dir > 0 ? "lv-flash-up" : "lv-flash-down");
-  });
-}
+// A strip slides in under the header for 8 s: the new snapshot time and how many prices rose and fell
+// in the houses shown. Screen readers hear the same line.
 function liveAnnounce({ changes, up, down, newSnapshot }) {
   const dot = document.getElementById("live-dot");
   if (dot) { dot.classList.remove("lv-ping"); void dot.offsetWidth; dot.classList.add("lv-ping"); }
   if (!newSnapshot && !changes.size) return;
-  liveMark();
-  const fresh = document.querySelector("#status .fresh");
-  if (LIVE_ANIM !== "banner" && fresh) { fresh.classList.remove("lv-glow"); void fresh.offsetWidth; fresh.classList.add("lv-glow"); }
   const sr = document.getElementById("live-sr");
   const ts = (state.meta.houses || []).map(h => Date.parse(h.lastModified || "") / 1000).filter(Boolean);
   const when = ts.length ? new Date(Math.max(...ts) * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
   const msg = `New prices${when ? ` from the ${when} snapshot` : ""}: ${up.toLocaleString()} up, ${down.toLocaleString()} down.`;
   if (sr) sr.textContent = msg;
-  if (LIVE_ANIM !== "banner") return;
   const bar = document.getElementById("live-banner");
   bar.innerHTML = `<span class="live-dot" data-state="live" aria-hidden="true"></span><b>NEW SNAPSHOT${when ? ` ${esc(when.toUpperCase())}` : ""}</b>
     <span>${(up + down).toLocaleString()} prices moved</span><span class="chg up">▲${up.toLocaleString()}</span><span class="chg down">▼${down.toLocaleString()}</span>
@@ -776,14 +750,13 @@ function renderMovers() {
   if (!sel.options.length) sel.innerHTML = state.houses.map(h => `<option value="${h.idx}">${esc(h.name)}</option>`).join("");
   const i = +sel.value;
   const list = state.rows.filter(r => r.chg[i] != null && r.per[i] && r.per[i][3] >= 5);
-  const row = r => `<div class="mini" data-open="${r.id}"><span class="name q-${esc(r.quality)}">${esc(r.name)}</span><span class="val" data-pc="${r.id}|${i}">${money(r.per[i][1])} ${chgText(r.chg[i])}</span></div>`;
+  const row = r => `<div class="mini" data-open="${r.id}"><span class="name q-${esc(r.quality)}">${esc(r.name)}</span><span class="val">${money(r.per[i][1])} ${chgText(r.chg[i])}</span></div>`;
   const up = list.filter(r => r.chg[i] > 0).sort((a, b) => b.chg[i] - a.chg[i]).slice(0, 5);
   const down = list.filter(r => r.chg[i] < 0).sort((a, b) => a.chg[i] - b.chg[i]).slice(0, 5);
   document.getElementById("side-movers").innerHTML = list.length
     ? `<div class="movers"><div><div class="sub">Gainers</div>${up.map(row).join("") || `<div class="empty">None</div>`}</div>
        <div><div class="sub">Decliners</div>${down.map(row).join("") || `<div class="empty">None</div>`}</div></div>`
     : `<div class="empty">Needs a day of hourly history. Check back after the next updates.</div>`;
-  if (LIVE_ANIM === "tick") liveMark(document.getElementById("side-movers"));
 }
 
 // ---------- prices table ----------
@@ -813,7 +786,7 @@ function priceRow(r) {
     const few = c?.[2] === "few" ? `<td ${hg(h, 0, "num dim")} title="${esc(FEW_TIP(c[3]))}">few</td>` : null;
     const vel = d == null ? (few ? few + few : `<td ${hg(h, 0, "num dim")}>–</td><td ${hg(h, 0, "num dim")}>–</td>`)
       : `<td ${hg(h)}>${velText(d / 24)}</td><td ${hg(h)}>${velText(d)}</td>`;
-    return (p ? `<td ${hg(h, 1)} data-pc="${r.id}|${h.idx}" title="${esc(priceTitle(p))}">${money(p[state.metric])}${state.metric !== 0 ? `<span class="low-sub">low ${money(p[0])}</span>` : ""}</td><td ${hg(h)}>${chgText(r.chg[h.idx])}</td><td ${hg(h, 0, "num dim")}>${p[3].toLocaleString()}</td>`
+    return (p ? `<td ${hg(h, 1)} title="${esc(priceTitle(p))}">${money(p[state.metric])}${state.metric !== 0 ? `<span class="low-sub">low ${money(p[0])}</span>` : ""}</td><td ${hg(h)}>${chgText(r.chg[h.idx])}</td><td ${hg(h, 0, "num dim")}>${p[3].toLocaleString()}</td>`
              : `<td ${hg(h, 1, "num dim")}>–</td><td ${hg(h)}></td><td ${hg(h, 0, "num dim")}>–</td>`) + vel;
   }).join("");
   return `<tr data-id="${r.id}"><td>${starBtn(r.id)}</td><td>${itemCell(r)}</td>${cells}<td class="hide-sm">${sparkSvg(r)}</td></tr>`;
@@ -968,7 +941,6 @@ function renderPrices() {
   const more = document.getElementById("more");
   more.hidden = rows.length <= state.shown;
   more.textContent = `Show more (${(rows.length - state.shown).toLocaleString()} left)`;
-  if (LIVE_ANIM === "tick") liveMark(table);
 }
 // Watchlist: a sidebar on the left that folds to a strip (W toggles it; the choice is saved).
 // One price per item: the cheapest of the houses shown, in the Price setting, with that house's 24h change.
@@ -982,11 +954,10 @@ function renderWatch() {
     const h = hs.sort((a, b) => r.per[a.idx][state.metric] - r.per[b.idx][state.metric])[0];
     const p = h && r.per[h.idx], c = h ? r.chg[h.idx] : null;
     return `<tr data-id="${r.id}"><td>${starBtn(r.id)}</td><td>${itemCell(r)}</td>
-      <td class="num" data-v="${p ? p[state.metric] : ""}"${h ? ` data-pc="${r.id}|${h.idx}"` : ""} title="${p ? esc(`${h.name}: ${priceTitle(p)}`) : ""}">${p ? `${money(p[state.metric])}<span class="low-sub">${state.metric !== 0 ? `low ${money(p[0])} · ` : ""}${esc(h.name[0])}</span>` : `<span class="dim">–</span>`}</td>
+      <td class="num" data-v="${p ? p[state.metric] : ""}"${h ? `` : ""} title="${p ? esc(`${h.name}: ${priceTitle(p)}`) : ""}">${p ? `${money(p[state.metric])}<span class="low-sub">${state.metric !== 0 ? `low ${money(p[0])} · ` : ""}${esc(h.name[0])}</span>` : `<span class="dim">–</span>`}</td>
       <td class="num" data-v="${c ?? ""}">${chgText(c)}</td></tr>`;
   }).join("");
   table.hidden = !rows.length;
-  if (LIVE_ANIM === "tick") liveMark(table);
 }
 function setWatchOpen(open) {
   document.getElementById("watch-side").classList.toggle("closed", !open);
@@ -1572,7 +1543,7 @@ async function openDetail(id, { keep = false } = {}) {
   const stats = state.houses.map(h => {
     const p = r.per[h.idx];
     return `<div class="stat"><div class="label"><span title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)} <span class="dim">${esc(houseSource(h).split(" · ").slice(0, 2).join(" · "))}</span></span><span class="dim">${Math.round(h.cut * 100)}% cut</span></div>
-      ${p ? `<div class="vals"><div title="${esc(MV_NOTE)}"><div class="value-cap dim">Market value <span class="info" aria-hidden="true">ⓘ</span></div><div class="value" data-pc="${id}|${h.idx}">${money(p[1])}</div></div>
+      ${p ? `<div class="vals"><div title="${esc(MV_NOTE)}"><div class="value-cap dim">Market value <span class="info" aria-hidden="true">ⓘ</span></div><div class="value">${money(p[1])}</div></div>
         <div title="The cheapest single unit listed now"><div class="value-cap dim">Lowest buyout</div><div class="value value-low">${money(p[0])}</div></div></div>` : `<div class="value">Not listed</div>`}
       ${p ? `<dl>${p[5] != null ? `<dt title="Average price of the cheapest 15% of units listed now">Listings value</dt><dd>${money(p[5])}</dd>
         <dt title="Average price paid per unit over the last 7 days, from estimated sales">Sale avg · 7d</dt><dd>${p[6] != null ? `${money(p[6])} <span class="dim">(${p[8] ? "~" : ""}${p[7].toLocaleString()} sold)</span>${seedTag(p[8])}` : `<span class="dim">no sales yet</span>`}</dd>` : ""}
@@ -1652,7 +1623,6 @@ async function openDetail(id, { keep = false } = {}) {
       </section>`;
   if (!dlg.open) dlg.showModal();  // switching from a base item to one of its suffixes reuses the open window
   body.scrollTop = 0; dlg.scrollTop = kept ? kept.top : 0;
-  if (kept || LIVE_ANIM === "tick") liveMark(body);
   renderTooltip(id, wiki);
   renderGapHist(id);
   // Opening another item while this one's history loads must not wire this item's chart to that window.
