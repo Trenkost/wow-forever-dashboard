@@ -33,10 +33,12 @@ The dashboard's own history starts from its first run. To fill in the time befor
 
 ## Sales figures before our own tracking builds up
 
-Our sales numbers come from comparing hourly snapshots, so a house needs a few days of tracking first. Until a house has 72 hours of its own data in the last 7 days, everything that reads sales (velocity panel, sale average and sales-weighted market value, Real/Thin demand badges, gold traded, Crafting's sold per day and "Only items that sell") uses outside figures instead, tagged by source on the page (`collector/sales_seed.py`):
+Our sales numbers come from comparing hourly snapshots, so a house needs a few days of tracking first. Until a house has 72 hours of its own data in the last 7 days, tracked items use outside figures where we have them, tagged by source on the page (`collector/sales_seed.py`); every other item uses our own snapshots, however short:
 
-- **WoWAuctions** (Alliance and Horde, per house): units sold and expired over the last 7 days from the public item pages of tracked items (the Invest tab's items, then the most-listed items, 150 in all). At most 25 pages per house per run, 3 seconds apart, each item once a day. Credit in the footer.
-- **TSM via Umbral Market** (every item, including Blackwater): TradeSkillMaster's US region sold per day, sale rate and average sale price from Umbral's free `/items` API, in the same one call per house the name fallback uses.
+- **WoWAuctions** (Alliance and Horde, WoW Forever Normal, per house): units sold and expired over the last 7 days plus WoWAuctions' market value, from the public item pages of tracked items (the Invest tab's items, then the most-listed items, 150 in all). At most 25 pages per house per run, 3 seconds apart, each item once a day. Credit in the footer.
+- **TSM figures are not used** (since Dec 11 2026). Umbral Market serves TradeSkillMaster's region values per item id without saying which game version they cover, and they don't match Forever (Fused Wiring: TSM 13s average sale, 56s market; every Forever house lists it at 1g 60s or more). Old TSM rows are removed on the next run.
+
+Sale prices are always this house's own once we've seen 3 sales there; an outside price more than 3x from the current listing value is ignored.
 
 After 72 hours our own numbers take over automatically and the outside fetches stop. `--no-fallback` turns both off.
 

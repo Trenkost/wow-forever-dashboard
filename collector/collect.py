@@ -631,26 +631,24 @@ def sold_per_day(history: dict, coverage: dict, house_ids: list[int], today: int
     out = {}
     for hid in house_ids:
         hours = own_hours(coverage, hid, today, days)
-        if hours < sales_seed.OWN_MIN_HOURS:
-            seed = seeded_sales(history, hid, today)
-            if seed:
-                out[hid] = {i: sd[1] for i, sd in seed.items()}
-                if sources is not None:
-                    sources[hid] = "seed"
-                continue
-        if hours < 6:
+        # Outside figures (WoWAuctions, this house) only fill in for items they cover;
+        # everything else uses our own snapshots, short as they may be.
+        seed = seeded_sales(history, hid, today) if hours < sales_seed.OWN_MIN_HOURS else {}
+        if hours < 6 and not seed:
             out[hid] = None
             continue
         if sources is not None:
-            sources[hid] = "own"
+            sources[hid] = "seed" if seed else "own"
         per = {}
-        for shard in history.values():
-            for item_id, entry in shard.items():
-                rows = (entry.get(str(hid)) or {}).get("v")
-                if rows:
-                    sold = sum(r[1] for r in rows if r[0] > today - days)
-                    if sold:
-                        per[int(item_id)] = sold * 24 / hours
+        if hours >= 6:
+            for shard in history.values():
+                for item_id, entry in shard.items():
+                    rows = (entry.get(str(hid)) or {}).get("v")
+                    if rows:
+                        sold = sum(r[1] for r in rows if r[0] > today - days)
+                        if sold and ":" not in str(item_id):
+                            per[int(item_id)] = sold * 24 / hours
+        per.update({i: sd[1] for i, sd in seed.items()})
         out[hid] = per
     return out
 
@@ -823,8 +821,6 @@ def main() -> int:
                     umbral_payloads = umbral_items(args.region, args.ruleset, houses)
                     sales_seed.refresh(history, SHARDS, houses, umbral_payloads, seed_candidates(latest_prev),
                                        args.region, args.ruleset, today, http_get, USER_AGENT, hours_by_house)
-                    n = sales_seed.split_tsm(history, [h for h, _ in houses], today)
-                    print(f"Sales seed: TSM figures split by house for {n} items, from our own sales.")
             except Exception as e:  # an extra: never let it stop the price update
                 print(f"Sales seed failed: {e}", file=sys.stderr)
         stats_by_house = {}
@@ -1140,7 +1136,7 @@ def main() -> int:
         import sales_seed
         for hid in house_ids:
             hrs = own_hours(coverage, hid, today)
-            if hrs < sales_seed.OWN_MIN_HOURS:
+            if hrs < 6:  # WoWAuctions covers few items: only before any tracking of our own
                 est = seed_market(history, hid, today)
                 if est:
                     seeded[str(hid)] = est
