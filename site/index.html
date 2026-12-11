@@ -50,7 +50,7 @@
     <div class="col-left" id="left-side">
     <aside class="col-watch" id="watch-side">
       <button type="button" class="watch-toggle" id="watch-toggle" aria-expanded="true" aria-controls="watch-body" title="Show or hide the watchlist (W)">
-        <b aria-hidden="true">★</b><span class="wt-label">Watchlist</span><span id="watch-count" class="wt-count"></span><span class="wt-arrow" aria-hidden="true"></span>
+        <b aria-hidden="true">★</b><span class="wt-label">Watchlist</span><span id="watch-count" class="wt-count"></span><span id="watch-al" class="wt-al" hidden></span><span class="wt-arrow" aria-hidden="true"></span>
       </button>
       <div class="watch-body" id="watch-body">
         <div class="scroll"><table class="grid" id="watch-table"><thead></thead><tbody></tbody></table></div>
@@ -59,7 +59,7 @@
     </aside>
     <aside class="col-watch col-port" id="port-side" hidden>
       <button type="button" class="watch-toggle" id="port-toggle" aria-expanded="true" aria-controls="port-body" title="Show or hide your portfolio (P)">
-        <b aria-hidden="true">◆</b><span class="wt-label">Portfolio</span><span id="port-count" class="wt-count"></span><span class="wt-arrow" aria-hidden="true"></span>
+        <b aria-hidden="true">◆</b><span class="wt-label">Portfolio</span><span id="port-count" class="wt-count"></span><span id="port-al" class="wt-al" hidden></span><span class="wt-arrow" aria-hidden="true"></span>
       </button>
       <div class="watch-body" id="port-body">
         <div class="port-sum" id="port-sum"></div>
@@ -361,6 +361,15 @@
     </form>
   </dialog>
 
+  <dialog id="alert-dlg" aria-labelledby="alert-title">
+    <div class="detail-bar">
+      <span class="brand">WF·AH</span>
+      <span class="dim" id="alert-title">Price alerts</span>
+      <form method="dialog"><button class="fk" aria-label="Close"><b>ESC</b>Close</button></form>
+    </div>
+    <div class="alert-body" id="alert-body"></div>
+  </dialog>
+
   <dialog id="char-dlg" aria-labelledby="char-title">
     <div class="detail-bar">
       <span class="brand">WF·AH</span>
@@ -387,6 +396,7 @@
     Keys: <kbd>/</kbd> search · <kbd>F1</kbd>–<kbd>F7</kbd> views · <kbd>W</kbd> watchlist · <kbd>P</kbd> portfolio · <kbd>Esc</kbd> close.
   </footer>
   <script src="trades.js?v=dev"></script>
+  <script src="alerts.js?v=dev"></script>
   <script src="app.js?v=dev"></script>
 </body>
 </html>

@@ -625,7 +625,7 @@ label[title], .panel-head[title] { cursor: help; }
 #port-table td:nth-child(1) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #port-table .low-sub { overflow: hidden; text-overflow: ellipsis; }
 #watch-table { width: 100%; table-layout: fixed; }
-#watch-table th:nth-child(1) { width: 26px; }
+#watch-table th:nth-child(1) { width: 46px; }
 #watch-table th:nth-child(3) { width: 128px; }
 #watch-table th:nth-child(4) { width: 58px; }
 #watch-table td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -710,3 +710,62 @@ dialog#trade-dlg { width: min(640px, 96vw); max-height: 92vh; overflow-y: auto; 
 @media (prefers-reduced-motion: reduce) {
   .live-banner.lv-in, .live-dot.lv-ping::after { animation-duration: .01s; }
 }
+
+/* ---------- price alerts (alerts.js) ----------
+   Bell on Watchlist and Portfolio rows: dim with no rules (brighter on hover), amber with rules, pulsing once one fires. */
+.wl-btns { white-space: nowrap; padding-left: 2px !important; padding-right: 0 !important; }
+.wl-btns .star { min-width: 20px; padding: 0 2px; }
+.al-bell { position: relative; border: 0; background: none; padding: 2px 3px; cursor: pointer; color: #4d4637; vertical-align: middle; line-height: 0; }
+.al-bell svg { fill: currentColor; }
+.al-bell:hover, .al-bell:focus-visible { color: var(--amber-soft); }
+.al-bell.on { color: var(--amber); }
+.al-bell.ring { color: #000; background: var(--amber); border-radius: 2px; animation: al-pulse 1.2s ease-in-out infinite; }
+.al-bell .al-n { position: absolute; right: -3px; top: -4px; font-size: 9px; line-height: 1; color: var(--amber-soft); }
+.al-bell.ring .al-n { color: #000; }
+@keyframes al-pulse { 50% { box-shadow: 0 0 0 3px rgba(255, 176, 0, .35); } }
+tr.al-ring td { background: rgba(255, 176, 0, .10); }
+tr.al-ring td:first-child { box-shadow: inset 2px 0 0 var(--amber); }
+.port-item { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
+.port-item .item { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.watch-toggle .wt-al { display: inline-flex; align-items: center; gap: 2px; background: #000; color: var(--amber); padding: 0 5px; border-radius: 2px; font-weight: 700; }
+.watch-toggle .wt-al[hidden] { display: none; }
+.watch-toggle .wt-al svg { fill: currentColor; }
+.col-left.folded .col-watch.closed .watch-toggle .wt-al { flex-direction: column; }
+.live-dot[data-state="watching"] { background: var(--good); opacity: .6; }
+
+dialog#alert-dlg { width: min(680px, 96vw); max-height: 92vh; overflow-y: auto; border: 1px solid var(--amber); background: var(--surface-0); color: var(--text-primary); padding: 0; }
+.alert-body { padding: 12px; display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
+.alert-body h3 { margin: 4px 0 0; font-size: 12px; color: var(--amber); text-transform: uppercase; letter-spacing: .05em; }
+.alert-body .note { padding: 0; }
+.al-head { display: flex; flex-direction: column; gap: 6px; }
+.al-nows { display: flex; flex-direction: column; gap: 3px; }
+.al-now { white-space: nowrap; }
+.al-pos { color: var(--text-secondary); }
+.al-rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.al-rules li { display: flex; gap: 10px; align-items: center; justify-content: space-between; border: 1px solid var(--border); background: var(--surface-1); padding: 6px 8px; }
+.al-rules li.off { opacity: .6; }
+.al-rules .al-st { margin-top: 2px; font-size: 11px; }
+.al-st .amber { color: var(--amber); font-weight: 600; }
+.al-act { white-space: nowrap; }
+.al-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 8px; align-items: end; border-top: 1px solid var(--border); padding-top: 10px; }
+.al-form label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-secondary); text-transform: uppercase; }
+.al-form label[hidden] { display: none; }
+.al-form input, .al-form select { background: var(--surface-2); color: var(--text-primary); border: 1px solid #5a4a1a; min-height: 30px; padding: 0 6px; font: inherit; min-width: 0; }
+.al-form input:focus, .al-form select:focus { outline: 1px solid var(--amber); }
+.al-form .fk { min-height: 30px; white-space: nowrap; }
+.al-presets, .al-form .tf-err { grid-column: 1 / -1; }
+.al-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.al-presets:empty { display: none; }
+.al-form .tf-err { color: #ff8a3d; }
+.al-form .tf-err:empty { display: none; }
+.al-prefs { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+.al-prefs label.check { display: flex; align-items: center; gap: 6px; }
+.al-prefs input[type="checkbox"] { accent-color: var(--amber); width: 16px; height: 16px; }
+.al-others summary { cursor: pointer; color: var(--amber); text-transform: uppercase; font-size: 11px; }
+.al-others ul { margin: 6px 0 0; padding-left: 16px; }
+@media (max-width: 700px) {
+  dialog#alert-dlg { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; }
+  .al-form { grid-template-columns: 1fr 1fr; }
+  .al-now { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) { .al-bell.ring { animation: none; } }

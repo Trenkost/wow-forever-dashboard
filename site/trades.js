@@ -250,10 +250,11 @@ function renderPortfolio() {
   table.tBodies[0].innerHTML = rows.sort((a, b) => b.cost - a.cost).map(h => {
     const v = h.v, avg = h.cost / h.qty;
     const tip = v ? v.opts.map(o => `${o.h.name}: market ${moneyText(o.mktRaw)}, lowest ${moneyText(o.lowRaw)}; after ${Math.round(o.h.cut * 100)}% cut ${moneyText(Math.round(o.mkt))} / ${moneyText(Math.round(o.low))} each`).join("\n") : "Not listed in the houses shown";
-    return `<tr data-id="${h.item}"><td>${trItemCell(h.item, h.name)}<span class="low-sub">${h.qty.toLocaleString()} × ${money(Math.round(avg))}</span></td>
+    return `<tr data-id="${h.item}" class="${alRingCls(h.item).trim()}"><td><span class="port-item">${alBell(h.item, h.name)}${trItemCell(h.item, h.name)}</span><span class="low-sub">${h.qty.toLocaleString()} × ${money(Math.round(avg))}</span></td>
       <td class="num" title="${esc(tip)}">${v ? `${money(Math.round(h.qty * v.best.mkt))}<span class="low-sub">${money(Math.round(v.best.mkt))}</span>` : `<span class="dim">not listed</span>`}</td>
       <td class="num">${v ? `${trSigned(h.qty * v.best.mkt - h.cost)}<span class="low-sub">${trPct(v.best.mkt / avg - 1)}</span>` : `<span class="dim">–</span>`}</td></tr>`;
   }).join("") || `<tr><td class="dim" colspan="3">No open positions. Buys you log in F7 show up here until you sell them.</td></tr>`;
+  alMarks();
 }
 
 // ---------- log a trade (form) ----------
