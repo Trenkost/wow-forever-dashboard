@@ -15,9 +15,13 @@ source:
          "Data by Umbral Market" credit, which is in the site footer.
 
 Each item's history entry gets one seed row per house:
-  "sd": [day, sold_per_day, through, expired_share, avg_sale, source]
+  "sd": [day, sold_per_day, through, expired_share, avg_sale, source(, tsm_region_sold)]
 through / expired_share are fractions (None when unknown), avg_sale is copper (None
 when unknown). A "wa" row is kept for up to WA_KEEP_DAYS and wins over "tsm".
+
+A "tsm" row's sold per day is split between houses by our own observed sales
+(split_tsm), since TSM's figure is the same for every house; the region figure is
+then kept in a 7th field.
 
 Once a house has OWN_MIN_HOURS of diffed snapshots in the last 7 days, our own
 numbers take over everywhere (see effective()).
@@ -134,6 +138,42 @@ def wa_due(history: dict, shards: int, hid: int, candidates: list[int], today: i
         if len(out) >= limit:
             break
     return out
+
+
+SPLIT_MIN_UNITS = 10   # own sales (all houses, 7 days) needed before a TSM figure is split by house
+SPLIT_DAYS = 7
+
+
+def split_tsm(history: dict, house_ids: list[int], today: int) -> int:
+    """Give each house its own share of a TSM figure, in place. Returns items split.
+
+    TSM's US numbers are one figure for the whole region (the average for one house),
+    so as stored every house gets the same sold per day: Blackwater looks as busy as
+    Horde. Our own hourly diffs, though short, are per house. Once they hold
+    SPLIT_MIN_UNITS sales of an item across the houses, a house's TSM figure becomes
+        TSM x number of houses x this house's share of our own sales
+    The untouched TSM figure is kept as a 7th field (sd[6]), so this can rerun every
+    hour without compounding; a split row is recognisable by that field.
+    """
+    n = 0
+    for shard in history.values():
+        for entry in shard.values():
+            rows = {h: (entry.get(str(h)) or {}).get("sd") for h in house_ids}
+            tsm = {h: sd for h, sd in rows.items() if sd and sd[5] == "tsm"}
+            if not tsm:
+                continue
+            own = {h: sum(r[1] for r in (entry.get(str(h)) or {}).get("v") or [] if r[0] > today - SPLIT_DAYS)
+                   for h in house_ids}
+            total = sum(own.values())
+            for h, sd in tsm.items():
+                raw = sd[6] if len(sd) > 6 else sd[1]
+                if total >= SPLIT_MIN_UNITS:
+                    sd[1:] = [round(raw * len(house_ids) * own[h] / total, 2)] + sd[2:6] + [raw]
+                else:
+                    sd[1:] = [raw] + sd[2:6]
+            if total >= SPLIT_MIN_UNITS:
+                n += 1
+    return n
 
 
 def effective(entry: dict | None, own_hours: int, today: int) -> list | None:
