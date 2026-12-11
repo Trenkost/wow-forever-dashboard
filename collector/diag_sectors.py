@@ -124,4 +124,21 @@ def after(b, info):
     return live(b, info)
 
 
+miss = [i for i, (cs, s_) in got.items() if not cs]
+for ns in ("static-classic", "static", "static-forever"):
+    def one(i, ns=ns):
+        try:
+            return i, classify.from_blizzard(api.get(f"/data/wow/item/{i}", ns)[0])
+        except Exception as e:
+            return i, None
+    with ThreadPoolExecutor(8) as pool:
+        res = dict(pool.map(one, miss[:300]))
+    hit = {i: c for i, c in res.items() if c}
+    print(f"namespace {ns}: {len(hit)} of {min(300, len(miss))} unfound items found", list(hit.items())[:6])
+for i in miss[:3]:
+    try:
+        body, _ = http_get(classify.WOWHEAD_XML.format(i), timeout=30, retries=0)
+        print("wowhead", i, body[:300])
+    except Exception as e:
+        print("wowhead", i, "error", repr(e))
 report("AFTER lookups, suffix gear counted by its variants", after, True)

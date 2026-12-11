@@ -313,7 +313,21 @@ function tradeSpread(r) {
 const SEC = { path: [], sort: "cap", dir: -1, hl: null, MAX_KIDS: 40, MAX_ROWS: 400, period: localStorage.getItem("secPeriod") || "7d" };
 // Sectors count each item once: suffix gear as its combined row (every suffix together, with its
 // sales data), which Prices leaves out since it lists each suffix on its own.
-function sectorItems() { return state.rowsAll.filter(r => !r.base).map(maskRow).filter(r => r.per.some(Boolean)); }
+function sectorItems() {
+  return state.rowsAll.filter(r => !r.base).map(r => ({ ...maskRow(r), raw: r })).filter(r => r.per.some(Boolean));
+}
+// Price used to size sectors: market value, held to 3x the item's 7-day sale average and 3x its
+// cheapest market value in another house. One troll listing (an Exotic Cookbook at 9,999,999g)
+// would otherwise fill a whole house's map.
+const SANE_X = 3;
+function secPrice(r, h) {
+  const p = r.per[h.idx];
+  let x = p[1];
+  if (p[6] > 0) x = Math.min(x, SANE_X * p[6]);
+  const others = (r.raw || r).per.filter((q, i) => q && i !== h.idx && q[1] > 0).map(q => q[1]);
+  if (others.length) x = Math.min(x, SANE_X * Math.min(...others));
+  return x;
+}
 function sectorRows() {
   const hs = state.houses;
   const out = [];
@@ -323,11 +337,12 @@ function sectorRows() {
     for (const h of hs) {
       const p = r.per[h.idx];
       if (!p) continue;
-      units += p[3]; cap += p[1] * p[3];
+      const px = secPrice(r, h);
+      units += p[3]; cap += px * p[3];
       const c = liqOf(r, h);
-      if (c) { sold += c[0]; vol += c[0] * p[1]; if (c[1] != null) { wthru += c[1] * c[0]; tsum += c[0]; } }
+      if (c) { sold += c[0]; vol += c[0] * px; if (c[1] != null) { wthru += c[1] * c[0]; tsum += c[0]; } }
       const ch = trend[h.idx];
-      if (ch != null) { wchg += ch * p[1] * p[3]; wsum += p[1] * p[3]; }
+      if (ch != null) { wchg += ch * px * p[3]; wsum += px * p[3]; }
     }
     if (!units) continue;
     out.push({ r, name: r.name, cls: r.cls || "Unclassified", sub: r.sub || r.cls || "Unclassified", units, cap, sold, vol, hour: sold / 24,
@@ -473,7 +488,7 @@ function sectorTape() {
       const p = r.per[h.idx];
       if (!p) continue;
       const sold = haveLiq ? (liqOf(r, h)?.[0] ?? 0) : 0;
-      const c = (haveLiq ? sold : p[3]) * p[1];
+      const c = (haveLiq ? sold : p[3]) * secPrice(r, h);
       cap += c;
       const ch = r.chg[h.idx];
       if (ch != null && c > 0) { wchg += ch * c; wsum += c; }
