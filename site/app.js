@@ -925,7 +925,8 @@ function buyPlan(g) {
 // since market value leans on last week's sale average), or "mkt" = its market value.
 const gapSellAt = () => document.getElementById("gap-sellat")?.value || "low";
 // F3 filters: the Prices filters, on the house you buy from (g.b). Off for the side panel.
-const GAP_FILTER_IDS = ["g-class", "g-sub", "g-quality", "g-pmin", "g-pmax", "g-qmin", "g-qmax", "g-lmin", "g-cmin", "g-cmax", "g-margin"];
+const GAP_FILTER_IDS = ["g-class", "g-sub", "g-quality", "g-pmin", "g-pmax", "g-qmin", "g-qmax", "g-lmin", "g-cmin", "g-cmax", "g-margin",
+  "g-mmax", "g-smin", "g-smax", "g-tmin", "g-tmax", "g-emin", "g-emax", "g-dmin", "g-dmax"];
 function gapFilterTests() {
   const v = id => fEl(id).value.trim(), n = id => v(id) === "" || isNaN(+v(id)) ? null : +v(id);
   const item = [], route = [];
@@ -944,6 +945,16 @@ function gapFilterTests() {
   if (cmin != null) route.push(g => g.r.chg[g.b.idx] != null && g.r.chg[g.b.idx] >= cmin);
   if (cmax != null) route.push(g => g.r.chg[g.b.idx] != null && g.r.chg[g.b.idx] <= cmax);
   if (mmin != null) route.push(g => g.margin * 100 >= mmin);
+  // Sales in the house you sell to; margin and profits are the route's own.
+  const range = (lo, hi, val) => {
+    if (lo != null) route.push(g => val(g) != null && val(g) >= lo);
+    if (hi != null) route.push(g => val(g) != null && val(g) <= hi);
+  };
+  range(null, n("g-mmax"), g => g.margin * 100);
+  range(n("g-smin"), n("g-smax"), g => g.soldDay);
+  range(n("g-tmin"), n("g-tmax"), g => g.through == null ? null : g.through * 100);
+  range(parseMoney(v("g-emin")), parseMoney(v("g-emax")), g => g.profit);
+  range(parseMoney(v("g-dmin")), parseMoney(v("g-dmax")), g => g.perDay);
   return { item: r => item.every(t => t(r)), route: g => route.every(t => t(g)), n: item.length + route.length };
 }
 function fillGapSubtypes() {
