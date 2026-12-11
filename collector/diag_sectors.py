@@ -36,7 +36,7 @@ for k, per in latest["items"].items():
     rows.append((k, k, per))
 
 
-def report(label, cats, skip_combined):
+def report(label, cats, skip_combined, guard=False):
     print(f"\n===== {label} =====")
     for hi, hid in enumerate(houses):
         tot = 0.0
@@ -50,7 +50,14 @@ def report(label, cats, skip_combined):
             p = per[hi] if hi < len(per) else None
             if not p or not p[3]:
                 continue
-            v = (p[1] or 0) * p[3]
+            x = p[1] or 0
+            if guard:
+                if len(p) > 6 and p[6]:
+                    x = min(x, 3 * p[6])
+                oth = [q[1] for j, q in enumerate(per) if j != hi and q and q[1]]
+                if oth:
+                    x = min(x, 3 * min(oth))
+            v = x * p[3]
             info = items.get(b)
             cls, sub = cats(b, info)
             tot += v
@@ -132,13 +139,15 @@ for ns in ("static-classic", "static", "static-forever"):
         except Exception as e:
             return i, None
     with ThreadPoolExecutor(8) as pool:
-        res = dict(pool.map(one, miss[:300]))
+        res = dict(pool.map(one, miss))
     hit = {i: c for i, c in res.items() if c}
-    print(f"namespace {ns}: {len(hit)} of {min(300, len(miss))} unfound items found", list(hit.items())[:6])
+    for i, c in hit.items():
+        got[i] = (c, 'f')
+    print(f"namespace {ns}: {len(hit)} of {len(miss)} unfound items found", list(hit.items())[:6])
 for i in miss[:3]:
     try:
         body, _ = http_get(classify.WOWHEAD_XML.format(i), timeout=30, retries=0)
         print("wowhead", i, body[:300])
     except Exception as e:
         print("wowhead", i, "error", repr(e))
-report("AFTER lookups, suffix gear counted by its variants", after, True)
+report("AFTER: lookups + price guard, combined suffix rows", after, False, True)

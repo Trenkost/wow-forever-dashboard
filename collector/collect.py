@@ -709,7 +709,7 @@ def main() -> int:
     ap.add_argument("--region", default=os.environ.get("REGION", "us"))
     ap.add_argument("--ruleset", type=int, default=int(os.environ.get("RULESET", "2")))
     ap.add_argument("--houses", default=os.environ.get("HOUSES", "114:Horde,111:Alliance,117:Blackwater"))
-    ap.add_argument("--max-class-lookups", type=int, default=int(os.environ.get("MAX_CLASS_LOOKUPS", "1500")))
+    ap.add_argument("--max-class-lookups", type=int, default=int(os.environ.get("MAX_CLASS_LOOKUPS", "5000")))
     ap.add_argument("--max-tooltip-lookups", type=int, default=int(os.environ.get("MAX_TOOLTIP_LOOKUPS", "1500")))
     ap.add_argument("--max-item-lookups", type=int, default=int(os.environ.get("MAX_ITEM_LOOKUPS", "3000")))
     ap.add_argument("--no-fallback", action="store_true", help="skip the Umbral Market name fallback")
@@ -968,7 +968,7 @@ def main() -> int:
             still = sum(1 for i in seen if str(i) not in items)
             print(f"Umbral Market fallback: {filled} names and {icons} icons filled; {still} items still unnamed.")
 
-        # Category for items named without one (the Umbral fallback): Blizzard's Classic Era item data,
+        # Category for items named without one (the Umbral fallback): Blizzard's Forever, then Classic Era, item data,
         # then Wowhead's Classic XML (classify.py). A failed item is retried after a week; the try time
         # is kept in items_missing.json as "c<id>" (items[id][5] is the item level).
         if not args.no_fallback:
@@ -976,13 +976,17 @@ def main() -> int:
                 import classify
 
                 def classic_item(i):
-                    try:
-                        item, _ = api.get(f"/data/wow/item/{i}", "static-classic1x")
-                        return item
-                    except HTTPError as e:
-                        if e.status == 404:
-                            return None
-                        raise
+                    # Forever's own data first: Blizzard keeps adding items the first lookup missed
+                    # (Season of Discovery potions, Waylaid Crates), then Classic Era's.
+                    for ns in ("static-forever", "static-classic1x"):
+                        try:
+                            item, _ = api.get(f"/data/wow/item/{i}", ns)
+                            if classify.from_blizzard(item):
+                                return item
+                        except HTTPError as e:
+                            if e.status != 404:
+                                raise
+                    return None
                 cls_todo = [
                     i for i in sorted(seen)
                     if str(i) in items and not items[str(i)][2]
@@ -1000,7 +1004,7 @@ def main() -> int:
                         else:
                             missing[f"c{i}"] = now
                     left = sum(1 for i in seen if str(i) in items and not items[str(i)][2])
-                    print(f"Item categories: {by_src['b']} from Blizzard Classic data, {by_src['w']} from Wowhead, "
+                    print(f"Item categories: {by_src['b']} from Blizzard item data, {by_src['w']} from Wowhead, "
                           f"{len(cls_todo) - sum(by_src.values())} not found; {left} listed items still without a category.")
             except Exception as e:  # an extra: never let it stop the price update
                 print(f"Item category lookup failed: {e}", file=sys.stderr)
