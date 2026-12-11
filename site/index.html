@@ -148,11 +148,19 @@
               <label title="Units listed in the house you buy from">Qty <input id="g-qmin" type="number" min="0" placeholder="min"> – <input id="g-qmax" type="number" min="0" placeholder="max"></label>
               <label title="Listings in the house you buy from">Listings ≥ <input id="g-lmin" type="number" min="0"></label>
               <label title="24-hour change in the house you buy from">24h % <input id="g-cmin" type="number" step="0.5" placeholder="min"> – <input id="g-cmax" type="number" step="0.5" placeholder="max"></label>
-              <label title="Profit each as a share of the buy price">Margin ≥ <input id="g-margin" type="number" min="0" step="1" placeholder="%"> %</label>
+            </div>
+            <div class="frow">
+              <label title="Units sold a day in the house you sell to, last 7 days">Sells / day <input id="g-smin" type="number" min="0" placeholder="min"> – <input id="g-smax" type="number" min="0" placeholder="max"></label>
+              <label title="Share of listings that sold (not expired or cancelled) in the house you sell to, last 7 days">Sell-through <input id="g-tmin" type="number" min="0" max="100" step="5" placeholder="min %"> – <input id="g-tmax" type="number" min="0" max="100" step="5" placeholder="max %"></label>
+              <label title="Profit each as a share of the buy price">Margin <input id="g-margin" type="number" step="1" placeholder="min %"> – <input id="g-mmax" type="number" step="1" placeholder="max %"></label>
+            </div>
+            <div class="frow">
+              <label title="Sell price after the sell house's cut, minus the buy price">Profit each <input id="g-emin" placeholder="min · 50s" size="9"> – <input id="g-emax" placeholder="max" size="9"></label>
+              <label title="Expected profit a day: profit each × units a day × sell-through in the house you sell to">Profit / day <input id="g-dmin" placeholder="min · 5g" size="9"> – <input id="g-dmax" placeholder="max" size="9"></label>
               <span class="spacer"></span>
               <button type="button" class="fk" id="g-reset"><b>×</b>Reset</button>
             </div>
-            <p class="note">The Prices filters, applied to the house you buy from. Buy from and Sell to above stand in for House, and Margin for Spread.</p>
+            <p class="note">Category to 24h % are the Prices filters, on the house you buy from (Buy from and Sell to above stand in for House). Sells / day and Sell-through are the house you sell to. Margin and profits are the route's. Money takes 1g 50s, 75s or a bare number in gold.</p>
           </form>
         </details>
         <p class="note">Buy at the lowest buyout in one house, sell in another at its lowest buyout or its market value (Sell at, above), after that house's cut. Horde and Alliance can't trade directly, so every route runs through neutral Blackwater. Profit / day weights each route by how fast it sells: profit each × units a day (10% of the sell house's daily sales, capped by what's listed to buy) × sell-through. Illiquid = under 100 sold a day or under 50% sell-through in the sell house. Buy qty walks the buy house's listings from the cheapest up while each still makes a profit, capped by what the sell house has listed and by 3 days of its sales. Deposits aren't counted.</p>
