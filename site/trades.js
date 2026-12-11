@@ -95,11 +95,28 @@ function trLedger(list = TR.list) {
 // Portfolio toggle, saved), used by the Portfolio and Position P/L alerts; F7 shows both.
 TR.basis = localStorage.getItem("portBasis") === "low" ? "low" : "mkt";
 const TR_BASIS_NAME = { mkt: "market value", low: "lowest buyout" };
+// "Sell in" (Portfolio and F7 Holdings, saved): "auto" = the rule above, or one house for every lot that
+// can be sold there. A lot that can't reach it (the other faction's house) keeps the auto house, flagged.
+TR.sellIn = localStorage.getItem("sellIn") || "auto";
 function trSellHouses(lot) {
-  const own = trHouse(lot.house);
+  const own = trHouse(lot.house), pick = TR.sellIn !== "auto" && trHouse(TR.sellIn);
+  if (pick && (!own || pick.id === own.id || canTrade(pick, own))) return [pick];
+  lot.forced = !!pick;  // picked a house this lot can't be sold in
   if (!own) return state.houses;  // no house logged: any house shown
   return lot.strat === "gap" ? state.allHouses.filter(x => x.id === own.id || canTrade(x, own)) : [own];
 }
+const trSellName = () => TR.sellIn === "auto" ? "where you bought it" : trHouseName(TR.sellIn);
+// The Sell in picker, shown in the Portfolio and above F7 Holdings.
+function trSellPicker(id) {
+  const auto = `<option value="auto"${TR.sellIn === "auto" ? " selected" : ""}>Where bought (auto)</option>`;
+  return `<label class="sell-in" title="The auction house P/L is calculated for. Auto: the house each lot was bought in (F3 faction flips: the best house it can trade to). A house you pick is used for every lot that can be sold there; Horde and Alliance can't sell to each other, so those lots keep their own house (marked *).">Sell in <select data-sell-in id="${id}">${auto}${state.allHouses.map(h => `<option value="${h.id}"${String(TR.sellIn) === String(h.id) ? " selected" : ""}>${esc(h.name)}</option>`).join("")}</select></label>`;
+}
+document.addEventListener("change", e => {
+  if (!e.target.matches?.("[data-sell-in]")) return;
+  TR.sellIn = e.target.value; localStorage.setItem("sellIn", TR.sellIn);
+  renderTrades();
+  if (typeof alCheck === "function") alCheck();  // Position P/L alerts use the same house
+});
 // Per house: prices before and after the cut. Then per basis: value, units and cost of the lots that are
 // listed where they can be sold, the house used (the one holding most of those units) and each house used.
 function trValue(h) {
@@ -114,6 +131,7 @@ function trValue(h) {
       if (!o) continue;
       v.value += l.left * o[basis]; v.qty += l.left; v.cost += l.left * l.each;
       v.houses.set(o.h, (v.houses.get(o.h) || 0) + l.left);
+      if (l.forced) v.forced = (v.forced || 0) + l.left;
       (l.val ||= {})[basis] = o[basis];
     }
     if (!v.qty) return null;  // not listed anywhere it can be sold
@@ -127,7 +145,7 @@ function trValue(h) {
   return out;
 }
 const trEach = (v, basis = TR.basis) => v ? v[basis] : null;
-const trWhere = e => e.houses.map(x => swatch(x)).join("");
+const trWhere = e => e.houses.map(x => swatch(x)).join("") + (e.forced ? `<span class="dim" title="${e.forced} can't be sold in ${esc(trSellName())}, so valued where bought">*</span>` : "");
 
 const TR_PERIODS = { all: ["All time", Infinity], "30d": ["30 days", 30], "7d": ["7 days", 7], "1d": ["24 hours", 1] };
 const trInPeriod = t => TR.period === "all" || t >= Date.now() - TR_PERIODS[TR.period][1] * 86400e3;
@@ -183,7 +201,7 @@ function renderTrades() {
   document.getElementById("trades-asof").textContent = TR.list.length ? `${TR.list.length} trade${TR.list.length === 1 ? "" : "s"} logged` : "";
   document.getElementById("tr-strip").innerHTML = `
     <div class="tr-kpi" title="Sales after the AH cut, minus what those units cost and deposits, ${esc(periodName)}"><span class="dim">Realized · ${esc(periodName)}</span><b>${trSigned(realized)}</b><span class="dim">${salesN} sale${salesN === 1 ? "" : "s"}${soldCost ? ` · ${trPct(realized / soldCost)} on cost` : ""}</span></div>
-    <div class="tr-kpi" title="What you hold, valued at market value after the cut in the house you bought it in (F3 faction flips: the best house it can trade to), minus what it cost. At lowest buyout: ${esc(moneyText(Math.round(valLow - (tied - unpricedCost))))}"><span class="dim">Unrealized · now</span><b>${heldF.length ? trSigned(unreal) : trSigned(0)}</b><span class="dim">at lowest ${trSigned(valLow - (tied - unpricedCost))}</span></div>
+    <div class="tr-kpi" title="What you hold, valued at market value after the cut, sold in: ${esc(trSellName())}, minus what it cost. At lowest buyout: ${esc(moneyText(Math.round(valLow - (tied - unpricedCost))))}"><span class="dim">Unrealized · now</span><b>${heldF.length ? trSigned(unreal) : trSigned(0)}</b><span class="dim">at lowest ${trSigned(valLow - (tied - unpricedCost))}</span></div>
     <div class="tr-kpi" title="What you paid for everything you still hold"><span class="dim">Gold tied up</span><b>${money(Math.round(tied))}</b><span class="dim">${heldF.length} item${heldF.length === 1 ? "" : "s"} · worth ${money(Math.round(valMkt))}</span></div>
     <div class="tr-kpi" title="Realized plus unrealized"><span class="dim">Total P/L</span><b>${trSigned(realized + unreal)}</b><span class="dim">spent ${money(Math.round(spent))} ${esc(periodName)}</span></div>
     ${TR.undo ? `<button type="button" class="fk" data-tr-undo><b>↶</b>Undo delete</button>` : ""}`;
@@ -205,6 +223,8 @@ function renderTrades() {
   document.querySelector("#tr-strat-table tbody").innerHTML = sRows.join("") || `<tr><td colspan="8" class="dim">Log a trade to see which strategies pay off.</td></tr>`;
 
   // Holdings
+  const sp = document.getElementById("tr-held-sell");
+  if (sp) sp.innerHTML = trSellPicker("tr-sell-in");
   document.querySelector("#tr-held-table tbody").innerHTML = heldF.sort((a, b) => b.cost - a.cost).map(h => {
     const v = h.v, avg = h.cost / h.qty;
     const strats = [...new Set(h.lots.map(l => STRAT_NAME[l.strat] || l.strat))].join(", ");
@@ -274,15 +294,16 @@ function renderPortfolio() {
   document.getElementById("port-count").textContent = rows.length ? String(rows.length) : "";
   document.getElementById("port-sum").innerHTML = rows.length ? `
     <div class="port-basis" role="group" aria-label="Value holdings at"><span class="dim">Value at</span>
-      <button type="button" class="fk tr-mini" data-port-basis="mkt" aria-pressed="${basis === "mkt"}" title="Market value, after the cut, in the house you bought it in">Market value</button>
-      <button type="button" class="fk tr-mini" data-port-basis="low" aria-pressed="${basis === "low"}" title="Lowest buyout, after the cut, in the house you bought it in: what undercutting today would fetch">Lowest buyout</button></div>
+      <button type="button" class="fk tr-mini" data-port-basis="mkt" aria-pressed="${basis === "mkt"}" title="Market value, after the cut, in the Sell in house">Market value</button>
+      <button type="button" class="fk tr-mini" data-port-basis="low" aria-pressed="${basis === "low"}" title="Lowest buyout, after the cut, in the Sell in house: what undercutting today would fetch">Lowest buyout</button></div>
+    <div class="port-basis">${trSellPicker("port-sell-in")}</div>
     <div class="port-pl" title="Worth now at ${bName} after the AH cut, minus what it cost${unpriced ? `. Leaves out ${unpriced} item${unpriced === 1 ? "" : "s"} not listed where you can sell ${unpriced === 1 ? "it" : "them"}` : ""}"><span class="dim">Unrealized</span><b>${trSigned(worth - pCost)}</b>${trPct(pCost ? worth / pCost - 1 : null)}</div>
     <div title="What you paid for everything you still hold"><span class="dim">Cost</span><b>${money(Math.round(cost))}</b></div>
-    <div title="At ${bName}, after the cut, in the house you can sell it in"><span class="dim">Worth now</span><b>${money(Math.round(worth))}</b></div>
+    <div title="At ${bName}, after the cut, sold in: ${esc(trSellName())}"><span class="dim">Worth now</span><b>${money(Math.round(worth))}</b></div>
     <div title="Unrealized if valued at ${TR_BASIS_NAME[other]} instead"><span class="dim">At ${other === "low" ? "lowest" : "market"}</span><b>${trSigned(worthX - pCost)}</b></div>
     <div title="Profit already taken from sales, all time"><span class="dim">Realized</span><b>${trSigned(realized)}</b></div>` : "";
   const table = document.getElementById("port-table");
-  table.tHead.innerHTML = rows.length ? `<tr><th>Item</th><th class="num" title="What it would fetch now at ${bName} after the AH cut, in the house you bought it in (F3 faction flips: the best house it can trade to). Per unit below, with that house's color; hover for every house">Worth</th><th class="num" title="Gain or loss against what you paid, at ${bName}">P/L</th></tr>` : "";
+  table.tHead.innerHTML = rows.length ? `<tr><th>Item</th><th class="num" title="What it would fetch now at ${bName} after the AH cut, in the Sell in house. Per unit below, with that house's color; hover for every house">Worth</th><th class="num" title="Gain or loss against what you paid, at ${bName}">P/L</th></tr>` : "";
   table.tBodies[0].innerHTML = rows.sort((a, b) => b.cost - a.cost).map(h => {
     const v = h.v, e = h.e, avg = h.cost / h.qty;
     const tip = v ? `Valued in ${e.houses.map(x => x.name).join(" and ")} (where you can sell it).\n` + v.opts.map(o => `${o.h.name}: market ${moneyText(o.mktRaw)}, lowest ${moneyText(o.lowRaw)}; after ${Math.round(o.h.cut * 100)}% cut ${moneyText(Math.round(o.mkt))} / ${moneyText(Math.round(o.low))} each`).join("\n") : "Not listed in the house you bought it in";

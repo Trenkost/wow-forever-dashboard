@@ -64,7 +64,7 @@
       <div class="watch-body" id="port-body">
         <div class="port-sum" id="port-sum"></div>
         <div class="scroll"><table class="grid" id="port-table"><thead></thead><tbody></tbody></table></div>
-        <p class="note">What you still hold from buys logged in F7, valued after the AH cut in the house you bought it in (F3 flips: the best house it can trade to). Saved in this browser.</p>
+        <p class="note">What you still hold from buys logged in F7, valued after the AH cut in the Sell in house (auto: where you bought it; F3 flips: the best house it can trade to). Saved in this browser.</p>
       </div>
     </aside>
     </div>
@@ -285,7 +285,8 @@
         <h3 class="panel-head sub-head">By strategy <span>click a row to filter</span></h3>
         <div class="scroll"><table class="grid" id="tr-strat-table"><thead><tr><th>Strategy</th><th class="num">Trades</th><th class="num" title="Gold spent on buys in the period">Spent</th><th class="num hide-sm" title="Sales after the AH cut">Sales net</th><th class="num" title="Sales after the cut, minus what the units cost and deposits">Realized</th><th class="num" title="Realized profit as a share of what it cost: units sold, materials used and deposits">Return</th><th class="num hide-sm" title="What you paid for units still held">Held cost</th><th class="num" title="Held units at market value after the cut in the house you can sell them in, minus their cost">Unrealized</th></tr></thead><tbody></tbody></table></div>
         <h3 class="panel-head sub-head">Holdings <span>gold tied up · valued after cut</span></h3>
-        <div class="scroll"><table class="grid" id="tr-held-table"><thead><tr><th>Item</th><th class="hide-sm">Strategy</th><th class="hide-sm">Bought in</th><th class="num">Held</th><th class="num">Avg cost</th><th class="num hide-sm">Cost</th><th class="num" title="Market value each, after the cut, in the house you bought it in (F3 faction flips: the best house it can trade to). Hover for every house.">Worth · market</th><th class="num hide-sm" title="Lowest buyout each, after the cut, in the house you can sell it in">Worth · lowest</th><th class="num" title="Held × market value after cut, minus cost">Unrealized</th><th class="num" title="Market value after cut vs your average cost">Change</th><th></th></tr></thead><tbody></tbody></table></div>
+        <div class="controls tr-held-sell" id="tr-held-sell"></div>
+        <div class="scroll"><table class="grid" id="tr-held-table"><thead><tr><th>Item</th><th class="hide-sm">Strategy</th><th class="hide-sm">Bought in</th><th class="num">Held</th><th class="num">Avg cost</th><th class="num hide-sm">Cost</th><th class="num" title="Market value each, after the cut, in the Sell in house above (the color swatch). Hover for every house.">Worth · market</th><th class="num hide-sm" title="Lowest buyout each, after the cut, in the Sell in house above">Worth · lowest</th><th class="num" title="Held × market value after cut, minus cost">Unrealized</th><th class="num" title="Market value after cut vs your average cost">Change</th><th></th></tr></thead><tbody></tbody></table></div>
         <h3 class="panel-head sub-head">Realized by item</h3>
         <div class="scroll"><table class="grid" id="tr-item-table"><thead><tr><th>Item</th><th class="num">Sold</th><th class="num" title="After the AH cut">Sales net</th><th class="num hide-sm">Cost</th><th class="num hide-sm">Deposits</th><th class="num">Profit</th><th class="num">Return</th><th class="num hide-sm">Last</th></tr></thead><tbody></tbody></table></div>
         <h3 class="panel-head sub-head">Trade log <span>newest first</span></h3>

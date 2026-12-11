@@ -34,7 +34,7 @@ const alDlg = () => document.getElementById("alert-dlg");
 const alFmt = (kind, v) => v == null ? "–" : AL_KINDS[kind].pct ? `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}%` : moneyText(v);
 const alOpText = op => op === "le" ? "at or below" : "at or above";
 function alHouseText(a) {
-  if (a.kind === "pl") return `at ${TR_BASIS_NAME[TR.basis]}, after cut, where you can sell it`;
+  if (a.kind === "pl") return `at ${TR_BASIS_NAME[TR.basis]}, after cut, sold in: ${trSellName()}`;
   if (!a.house) return "any house shown";
   return trHouseName(a.house);
 }
