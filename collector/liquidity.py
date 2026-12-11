@@ -1,6 +1,6 @@
 """How liquid each item is in each house: units sold per day and sell-through.
 
-Used by the site to weight flips by how fast the sell side moves (F2 Faction gaps,
+Used by the site to weight flips by how fast the sell side moves (F3 Faction gaps,
 Top flips, the flip calculator), with the same formula as the Invest strategy:
 
   units per day         = min(SHARE x sell-house sold per day, units listed at the buy house)

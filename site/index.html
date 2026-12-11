@@ -6,7 +6,7 @@
   <title>WoW Forever AH Prices</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
   <link rel="stylesheet" href="style.css?v=dev">
 </head>
 <body class="viz-root">
@@ -27,14 +27,14 @@
   <div class="ticker" id="ticker" aria-label="Top sectors by gold traded, with their biggest 24-hour movers"></div>
 
   <nav class="tabs" role="tablist" aria-label="Views">
-    <button class="fk" role="tab" data-view="prices" aria-selected="true"><b>F1</b>Prices</button>
-    <button class="fk" role="tab" data-view="flips" aria-selected="false"><b>F2</b>Flips</button>
-    <button class="fk" role="tab" data-view="gaps" aria-selected="false"><b>F3</b>Faction gaps</button>
-    <button class="fk" role="tab" data-view="craft" aria-selected="false"><b>F4</b>Crafting</button>
-    <button class="fk" role="tab" data-view="invest" aria-selected="false"><b>F5</b>Invest</button>
-    <button class="fk" role="tab" data-view="sectors" aria-selected="false"><b>F6</b>Sectors</button>
-    <button class="fk" role="tab" data-view="trades" aria-selected="false"><b>F7</b>Trades</button>
-    <button class="fk" role="tab" data-view="patch" aria-selected="false"><b>F8</b>Patch notes</button>
+    <button class="fk" role="tab" data-view="news" aria-selected="true"><b>F1</b>News</button>
+    <button class="fk" role="tab" data-view="prices" aria-selected="false"><b>F2</b>Prices</button>
+    <button class="fk" role="tab" data-view="flips" aria-selected="false"><b>F3</b>Flips</button>
+    <button class="fk" role="tab" data-view="gaps" aria-selected="false"><b>F4</b>Faction gaps</button>
+    <button class="fk" role="tab" data-view="craft" aria-selected="false"><b>F5</b>Crafting</button>
+    <button class="fk" role="tab" data-view="invest" aria-selected="false"><b>F6</b>Invest</button>
+    <button class="fk" role="tab" data-view="sectors" aria-selected="false"><b>F7</b>Sectors</button>
+    <button class="fk" role="tab" data-view="trades" aria-selected="false"><b>F8</b>Trades</button>
     <span class="spacer"></span>
     <label class="realm" title="Region and ruleset the prices come from">Market <select id="realm"><option>US · Normal</option></select></label>
     <details class="house-pick" id="house-pick"><summary title="Auction houses shown on every tab">Houses <b id="house-sum">All</b></summary><div class="house-menu" id="house-menu" role="group" aria-label="Houses shown"></div></details>
@@ -65,12 +65,12 @@
       <div class="watch-body" id="port-body">
         <div class="port-sum" id="port-sum"></div>
         <div class="scroll"><table class="grid" id="port-table"><thead></thead><tbody></tbody></table></div>
-        <p class="note">What you still hold from buys logged in F7, valued after the AH cut in the Sell in house (auto: where you bought it; F3 flips: the best house it can trade to). Saved in this browser.</p>
+        <p class="note">What you still hold from buys logged in F8, valued after the AH cut in the Sell in house (auto: where you bought it; F4 flips: the best house it can trade to). Saved in this browser.</p>
       </div>
     </aside>
     </div>
     <div class="col-main">
-      <section id="view-prices" class="view panel">
+      <section id="view-prices" class="view panel" hidden>
         <h2 class="panel-head">Prices · <span id="price-scope">all houses</span> <span id="price-count"></span></h2>
         <details class="filters" id="filters" open>
           <summary>Filters <span id="f-active" class="dim"></span></summary>
@@ -125,7 +125,7 @@
         <p class="note"><b>Undercut:</b> listings 15%+ under market value. Buy that cheap layer and relist 1 copper under the next listing above it, never above market value, after the house's cut. <b>Bid:</b> gear auctions with under 2 hours left whose next bid (about 5% over the current one) is 20%+ under market value; win it and relist at market value. Time left is as of the last hourly scan, so a "&lt;30m" auction may already be over. <b>Dip:</b> the lowest buyout is 25%+ under its usual (median daily low of the last 7 days, 50+ listed); buy that layer and relist at the usual. In a backtest of every item since launch, dips like this were back up within 3 days two times in three. <b>Deposits:</b> with sell-through t you expect (1 − t) ÷ t listings to expire or be pulled before one sells (Relists), each losing a 24-hour deposit of 60% of the vendor price in Horde and Alliance (300% assumed in Blackwater). Profit each is after the cut and those deposits; Profit / day = profit each × units a day (10% of daily sales, capped by what's on offer). Items without a vendor price yet are weighted by sell-through instead. Flagged and left out by Hide illiquid: <b>Deposits</b> (loses money once they count), <b>Spiking</b> (market value up 30%+ in a week, which mostly fell back), and Illiquid (under 50% sell-through, or under 100 sold a day, 1 for gear). Items need sales in the last week to count.</p>
         <div class="scroll">
           <table class="grid" id="spread-table">
-            <thead><tr><th>Item</th><th>House</th><th>Type</th><th class="num" title="Average price of the cheap layer, or the next bid">Buy at</th><th class="num" title="Relist price before the cut">Sell at</th><th class="num" title="Expected profit a day: profit each × units a day × sell-through">Profit / day</th><th class="num" title="After the cut and the deposits expected to be lost">Profit each</th><th class="num">Margin</th><th class="num" title="Units sold a day in this house, last 7 days">Sells / day</th><th class="num" title="Share of listings leaving this house that were bought, last 7 days">Sell-through</th><th class="num" title="Listings expected to expire or be pulled before one sells: (1 − sell-through) ÷ sell-through">Relists</th><th class="num" title="Deposits expected to be lost per unit sold">Deposits</th><th title="Log this buy in F7 Trades, filled in from the row">Log</th></tr></thead>
+            <thead><tr><th>Item</th><th>House</th><th>Type</th><th class="num" title="Average price of the cheap layer, or the next bid">Buy at</th><th class="num" title="Relist price before the cut">Sell at</th><th class="num" title="Expected profit a day: profit each × units a day × sell-through">Profit / day</th><th class="num" title="After the cut and the deposits expected to be lost">Profit each</th><th class="num">Margin</th><th class="num" title="Units sold a day in this house, last 7 days">Sells / day</th><th class="num" title="Share of listings leaving this house that were bought, last 7 days">Sell-through</th><th class="num" title="Listings expected to expire or be pulled before one sells: (1 − sell-through) ÷ sell-through">Relists</th><th class="num" title="Deposits expected to be lost per unit sold">Deposits</th><th title="Log this buy in F8 Trades, filled in from the row">Log</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -188,7 +188,7 @@
         <p class="note" id="gap-hist-note"></p>
         <div class="scroll">
           <table class="grid" id="gap-table">
-            <thead><tr><th>Item</th><th>Buy in</th><th class="num">Buy at</th><th>Sell in</th><th class="num" id="gap-sell-head" title="What you'd get each in the sell house after its cut: its lowest buyout or its market value, per the Sell at setting">Sell at</th><th class="num" title="Units to buy in the source house: its cheapest listings, up while each still sells at a profit after the sell house's cut, capped by what the sell house has listed and by 3 days of its sales">Buy qty</th><th class="num hide-sm" title="What those units cost">Cost</th><th class="num" title="Profit if you buy that many and sell them all at the Sell at price, after the cut">Profit if all sell</th><th class="num" title="Expected profit a day: profit each × units a day (10% of the sell house's daily sales, capped by what's listed to buy) × sell-through">Profit / day</th><th class="num">Profit each</th><th class="num">Margin</th><th class="num" title="Units sold a day in the sell house, last 7 days">Sells / day</th><th class="num" title="Share of listings leaving the sell house that were bought (the rest expired or were cancelled), last 7 days">Sell-through</th><th class="num" title="How long this route has been profitable at every hourly scan, at the Sell at price. + = it was already open when our hourly tracking began. New = opened in the last 2 hours">Open for</th><th class="num" title="Median length of past gaps on this route that opened and then closed (hourly scans). Amber: this one is already older than usual, so it may close soon">Usually lasts</th><th class="num hide-sm" title="Days with a profitable gap on this route at some point, out of the last 30 days with prices in both houses">Days with gap</th><th title="Log this buy in F7 Trades, filled in from the row">Log</th></tr></thead>
+            <thead><tr><th>Item</th><th>Buy in</th><th class="num">Buy at</th><th>Sell in</th><th class="num" id="gap-sell-head" title="What you'd get each in the sell house after its cut: its lowest buyout or its market value, per the Sell at setting">Sell at</th><th class="num" title="Units to buy in the source house: its cheapest listings, up while each still sells at a profit after the sell house's cut, capped by what the sell house has listed and by 3 days of its sales">Buy qty</th><th class="num hide-sm" title="What those units cost">Cost</th><th class="num" title="Profit if you buy that many and sell them all at the Sell at price, after the cut">Profit if all sell</th><th class="num" title="Expected profit a day: profit each × units a day (10% of the sell house's daily sales, capped by what's listed to buy) × sell-through">Profit / day</th><th class="num">Profit each</th><th class="num">Margin</th><th class="num" title="Units sold a day in the sell house, last 7 days">Sells / day</th><th class="num" title="Share of listings leaving the sell house that were bought (the rest expired or were cancelled), last 7 days">Sell-through</th><th class="num" title="How long this route has been profitable at every hourly scan, at the Sell at price. + = it was already open when our hourly tracking began. New = opened in the last 2 hours">Open for</th><th class="num" title="Median length of past gaps on this route that opened and then closed (hourly scans). Amber: this one is already older than usual, so it may close soon">Usually lasts</th><th class="num hide-sm" title="Days with a profitable gap on this route at some point, out of the last 30 days with prices in both houses">Days with gap</th><th title="Log this buy in F8 Trades, filled in from the row">Log</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -255,8 +255,16 @@
         <p class="note">Tiles are item categories sized by market value of listings (market value × units listed), or by gold traded a day (units sold a day × market value); colour is the 24h change, weighted by market value. Click a category on the map to see its subcategories, a subcategory to see its items, and an item to open it. The list starts with the categories: click one to open its subcategories, a subcategory to open its items, and an item to open its window. Category rows add up their items (the change is weighted by market value, sell-through by units sold); hover a row to outline it on the map, click a header to sort. Sold a day and sell-through are 7-day averages from hourly scans. Large groups show their 40 biggest items, the rest as "Other".</p>
         <div class="sec-tip" id="sec-tip" role="tooltip"></div>
       </section>
-      <section id="view-patch" class="view panel" hidden>
-        <h2 class="panel-head">Patch notes · items Blizzard changed <span id="pn-asof"></span></h2>
+
+      <section id="view-news" class="view panel">
+        <h2 class="panel-head">News · market briefing <span id="nw-asof"></span></h2>
+        <div class="controls">
+          <label>Edition <select id="nw-pick"></select></label>
+          <span class="dim" id="nw-sched"></span>
+        </div>
+        <section id="splash" class="splash" aria-label="Market briefing" hidden></section>
+      <div id="nw-patch" hidden>
+        <h3 class="nw-report-h">All patch notes · items Blizzard changed <span class="dim" id="pn-asof"></span></h3>
         <div class="invest-strip" id="pn-strip"></div>
         <div class="controls">
           <label><input type="checkbox" id="pn-items" checked> Only changes that name auction house items</label>
@@ -270,6 +278,14 @@
           </table>
         </div>
         <p class="note" id="pn-sources"></p>
+      </div>
+        <h3 data-nw-report class="nw-report-h" id="nw-report">Full report</h3>
+        <div id="nw-body"><p class="note">Loading…</p></div>
+        <details class="table-view"><summary>How the bulletin works</summary>
+          <p class="note">Written by the hourly update from this site's own data, by fixed rules (no AI): three editions a day in US Central time, each covering the hours since the one before. <b>Morning</b> at 8 AM (overnight, from 10 PM), <b>Afternoon</b> at 3 PM (from 8 AM) and <b>Evening</b> at 10 PM (from 3 PM). <b>Last 6 hours</b> is rebuilt every hour. The last 14 days of editions are kept.</p>
+          <p class="note">House moves: market value and lowest buyout of liquid items (20+ sold a day, half or more of listings bought, 3+ listed), each weighted by gold traded a day; one item can move it at most 5x. Market value blends 7 days of sales, so it moves slowly; lowest buyout is the twitchy one. Gold listed = units × market value, counting only items that sell at all, so absurd listings don't inflate it; listings dip every day around 8 AM Central, so it is also compared with the same hour yesterday. Gold traded is compared with the same hours yesterday when those were scanned, else with the hourly pace of the 24 hours before.</p>
+          <p class="note">Risers and fallers: 100+ sold a day, 30+ listed at both times, worth 10s+. Lowest-buyout swings: the same items, 15%+ moves. Supply shifts: units listed up or down 25% and 20+ units, ranked by the gold value of the change. Dips: the F3 rule (25%+ under the 7-day median low, 50+ listed) plus 50+ sold a day, 50%+ sell-through and a usual price of 10s+; new means it wasn't a dip when the window opened. Hotfixes: Blizzard notes from the last 3 days that name items (Patch notes section), with how those items moved in the window. Not financial advice.</p>
+        </details>
       </section>
       <section id="view-trades" class="view panel" hidden>
         <h2 class="panel-head">Trades · profit tracker <span id="trades-asof"></span></h2>
@@ -284,7 +300,7 @@
           <input type="file" id="tr-file" accept=".csv,text/csv" hidden>
           <span class="dim" id="tr-msg" role="status"></span>
         </div>
-        <p class="note">Log buys and sells here, from the <b>+</b> on F2 and F3 rows, or with <b>+ Log trade</b> in an item window. Profit is first in, first out per item: a sale uses the oldest units you bought, wherever you bought them, and counts toward that buy's strategy. Units sold with no logged buy (farmed, looted, crafted) count as free. <b>Used in craft</b> moves what materials cost onto the strategy you pick, so a craft's sale and its materials net out under Crafting. <b>Listing fee</b> is a deposit lost on an expired or cancelled auction. Unrealized values what you hold at market value, after the cut, in the house you bought it in (F3 faction flips: the best house it can trade to, never across factions). Saved in this browser only: export a CSV now and then as a backup.</p>
+        <p class="note">Log buys and sells here, from the <b>+</b> on F3 and F4 rows, or with <b>+ Log trade</b> in an item window. Profit is first in, first out per item: a sale uses the oldest units you bought, wherever you bought them, and counts toward that buy's strategy. Units sold with no logged buy (farmed, looted, crafted) count as free. <b>Used in craft</b> moves what materials cost onto the strategy you pick, so a craft's sale and its materials net out under Crafting. <b>Listing fee</b> is a deposit lost on an expired or cancelled auction. Unrealized values what you hold at market value, after the cut, in the house you bought it in (F4 faction flips: the best house it can trade to, never across factions). Saved in this browser only: export a CSV now and then as a backup.</p>
         <h3 class="panel-head sub-head">Net worth <span>wallet + bids + listed + items held</span></h3>
         <div class="tr-strip" id="nw-strip"></div>
         <div class="nw-chart" id="nw-chart"></div>
@@ -311,7 +327,7 @@
       </section>
     </div>
 
-    <aside class="col-side">
+    <aside class="col-side" hidden>
       <section class="panel">
         <h2 class="panel-head">Top flips · same house <span>undercuts · gear bids</span></h2>
         <div id="side-flips"></div>
@@ -409,9 +425,20 @@
     </form>
   </dialog>
 
+  <nav class="mbar" id="mbar" aria-label="Views">
+    <div class="mbar-more" id="mbar-more" hidden>
+      <button type="button" data-mview="gaps">Faction gaps</button><button type="button" data-mview="craft">Crafting</button>
+      <button type="button" data-mview="invest">Invest</button><button type="button" data-mview="sectors">Sectors</button>
+    </div>
+    <button type="button" data-mview="news" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h13v14H5a1 1 0 0 1-1-1zM17 9h3v9a1 1 0 0 1-1 1h-2M7 8h7M7 12h7M7 16h4"/></svg>News</button>
+    <button type="button" data-mview="prices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M10 20V4M15 20v-7M20 20V8"/></svg>Prices</button>
+    <button type="button" data-mview="flips"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>Flips</button>
+    <button type="button" data-mview="trades"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18l5-6 4 3 7-9M15 6h5v5"/></svg>Trades</button>
+    <button type="button" data-mview="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>More</button>
+  </nav>
   <footer>
     Data from Blizzard's Game Data API, scanned about hourly. Names, tooltips and suffix names for items missing from Blizzard's item data: <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>. Per-house sales for tracked items until then: <a href="https://www.wowauctions.net/">Prices: WoWAuctions.net</a>. Market value = recent sale prices blended with the cheapest 15% of listed units, weighted by how much sold (hover ⓘ next to Price). Forever's auction endpoints are undocumented and may change.
-    Keys: <kbd>/</kbd> search · <kbd>F1</kbd>–<kbd>F7</kbd> views · <kbd>W</kbd> watchlist · <kbd>P</kbd> portfolio · <kbd>Esc</kbd> close.
+    Keys: <kbd>/</kbd> search · <kbd>F1</kbd>–<kbd>F8</kbd> views · <kbd>W</kbd> watchlist · <kbd>P</kbd> portfolio · <kbd>Esc</kbd> close.
   </footer>
   <script src="trades.js?v=dev"></script>
   <script src="alerts.js?v=dev"></script>

@@ -1,0 +1,111 @@
+import calendar, sys, unittest
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "collector"))
+import bulletin
+import bulletin_text
+
+H = lambda y, mo, d, hh: calendar.timegm((y, mo, d, hh, 0, 0)) // 3600   # UTC hour number
+HOUSES = [(114, "Horde"), (111, "Alliance")]
+ITEMS = {"1": ["Black Lotus", "UNCOMMON", "Trade Goods", "Herb", ""], "2": ["Arcane Crystal", "UNCOMMON", "Trade Goods", "Metal & Stone", ""],
+         "3": ["Absurd Thing", "COMMON", "Miscellaneous", "Junk", ""]}
+
+
+def series(start, end, low, mkt, units, low2=None, mkt2=None, units2=None):
+    """Hourly points from start to end, switching to the second prices at the end."""
+    pts = [[h, low, mkt, units] for h in range(start, end)]
+    return pts + [[end, low2 or low, mkt2 or mkt, units2 or units]]
+
+
+class Clock(unittest.TestCase):
+    def test_central_offset_follows_us_dst(self):
+        self.assertEqual(bulletin.central_offset(H(2026, 12, 11, 12) * 3600), -6)
+        self.assertEqual(bulletin.central_offset(H(2026, 7, 1, 12) * 3600), -5)
+        self.assertEqual(bulletin.central_offset(H(2026, 3, 8, 7) * 3600), -6)   # 1 AM CST, before the switch
+        self.assertEqual(bulletin.central_offset(H(2026, 3, 8, 8) * 3600), -5)
+
+    def test_editions_due_at_8_3_and_10_central(self):
+        pm = H(2026, 12, 11, 21)   # 3 PM CST
+        self.assertEqual(bulletin.due_edition(pm, set()), ("2026-12-11-pm", "Afternoon", H(2026, 12, 11, 14), pm))
+        self.assertEqual(bulletin.due_edition(pm + 2, set())[0], "2026-12-11-pm")   # a late run still writes it
+        self.assertIsNone(bulletin.due_edition(pm + 1, {"2026-12-11-pm"}))
+        self.assertIsNone(bulletin.due_edition(pm + 4, set()))                     # too late: skip it
+        am = H(2026, 12, 11, 14)   # 8 AM CST: overnight from 10 PM
+        self.assertEqual(bulletin.due_edition(am, set())[2], H(2026, 12, 11, 4))
+        self.assertEqual(bulletin.due_edition(H(2026, 7, 1, 13), set())[0], "2026-07-01-am")   # 8 AM CDT
+
+
+class Edition(unittest.TestCase):
+    def setUp(self):
+        self.s, self.e = 1000, 1007
+        hist = {0: {
+            "1": {"114": {"h": series(990, 1007, 900, 1000, 400, 800, 1100, 1300)},
+                  "111": {"h": series(990, 1007, 900, 1000, 400)}},
+            "2": {"114": {"h": series(990, 1007, 2000, 2000, 100, 2000, 1500, 100)}},
+            "3": {"114": {"h": series(990, 1007, 100, 100, 5, 9_999_999, 9_999_999, 5)}},   # one absurd listing
+        }}
+        liq = {"houses": [114, 111], "items": {"1": [[500, 0.8, "own"], [500, 0.8, "own"]], "2": [[300, 0.7, "own"], None],
+                                                 "3": [[0.1, 0.1, "own"], None]}}
+        self.ed = bulletin.build_edition(hist, ITEMS, HOUSES, liq, {"114": [[1003, 10, 5_000_000]]}, None, None, self.s, self.e)
+
+    def test_movers_supply_and_story_order(self):
+        mv = self.ed["movers"]["114"]
+        self.assertEqual([r[0] for r in mv["up"]], [1])
+        self.assertEqual([r[0] for r in mv["down"]], [2])
+        self.assertEqual(self.ed["supply"][0][:4], [1, 114, 400, 1300])
+        self.assertEqual(self.ed["stories"][0][0], "supply")           # listings tripled beats a 25% move
+        self.assertIn("Black Lotus", self.ed["headline"])
+        self.assertEqual(len(self.ed["stories"][0][4]), 18)             # its price chart, 48 hours
+
+    def test_absurd_listing_stays_out(self):
+        self.assertNotIn(3, [r[0] for r in self.ed["movers"]["114"]["up"]])
+        horde = self.ed["houses"][0]
+        self.assertLess(horde["listed"][1], 10_000_000)                 # gold listed ignores items that never sell
+
+    def test_tokens_link_items(self):
+        self.assertTrue(any("[[1|Black Lotus]]" in s for s in self.ed["summary"]))
+
+
+class Patch(unittest.TestCase):
+    def test_article_per_note_with_items(self):
+        day = 1000 // 24
+        notes = {"notes": [{"d": "1970-02-11", "cat": "Items", "text": "Black Lotus drop rate reduced.", "src": "",
+                            "items": [{"id": 1, "name": "Black Lotus", "dir": 1, "why": "Item got harder to get: less supply",
+                                       "conf": "medium", "move": 0.12, "score": "hit"}]},
+                           {"d": "1970-02-11", "text": "No items here.", "items": []}]}
+        hist = {0: {"1": {"114": {"h": series(990, 1007, 900, 1000, 400, 800, 1200, 300)}}}}
+        liq = {"houses": [114, 111], "items": {"1": [[500, 0.8, "own"], None]}}
+        arts = bulletin.patch_articles(notes, hist, ITEMS, HOUSES, liq, 1007)
+        self.assertEqual(len(arts), 1)
+        a = arts[0]
+        self.assertEqual((a["id"], a["house"]), (1, 114))
+        self.assertIn("Black Lotus", a["headline"])
+        self.assertTrue(any("right" in x or "+12%" in x for x in a["body"]))
+        self.assertEqual(arts, bulletin.patch_articles(notes, hist, ITEMS, HOUSES, liq, 1007))   # stable wording
+
+
+class Phrasing(unittest.TestCase):
+    def test_every_kind_has_16_phrasings_and_placeholders_fill(self):
+        kw = dict(n="N", h="H", p="5%", t="doubled", c=3, s="S", a="1g", b="2g", g="+1g", t2="[[1|N]]", o="30%", u="3g",
+                  r="2 open", x="text", i="N +1%", m="m", l="l", bits="b", q="5%", why="w", dir="up", conf="low", d="d")
+        for kind, tones in bulletin_text.T.items():
+            self.assertEqual(set(tones), set(bulletin_text.TONES), kind)
+            least = 8 if kind in ("patch_call", "patch_since", "patch_scored") else 16   # article body lines
+            self.assertGreaterEqual(sum(len(v) for v in tones.values()), least, kind)
+            for lines in tones.values():
+                for line in lines:
+                    line.format(**kw)
+
+    def test_same_edition_same_words_and_no_repeat_within_a_week(self):
+        a = bulletin.Phraser("2026-12-11-pm", 500000)
+        b = bulletin.Phraser("2026-12-11-pm", 500000)
+        self.assertEqual(a("rise", n="X", p="5%", h="H"), b("rise", n="X", p="5%", h="H"))
+        used, seen = {}, []
+        for k in range(16):   # one "rise" line per edition: 16 editions, no repeats
+            say = bulletin.Phraser(f"ed{k}", 500000 + k * 8, used)
+            seen.append(say("rise", n="X", p="5%", h="H"))
+            used.update(say.picked)
+        self.assertEqual(len(set(seen)), 16)
+
+
+if __name__ == "__main__":
+    unittest.main()

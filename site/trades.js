@@ -1,5 +1,5 @@
 "use strict";
-// ---------- F7 Trades: a profit tracker ----------
+// ---------- F8 Trades: a profit tracker ----------
 // Every buy and sell you log is saved in this browser (localStorage "trades"), with CSV export and
 // import for backups and other devices. Loaded before app.js; it only uses app.js helpers (state,
 // money, esc, parseMoney, itemCell, showView, ...) inside functions, which run after app.js has loaded.
@@ -14,7 +14,7 @@
 
 const TR_KEY = "trades";
 const STRATS = [
-  ["gap", "F3 faction flip"], ["flip", "F2 same-house flip"], ["craft", "Crafting"],
+  ["gap", "F4 faction flip"], ["flip", "F3 same-house flip"], ["craft", "Crafting"],
   ["invest", "Invest"], ["farm", "Farmed"], ["other", "Other"],
 ];
 const STRAT_NAME = Object.fromEntries(STRATS);
@@ -89,13 +89,13 @@ function trLedger(list = TR.list) {
 
 // ---------- valuing what you hold ----------
 // Each lot is valued only in a house you can sell it in: the house you bought it in. Lots bought for an
-// F3 faction flip can also go to the houses that house trades with (Horde or Alliance with Blackwater),
+// F4 faction flip can also go to the houses that house trades with (Horde or Alliance with Blackwater),
 // never across factions. Of those, it takes the one where the price, after that house's cut, is
 // highest. Lot houses don't depend on the Houses picker. Basis: market value or lowest buyout (the
-// Portfolio toggle, saved), used by the Portfolio and Position P/L alerts; F7 shows both.
+// Portfolio toggle, saved), used by the Portfolio and Position P/L alerts; F8 shows both.
 TR.basis = localStorage.getItem("portBasis") === "low" ? "low" : "mkt";
 const TR_BASIS_NAME = { mkt: "market value", low: "lowest buyout" };
-// "Sell in" (Portfolio and F7 Holdings, saved): "auto" = the rule above, or one house for every lot that
+// "Sell in" (Portfolio and F8 Holdings, saved): "auto" = the rule above, or one house for every lot that
 // can be sold there. A lot that can't reach it (the other faction's house) keeps the auto house, flagged.
 TR.sellIn = localStorage.getItem("sellIn") || "auto";
 function trSellHouses(lot) {
@@ -106,10 +106,10 @@ function trSellHouses(lot) {
   return lot.strat === "gap" ? state.allHouses.filter(x => x.id === own.id || canTrade(x, own)) : [own];
 }
 const trSellName = () => TR.sellIn === "auto" ? "where you bought it" : trHouseName(TR.sellIn);
-// The Sell in picker, shown in the Portfolio and above F7 Holdings.
+// The Sell in picker, shown in the Portfolio and above F8 Holdings.
 function trSellPicker(id) {
   const auto = `<option value="auto"${TR.sellIn === "auto" ? " selected" : ""}>Where bought (auto)</option>`;
-  return `<label class="sell-in" title="The auction house P/L is calculated for. Auto: the house each lot was bought in (F3 faction flips: the best house it can trade to). A house you pick is used for every lot that can be sold there; Horde and Alliance can't sell to each other, so those lots keep their own house (marked *).">Sell in <select data-sell-in id="${id}">${auto}${state.allHouses.map(h => `<option value="${h.id}"${String(TR.sellIn) === String(h.id) ? " selected" : ""}>${esc(h.name)}</option>`).join("")}</select></label>`;
+  return `<label class="sell-in" title="The auction house P/L is calculated for. Auto: the house each lot was bought in (F4 faction flips: the best house it can trade to). A house you pick is used for every lot that can be sold there; Horde and Alliance can't sell to each other, so those lots keep their own house (marked *).">Sell in <select data-sell-in id="${id}">${auto}${state.allHouses.map(h => `<option value="${h.id}"${String(TR.sellIn) === String(h.id) ? " selected" : ""}>${esc(h.name)}</option>`).join("")}</select></label>`;
 }
 document.addEventListener("change", e => {
   if (!e.target.matches?.("[data-sell-in]")) return;
@@ -269,13 +269,13 @@ function renderTrades() {
       <td class="num" title="${p.unbacked ? esc(`${p.unbacked} sold without a logged buy, counted as free`) : "Profit on this sale, first in first out"}">${p.profit == null ? `<span class="dim">–</span>` : trSigned(p.profit)}${p.unbacked ? `<span class="dim">*</span>` : ""}</td>
       <td class="dim hide-sm">${esc(STRAT_NAME[t.strat] || t.strat || "")}</td><td class="dim hide-sm tr-note">${esc(t.note || "")}</td>
       <td class="tr-act"><button type="button" class="fk tr-mini" data-tr-edit="${esc(t.id)}" aria-label="Edit this trade" title="Edit">✎</button><button type="button" class="fk tr-mini" data-tr-del="${esc(t.id)}" aria-label="Delete this trade" title="Delete">×</button></td></tr>`;
-  }).join("") || `<tr><td colspan="13" class="dim">${TR.list.length ? "No trades in this period or strategy." : "No trades yet. Press “+ Log trade” here, in an item window, or on a row in F2 or F3."}</td></tr>`;
+  }).join("") || `<tr><td colspan="13" class="dim">${TR.list.length ? "No trades in this period or strategy." : "No trades yet. Press “+ Log trade” here, in an item window, or on a row in F3 or F4."}</td></tr>`;
 }
 
 // ---------- Portfolio side panel ----------
-// Every item still held (from F7's ledger) with what it would fetch now after the AH cut, in the house
+// Every item still held (from F8's ledger) with what it would fetch now after the AH cut, in the house
 // shown where its market value is highest, and the gain or loss against what it cost. Shown once a trade
-// is logged; redrawn with F7 (on load, on each trade change, house change and live price update).
+// is logged; redrawn with F8 (on load, on each trade change, house change and live price update).
 function renderPortfolio() {
   const side = document.getElementById("port-side");
   if (!side || !state.allHouses?.length) return;
@@ -310,7 +310,7 @@ function renderPortfolio() {
     return `<tr data-id="${h.item}" class="${alRingCls(h.item).trim()}"><td><span class="port-item">${alBell(h.item, h.name)}${trItemCell(h.item, h.name)}</span><span class="low-sub">${h.qty.toLocaleString()} × ${money(Math.round(avg))}</span></td>
       <td class="num" title="${esc(tip)}">${v ? `${money(Math.round(e.value))}<span class="low-sub">${trWhere(e)}${money(Math.round(e.each))}</span>` : `<span class="dim">not listed</span>`}</td>
       <td class="num">${v ? `${trSigned(e.value - e.cost)}<span class="low-sub">${trPct(e.value / e.cost - 1)}</span>` : `<span class="dim">–</span>`}</td></tr>`;
-  }).join("") || `<tr><td class="dim" colspan="3">No open positions. Buys you log in F7 show up here until you sell them.</td></tr>`;
+  }).join("") || `<tr><td class="dim" colspan="3">No open positions. Buys you log in F8 show up here until you sell them.</td></tr>`;
   alMarks();
 }
 document.getElementById("port-sum")?.addEventListener("click", e => {
@@ -324,9 +324,9 @@ document.getElementById("port-sum")?.addEventListener("click", e => {
 // ---------- log a trade (form) ----------
 function trDialog() { return document.getElementById("trade-dlg"); }
 function trF(id) { return document.getElementById(id); }
-// The small "+" on F2 and F3 rows and in the item window: prefill holds item, house, qty, price, strat, note.
+// The small "+" on F3 and F4 rows and in the item window: prefill holds item, house, qty, price, strat, note.
 function logBtn(prefill, label = "+") {
-  return `<button type="button" class="fk tr-mini tr-log" data-log="${esc(JSON.stringify(prefill))}" title="Log this trade in F7 Trades" aria-label="Log this trade">${label}</button>`;
+  return `<button type="button" class="fk tr-mini tr-log" data-log="${esc(JSON.stringify(prefill))}" title="Log this trade in F8 Trades" aria-label="Log this trade">${label}</button>`;
 }
 function trFillHouses() {
   const sel = trF("tf-house"), keep = sel.value;
