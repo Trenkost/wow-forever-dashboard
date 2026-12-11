@@ -528,3 +528,12 @@ label[title], .panel-head[title] { cursor: help; }
   .house-menu { left: 0; right: 0; }
 }
 #detail-title .all-sfx { font-size: 0.6em; font-weight: 400; letter-spacing: 0; }
+
+/* Which price is which: the metric under each house in Prices, the lowest buyout under market value */
+#price-table th .th-sub { display: block; font-size: 10px; font-weight: 400; text-transform: none; letter-spacing: 0; color: inherit; opacity: .8; white-space: nowrap; }
+#price-table .low-sub { display: block; font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
+.stat .vals { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+.stat .vals .value-cap { margin: 6px 0 0; }
+.stat .vals .value { margin-top: 2px; }
+.stat .vals .value-low { color: var(--text-secondary); }
+.legend .low-key { width: 18px; height: 0; border: 0; border-top: 2px solid var(--text-secondary); opacity: .6; }

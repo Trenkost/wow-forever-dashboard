@@ -16,7 +16,7 @@ const state = {
   houseSel: (() => { try { return JSON.parse(localStorage.getItem("houses") || "null") ?? JSON.parse(localStorage.getItem("tabHouses") || "{}").prices ?? null; } catch { return null; } })(),
   view: "prices", allHouses: [], rowsAll: [],
   // Extra panes under the item price chart: listing volume (on by default) and RSI (off by default).
-  chartPanes: { bids: true, ...JSON.parse(localStorage.getItem("chartPanes") || '{"volume":true,"rsi":false}') },
+  chartPanes: { bids: true, low: true, ...JSON.parse(localStorage.getItem("chartPanes") || '{"volume":true,"rsi":false}') },
   profs: new Set(JSON.parse(localStorage.getItem("profs") || "[]")), craft: null,
 };
 
@@ -541,21 +541,25 @@ function renderMovers() {
 // Each house is a column group: price, 24h change, quantity, then units sold an hour and a day
 // (liquidity.json, last 7 days). A coloured rule and tint mark where each house starts.
 const PRICE_COLS = 5;
+// What "market value" means, for every hover note that explains it. It is not the cheapest listing.
+const MV_NOTE = "Market value is not the cheapest listing. blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales. Until a house has 72 hours of our own sales tracking, the sales part comes from TSM's sales figures. Lowest buyout: the cheapest single unit listed now.";
+const METRIC_NAMES = ["Lowest buyout", "Market value", "Median"];
 const hg = (h, first, cls = "num") => `class="${cls} hg${first ? " hg0" : ""}" style="--hc:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"`;
 const velText = v => v >= 100 ? Math.round(v).toLocaleString() : v >= 1 ? v.toFixed(1) : v > 0 ? v.toFixed(2) : "0";
 function soldPerDay(r, h) { return (r.base ? null : liqOf(r, h)?.[0]) ?? null; }
 function priceHeader() {
   const vt = h => ` title="Units sold in ${esc(h.name)}, average over the last 7 days"`;
   const cols = priceHouses().map(h =>
-    `<th ${hg(h, 1)} data-sort="p${h.idx}" title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)}</th><th ${hg(h)} data-sort="c${h.idx}" title="Change in the last 24 hours">24h <span class="delta">Δ</span></th><th ${hg(h)} data-sort="q${h.idx}">Qty</th><th ${hg(h)} data-sort="v${h.idx}"${vt(h)}>Sold/h</th><th ${hg(h)} data-sort="d${h.idx}"${vt(h)}>Sold/day</th>`).join("");
+    `<th ${hg(h, 1)} data-sort="p${h.idx}" title="${esc(houseTitle(h) + "\n\n" + (state.metric === 1 ? MV_NOTE : METRIC_NAMES[state.metric] + " per unit."))}">${swatch(h)}${esc(h.name)}<span class="th-sub">${esc(METRIC_NAMES[state.metric])}${state.metric === 1 ? " · low under it" : ""}</span></th><th ${hg(h)} data-sort="c${h.idx}" title="Change in the last 24 hours">24h <span class="delta">Δ</span></th><th ${hg(h)} data-sort="q${h.idx}">Qty</th><th ${hg(h)} data-sort="v${h.idx}"${vt(h)}>Sold/h</th><th ${hg(h)} data-sort="d${h.idx}"${vt(h)}>Sold/day</th>`).join("");
   return `<tr><th></th><th data-sort="name">Item</th>${cols}<th class="hide-sm">7d</th></tr>`;
 }
+const priceTitle = p => `Market value ${moneyText(p[1])} · lowest buyout ${moneyText(p[0])} · median ${moneyText(p[2])}`;
 function priceRow(r) {
   const cells = priceHouses().map(h => {
     const p = r.per[h.idx], d = soldPerDay(r, h);
     const vel = d == null ? `<td ${hg(h, 0, "num dim")}>–</td><td ${hg(h, 0, "num dim")}>–</td>`
       : `<td ${hg(h)}>${velText(d / 24)}</td><td ${hg(h)}>${velText(d)}</td>`;
-    return (p ? `<td ${hg(h, 1)}>${money(p[state.metric])}</td><td ${hg(h)}>${chgText(r.chg[h.idx])}</td><td ${hg(h, 0, "num dim")}>${p[3].toLocaleString()}</td>`
+    return (p ? `<td ${hg(h, 1)} title="${esc(priceTitle(p))}">${money(p[state.metric])}${state.metric !== 0 ? `<span class="low-sub">low ${money(p[0])}</span>` : ""}</td><td ${hg(h)}>${chgText(r.chg[h.idx])}</td><td ${hg(h, 0, "num dim")}>${p[3].toLocaleString()}</td>`
              : `<td ${hg(h, 1, "num dim")}>–</td><td ${hg(h)}></td><td ${hg(h, 0, "num dim")}>–</td>`) + vel;
   }).join("");
   return `<tr data-id="${r.id}"><td>${starBtn(r.id)}</td><td>${itemCell(r)}</td>${cells}<td class="hide-sm">${sparkSvg(r)}</td></tr>`;
@@ -1076,11 +1080,11 @@ async function openDetail(id) {
   const stats = state.houses.map(h => {
     const p = r.per[h.idx];
     return `<div class="stat"><div class="label"><span title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)} <span class="dim">${esc(houseSource(h).split(" · ").slice(0, 2).join(" · "))}</span></span><span class="dim">${Math.round(h.cut * 100)}% cut</span></div>
-      <div class="value" title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales.">${p ? money(p[1]) : "Not listed"}</div>
-      ${p ? `<div class="value-cap dim" title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales.">Market value <span class="info" aria-hidden="true">ⓘ</span></div>` : ""}
+      ${p ? `<div class="vals"><div title="${esc(MV_NOTE)}"><div class="value-cap dim">Market value <span class="info" aria-hidden="true">ⓘ</span></div><div class="value">${money(p[1])}</div></div>
+        <div title="The cheapest single unit listed now"><div class="value-cap dim">Lowest buyout</div><div class="value value-low">${money(p[0])}</div></div></div>` : `<div class="value">Not listed</div>`}
       ${p ? `<dl>${p[5] != null ? `<dt title="Average price of the cheapest 15% of units listed now">Listings value</dt><dd>${money(p[5])}</dd>
         <dt title="Average price paid per unit over the last 7 days, from estimated sales">Sale avg · 7d</dt><dd>${p[6] != null ? `${money(p[6])} <span class="dim">(${p[8] ? "~" : ""}${p[7].toLocaleString()} sold)</span>${seedTag(p[8])}` : `<span class="dim">no sales yet</span>`}</dd>` : ""}
-        <dt>Lowest</dt><dd>${money(p[0])}</dd><dt>Median</dt><dd>${money(p[2])}</dd>
+        <dt>Median</dt><dd>${money(p[2])}</dd>
         <dt>Units</dt><dd>${p[3].toLocaleString()}</dd><dt>Listings</dt><dd>${p[4].toLocaleString()}</dd></dl>` : ""}</div>`;
   }).join("");
   const units = r.per.reduce((s, p) => s + (p ? p[3] : 0), 0);
@@ -1098,7 +1102,7 @@ async function openDetail(id) {
     ${investNote(id)}
     <div class="detail-grid">
       <section class="panel">
-        <h3 class="panel-head" title="Market value blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales. Daily points (All range) average that day's hourly values.">Market value by house <span>hover for values · ⓘ</span></h3>
+        <h3 class="panel-head" title="${esc(MV_NOTE)} Daily points (All range) average that day's hourly values.">Market value and lowest buyout by house <span>hover for values · ⓘ</span></h3>
         <div class="chart-controls">
           <div class="legend" role="group" aria-label="Show houses">${state.houses.map(h => `<button class="toggle" data-series="${h.id}" aria-pressed="${!state.chartHidden.has(String(h.id))}" title="${esc(houseTitle(h))}"><i style="border-color:${HOUSE_STYLE[h.name]?.color};${HOUSE_STYLE[h.name]?.dash ? "border-top-style:dashed" : ""}"></i>${esc(h.name)}</button>`).join("")}${classicRef(id).length ? `<button class="toggle" data-series="classic" aria-pressed="${!state.chartHidden.has("classic")}"><i class="classic-key"></i>Classic</button>` : ""}</div>
           <div class="seg" role="group" aria-label="Range">${["1d", "7d", "14d", "All"].map((k, i) => `<button class="fk" data-range="${k}" aria-pressed="${i === 1}">${k}</button>`).join("")}</div>
@@ -1106,6 +1110,7 @@ async function openDetail(id) {
         <div class="chart-controls pane-controls">
           <div class="legend" role="group" aria-label="Extra panes">
             <button class="toggle" data-pane="volume" aria-pressed="${!!state.chartPanes.volume}" title="Bars under the price lines: units listed at each scan, stacked by house"><i class="vol-key"></i>Volume</button>
+<button class="toggle" data-pane="low" aria-pressed="${!!state.chartPanes.low}" title="Thin lines: the cheapest single unit listed in each house at each scan. The thick lines are market value, which blends recent sale prices with the cheapest 15% of listings."><i class="low-key"></i>Lowest buyout</button>
             <button class="toggle" data-pane="bids" aria-pressed="${!!state.chartPanes.bids}" title="Dotted lines with dots: the highest current bid on this item's auctions in each house, each hourly scan. A bid is on one seller's auction (gear only); there are no buy orders."><i class="bid-key"></i>Bids</button>
             <button class="toggle" data-pane="rsi" aria-pressed="${!!state.chartPanes.rsi}" title="Relative Strength Index, 14 points: average gains vs average losses in market value, 0 to 100. Above 70 the price has risen fast (overbought), below 30 it has fallen fast (oversold)"><i class="rsi-key"></i>RSI 14</button>
           </div>
@@ -1472,7 +1477,7 @@ function drawChart(hist, range) {
   const bidSeries = !panes.bids ? [] : series.map(s => ({ house: s.house,
     pts: (hist[s.house.id]?.bh || []).map(r => ({ t: r[0] * 3600, mkt: r[1], med: r[2], n: r[3] })).filter(p => p.t >= t0 - 3600 && p.t <= t1 + 3600) }))
     .filter(s => s.pts.length);
-  const vals = withLead.map(p => p.mkt).concat(ref.map(p => p.mkt), bidSeries.flatMap(s => s.pts.map(p => p.mkt)));
+  const vals = withLead.map(p => p.mkt).concat(panes.low ? withLead.map(p => p.min).filter(v => v > 0) : [], ref.map(p => p.mkt), bidSeries.flatMap(s => s.pts.map(p => p.mkt)));
   const vMin = Math.min(...vals), vMax = Math.max(...vals);
   const step = niceStep(((vMax - vMin) || vMax || 1) * 1.2 / 4);
   const yMin = Math.max(0, Math.floor((vMin - step * 0.3) / step) * step);
@@ -1512,6 +1517,17 @@ function drawChart(hist, range) {
     const last = s.pts[s.pts.length - 1];
     if (s.pts.length === 1 || s.pts.every(p => p === last)) svg += `<circle cx="${x(last.t)}" cy="${y(last.mkt)}" r="4" fill="${st.color}"/>`;
     ends.push({ y: y(last.mkt), x: x(last.t), name: s.house.name });
+  }
+  // Lowest buyout per house: thin, faint lines in the house colour, under the market value line.
+  if (panes.low) for (const s of series) {
+    const pts = s.pts.filter(p => p.min > 0);
+    if (!pts.some(p => !p.lead)) continue;
+    const st = HOUSE_STYLE[s.house.name] || { color: "var(--accent)" };
+    let d = "", prev = null;
+    for (const p of pts) { d += `${prev && joined(prev, p) ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.min).toFixed(1)}`; prev = p; }
+    svg += `<path class="low-line" clip-path="url(#plot-clip)" d="${d}" fill="none" stroke="${st.color}" stroke-width="1.25" stroke-opacity=".6" stroke-linejoin="round"/>`;
+    const last = pts[pts.length - 1];
+    ends.push({ y: y(last.min), x: x(last.t), name: `${s.house.name[0]} low` });
   }
   for (const s of bidSeries) {
     const st = HOUSE_STYLE[s.house.name] || { color: "var(--accent)" };
@@ -1614,7 +1630,7 @@ function drawChart(hist, range) {
       const c = HOUSE_STYLE[s.house.name]?.color;
       if (p) dotSvg += `<circle cx="${x(t)}" cy="${y(p.mkt)}" r="4" fill="${c}" stroke="var(--surface-1)" stroke-width="2"/>`;
       const rv = rsiBy.get(s.house.id)?.get(t);
-      rows += `<div class="row"><span><i style="background:${c}"></i> ${esc(s.house.name)}</span><span>${p ? moneyText(p.mkt) + ` · ${p.qty.toLocaleString()} units` + (rv != null ? ` · RSI ${Math.round(rv)}${depth.get(s.house.id) !== "real" ? "*" : ""}` : "") : "no data"}</span></div>`;
+      rows += `<div class="row"><span><i style="background:${c}"></i> ${esc(s.house.name)}</span><span>${p ? moneyText(p.mkt) + (p.min ? ` · low ${moneyText(p.min)}` : "") + ` · ${p.qty.toLocaleString()} units` + (rv != null ? ` · RSI ${Math.round(rv)}${depth.get(s.house.id) !== "real" ? "*" : ""}` : "") : "no data"}</span></div>`;
     }
     dots.innerHTML = dotSvg;
     if (rows.includes("*</span>")) rows += `<div class="dim" style="margin-top:3px">* RSI low confidence: thin market or no sales data</div>`;
@@ -1634,14 +1650,16 @@ function drawChart(hist, range) {
     const p = s.pts.find(q => q.t === t);
     const rv = rsiBy.get(s.house.id)?.get(t);
     let bidCells = "";
+    const ask = p?.min;
+    bidCells = `<td class="num">${ask ? money(ask) : "–"}</td>`;
     if (hasBids.get(s.house.id)) {
-      const bid = bidAt.get(s.house.id).get(t), ask = p?.min;
+      const bid = bidAt.get(s.house.id).get(t);
       const sp = bid != null && ask ? spreadText(ask, bid) : "–";
-      bidCells = `<td class="num">${ask ? money(ask) : "–"}</td><td class="num">${bid != null ? money(bid) : "–"}</td><td class="num dim">${sp}</td>`;
+      bidCells += `<td class="num">${bid != null ? money(bid) : "–"}</td><td class="num dim">${sp}</td>`;
     }
     return `<td class="num">${p ? money(p.mkt) : "–"}</td>${bidCells}<td class="num dim">${p ? p.qty.toLocaleString() : ""}</td>${panes.rsi ? `<td class="num dim">${rv != null ? Math.round(rv) : ""}</td>` : ""}`;
   }).join("")}</tr>`).join("");
-  tableEl.innerHTML = `<table class="grid"><thead><tr><th>Time</th>${series.map(s => `<th class="num" title="Market value">${esc(s.house.name)}</th>${hasBids.get(s.house.id) ? `<th class="num" title="Lowest buyout per unit (the ask)">Buyout</th><th class="num" title="Highest current bid per unit on a gear auction">Bid</th><th class="num" title="Lowest buyout minus highest bid, and that as a share of the buyout">Spread</th>` : ""}<th class="num">Qty</th>${panes.rsi ? `<th class="num">RSI</th>` : ""}`).join("")}</tr></thead><tbody>${rowsByT}</tbody></table>`;
+  tableEl.innerHTML = `<table class="grid"><thead><tr><th>Time</th>${series.map(s => `<th class="num" title="${esc(MV_NOTE)}">${esc(s.house.name)} market</th><th class="num" title="Lowest buyout per unit (the ask): the cheapest single unit listed">Lowest</th>${hasBids.get(s.house.id) ? `<th class="num" title="Highest current bid per unit on a gear auction">Bid</th><th class="num" title="Lowest buyout minus highest bid, and that as a share of the buyout">Spread</th>` : ""}<th class="num">Qty</th>${panes.rsi ? `<th class="num">RSI</th>` : ""}`).join("")}</tr></thead><tbody>${rowsByT}</tbody></table>`;
 }
 function niceStep(v) {
   const p = Math.pow(10, Math.floor(Math.log10(v)));
@@ -2092,7 +2110,7 @@ function acRender() {
     const icon = r.icon ? `<img src="${esc(r.icon)}" alt="" loading="lazy">` : `<span class="noicon"></span>`;
     return `<li id="ac-${i}" role="option" data-ac="${r.id}" aria-selected="${i === acActive}">
       ${icon}<span class="ac-name q-${esc(r.quality)}">${esc(r.name)}</span><span class="dim">${isVariant(r.id) ? (r.bonus ? `${r.base}·${r.bonus}` : r.base) : r.id}</span>
-      <span class="ac-price">${listed.length ? `${money(listed[0][0])} <span class="dim">${esc(listed[0][1].name[0])}</span>` : "–"}</span>
+      <span class="ac-price" title="Lowest market value across houses (not the cheapest listing)">${listed.length ? `<span class="dim">mkt</span> ${money(listed[0][0])} <span class="dim">${esc(listed[0][1].name[0])}</span>` : "–"}</span>
       <span class="dim ac-qty">${r.units.toLocaleString()}</span></li>`;
   }).join("");
   acList.hidden = false;
