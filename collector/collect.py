@@ -743,6 +743,25 @@ def seed_candidates(latest_prev: dict) -> list[int]:
     return ids
 
 
+def update_patchnotes(args, out: Path, items: dict, history: dict, house_ids: list[int], hour: int, now: int) -> None:
+    import patchnotes
+    prev = None
+    if args.base_url:
+        try:
+            body, _ = http_get(args.base_url.rstrip("/") + f"/data/patchnotes_src.json?t={int(time.time())}", timeout=60)
+            prev = json.loads(body)
+        except HTTPError as e:
+            if e.status != 404:
+                raise
+    fresh = [] if args.no_patchnotes else patchnotes.fetch_articles(lambda u, h: http_get(u, h, retries=2, timeout=60))
+    articles = patchnotes.merge_articles((prev or {}).get("articles"), fresh)
+    write_json(out / "patchnotes_src.json", {"updatedAt": now, "articles": articles})
+    pn = patchnotes.build(articles, items, history, SHARDS, house_ids, hour // 24, now)
+    write_json(out / "patchnotes.json", pn)
+    n = sum(1 for x in pn["notes"] if x["items"])
+    print(f"Patch notes: {len(fresh)} articles fetched, {len(pn['notes'])} notes, {n} naming auction house items.")
+
+
 def write_json(path: Path, obj) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(obj, separators=(",", ":")))
@@ -769,6 +788,7 @@ def main() -> int:
                     help="fetch retail launch history from Undermine Exchange again")
     ap.add_argument("--listings-cache", default=os.environ.get("LISTINGS_CACHE"),
                     help="file holding last hour's listings between runs (enables velocity)")
+    ap.add_argument("--no-patchnotes", action="store_true", help="don't fetch Blizzard hotfix and patch notes")
     ap.add_argument("--max-recipe-calls", type=int, default=int(os.environ.get("MAX_RECIPE_CALLS", "1500")))
     ap.add_argument("--wait-for-fresh", type=float, default=float(os.environ.get("WAIT_FOR_FRESH_MINUTES", "0")),
                     help="minutes to keep re-checking a house that Blizzard hasn't republished yet")
@@ -1138,6 +1158,14 @@ def main() -> int:
                                                    meta.get("velocity")))
     except Exception as e:
         print(f"Investment signals failed: {e}", file=sys.stderr)
+
+    # Blizzard hotfix and patch notes, matched to items (patchnotes.py). The parsed
+    # articles are carried forward from the live site, so a failed fetch or an article
+    # that dropped off the news feed loses nothing. Never stops the update.
+    try:
+        update_patchnotes(args, out, items, history, house_ids, hour, now)
+    except Exception as e:
+        print(f"Patch notes failed: {e}", file=sys.stderr)
 
     # Retail prices around expansion launches (Undermine Exchange), for the Invest
     # tab. Past launches don't change, so it is carried forward from the live site

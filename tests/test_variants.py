@@ -101,7 +101,7 @@ class EndToEnd(unittest.TestCase):
                 if "/auctions/" in path:
                     return {"auctions": auctions}, {"Last-Modified": f"h{hour}"}
                 raise c.HTTPError(404, path)
-        argv = ["collect.py", "--site", site, "--houses", "114:Horde", "--no-fallback", "--listings-cache", cache]
+        argv = ["collect.py", "--site", site, "--houses", "114:Horde", "--no-fallback", "--no-patchnotes", "--listings-cache", cache]
         env = {"BLIZZARD_CLIENT_ID": "x", "BLIZZARD_CLIENT_SECRET": "y"}
         with mock.patch.object(c, "Blizzard", FakeAPI), mock.patch.object(c, "load_published", lambda u: published), \
                 mock.patch.object(sys, "argv", argv), mock.patch.dict("os.environ", env), \
