@@ -1,6 +1,6 @@
 """Listings to buy for faction gaps: the cheap end of each house's listings, per item.
 
-The F3 Faction gaps tab works out how many units to buy in the source house: it walks these
+The F4 Faction gaps tab works out how many units to buy in the source house: it walks these
 price levels from the cheapest up while each still sells at a profit in a house it can trade
 with (market value there after that house's cut), then caps the total by what the sell house
 can take. Only the levels that could profit somewhere are kept, so the file stays small.

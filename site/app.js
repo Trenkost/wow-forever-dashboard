@@ -11,10 +11,10 @@ const state = {
   sort: { key: "units", dir: -1 }, metric: 1, shown: 100,
   shards: {}, watch: new Set(JSON.parse(localStorage.getItem("watch") || "[]")),
   chartHidden: new Set(JSON.parse(localStorage.getItem("chartHidden") || "[]")), // house ids (as strings) and "classic"
-  // Houses each tab (F1-F6) shows, by view name: house ids. Missing = all houses of the region and ruleset.
-  // Houses shown everywhere (the Houses menu at the top right). Older saves kept a list per tab: F1's wins.
+  // Houses each tab (F2-F7) shows, by view name: house ids. Missing = all houses of the region and ruleset.
+  // Houses shown everywhere (the Houses menu at the top right). Older saves kept a list per tab: F2's wins.
   houseSel: (() => { try { return JSON.parse(localStorage.getItem("houses") || "null") ?? JSON.parse(localStorage.getItem("tabHouses") || "{}").prices ?? null; } catch { return null; } })(),
-  view: "prices", allHouses: [], rowsAll: [],
+  view: "news", allHouses: [], rowsAll: [],
   // Extra panes under the item price chart: listing volume (on by default) and RSI (off by default).
   chartPanes: { bids: true, low: true, ...JSON.parse(localStorage.getItem("chartPanes") || '{"volume":true,"rsi":false}') },
   profs: new Set(JSON.parse(localStorage.getItem("profs") || "[]")), craft: null,
@@ -78,6 +78,15 @@ function applyCore(d) {
 function loadLate() {
   // Market-wide heatmap loads on its own so it never delays the prices.
   getJSON("data/heatmap.json").then(hm => { state.heat = hm; renderMarketHeat(); }).catch(() => renderMarketHeat());
+  // Blizzard hotfix and patch notes matched to items (collector/patchnotes.py): the News tab's Patch notes section, the item
+  // window's notes and the hotfix markers on its chart.
+  getJSON("data/patchnotes.json").then(pn => {
+    state.patch = pn; state.pnIdx = null; renderPatch();
+    if (state.detailId != null) { renderPatchPanel(state.detailId); state.redrawDetail?.(); }
+  }).catch(() => { state.patch = state.patch || { missing: true }; renderPatch(); });
+  // Market bulletin (collector/bulletin.py): the F1 News tab.
+  getJSON("data/bulletin.json").then(b => { state.news = b; renderNews(); })
+    .catch(() => { state.news = state.news || { missing: true }; renderNews(); });
   // How long faction gaps last (collector/gap_history.py): a few MB, so it loads after the tables.
   getJSON("data/gap_history.json").then(gh => {
     state.gapHist = gh; renderGaps();
@@ -107,6 +116,493 @@ async function load() {
   alCheck();
   live.start();
 }
+
+// ---------- patch notes (News › Patch notes) ----------
+// patchnotes.json: notes [{d, cat, sub, text, src, items: [{id, name, role, dir, why, conf, move, score}]}],
+// newest first. dir is the collector's rule-based guess (1 up, -1 down, 0 none); move is what the
+// market value actually did, the 3 days after the note against the 3 days before (all houses averaged).
+function pnIndex() {
+  if (state.pnIdx) return state.pnIdx;
+  const idx = {};
+  for (const n of state.patch?.notes || []) for (const h of n.items || []) (idx[h.id] ||= []).push({ n, h });
+  return (state.pnIdx = idx);
+}
+const pnFor = id => pnIndex()[baseOf(id)] || [];
+function pnCall(h) {
+  const k = h.dir > 0 ? "up" : h.dir < 0 ? "down" : "none";
+  const txt = { up: "▲ Up", down: "▼ Down", none: "– No call" }[k];
+  return `<span class="pn-call ${k}" title="${esc(h.why)} (${esc(h.conf)} confidence)">${txt}</span>`;
+}
+function pnMove(h, d) {
+  if (h.move == null) return Date.now() / 1000 - Date.parse(d + "T00:00:00Z") / 1000 > 5 * 86400
+    ? `<span class="dim" title="Not enough price history on both sides of the note">no price data</span>`
+    : `<span class="dim" title="Scored once 1 to 3 days of prices after the note are in">waiting</span>`;
+  const pct = Math.round(h.move * 100);
+  const cls = Math.abs(h.move) < (state.patch?.minMove ?? 0.05) ? "" : h.move > 0 ? "up" : "down";
+  const badge = h.score ? ` <span class="pn-score ${h.score}">${{ hit: "right", miss: "wrong", flat: "flat" }[h.score]}</span>` : "";
+  return `<span class="chg ${cls}">${pct > 0 ? "+" : ""}${pct}%</span>${badge}`;
+}
+const pnDate = d => new Date(d + "T12:00:00Z").toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+function pnItemLine(h, d, link = true) {
+  const r = state.rowsAll?.find(x => x.id === h.id);
+  const name = esc(h.name) + (h.role === "material" ? ` <span class="dim">(reagent)</span>` : h.role === "recipe" ? ` <span class="dim">(recipe)</span>` : "");
+  const label = link ? `<a href="#" data-open="${h.id}" class="q-${esc(r?.quality || "COMMON")}">${name}</a>` : name;
+  return `<div class="pn-item">${label} ${pnCall(h)} <span class="pn-why dim">${esc(h.why)}</span> <span class="pn-move">${pnMove(h, d)}</span></div>`;
+}
+function renderPatch() {
+  const tb = document.querySelector("#pn-table tbody");
+  if (!tb) return;
+  const pn = state.patch;
+  if (!pn || pn.missing) {
+    tb.innerHTML = `<tr><td colspan="4" class="note">${pn?.missing ? "No patch notes yet: they are fetched by the hourly update." : "Loading…"}</td></tr>`;
+    return;
+  }
+  const onlyItems = document.getElementById("pn-items").checked;
+  const q = document.getElementById("pn-q").value.trim().toLowerCase();
+  const notes = (pn.notes || []).filter(n => (!onlyItems || n.items.length)
+    && (!q || n.text.toLowerCase().includes(q) || n.items.some(h => h.name.toLowerCase().includes(q))));
+  const sc = pn.score || {}, scored = (sc.hit || 0) + (sc.miss || 0) + (sc.flat || 0);
+  const withItems = (pn.notes || []).filter(n => n.items.length).length;
+  document.getElementById("pn-strip").innerHTML =
+    `<span><b>${withItems}</b> changes name auction house items</span>` +
+    `<span title="Each guess is checked against the market value 3 days after the note vs 3 days before. Flat: moved less than ${Math.round((pn.minMove ?? 0.05) * 100)}%">Guesses so far: <span class="pn-score hit">right</span> ${sc.hit || 0} · <span class="pn-score miss">wrong</span> ${sc.miss || 0} · <span class="pn-score flat">flat</span> ${sc.flat || 0}${scored ? ` <span class="dim">(${Math.round(100 * (sc.hit || 0) / scored)}% right)</span>` : ""}</span>` +
+    `<span class="dim">LATEST: ${pn.notes?.[0] ? esc(pnDate(pn.notes[0].d)) : "–"}</span>`;
+  document.getElementById("pn-asof").textContent = pn.updatedAt ? `checked ${new Date(pn.updatedAt * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "";
+  tb.innerHTML = notes.slice(0, 400).map(n => `<tr class="pn-row">
+      <td class="nowrap">${esc(pnDate(n.d))}</td>
+      <td class="hide-sm dim">${esc(n.cat)}${n.sub ? ` · ${esc(n.sub)}` : ""}</td>
+      <td>${esc(n.text)}</td>
+      <td>${n.items.map(h => pnItemLine(h, n.d)).join("") || `<span class="dim">–</span>`}</td>
+    </tr>`).join("") || `<tr><td colspan="4" class="note">Nothing matches.</td></tr>`;
+  document.getElementById("pn-sources").innerHTML = "Source: " + (pn.sources || []).map(s =>
+    `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join(" · ");
+}
+document.getElementById("pn-items")?.addEventListener("change", renderPatch);
+document.getElementById("pn-q")?.addEventListener("input", renderPatch);
+// The item window's "Blizzard changes" panel; empty when no note names the item.
+function renderPatchPanel(id) {
+  const el = document.getElementById("pn-detail");
+  if (!el) return;
+  const list = pnFor(id);
+  el.hidden = !list.length;
+  el.innerHTML = list.length ? `<h3 class="panel-head">Blizzard changes to this item <span>hotfixes and patch notes · ◆ on the chart</span></h3>
+    <ul class="pn-list">${list.map(({ n, h }) => `<li><span class="nowrap"><b>${esc(pnDate(n.d))}</b></span> ${esc(n.text)}
+      <div class="pn-meta">${pnCall(h)} <span class="dim">${esc(h.why)}</span> · price 3 days after: ${pnMove(h, n.d)}</div></li>`).join("")}</ul>
+    <p class="note">Guesses come from simple rules (more supply, less demand and so on) and are often wrong; the score in News › Patch notes shows how often. Not financial advice.</p>` : "";
+}
+
+// ---------- market bulletin (F1) ----------
+// bulletin.json (collector/bulletin.py): {rolling, editions: [newest first], schedule}. Each edition has
+// start/end (UTC hour numbers), headline, summary sentences with [[id|name]] item tokens, houses
+// [{id, name, mkt, low, n, listed: [start, end, yesterday], units: [start, end], traded: [gold, hours,
+// gold yesterday, hours, gold 24h before, hours]}], sectors {up, down}, movers {house: {up, down:
+// [[id, before, now, chg, sold/day]]}}, swings [[id, house, before, now, chg]], supply [[id, house,
+// units before, now, gold]], dips {new, open: [[id, house, cheapest, usual, off, units, sold/day]]}, hotfix.
+const nwItem = id => {
+  const info = state.items?.[id];
+  return `<a href="#" data-open="${id}" class="q-${esc(info?.[1] || "COMMON")}">${esc(info?.[0] || `Item ${id}`)}</a>`;
+};
+const nwPct = (x, d = 1) => x == null ? "–" : `<span class="chg ${x > 0.0005 ? "up" : x < -0.0005 ? "down" : ""}">${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x * 100).toFixed(Math.abs(x) >= 0.1 ? 0 : d)}%</span>`;
+const nwHouse = id => state.allHouses?.find(h => h.id === +id);
+const nwHouseName = id => { const h = nwHouse(id); return h ? `${swatch(h)}${esc(h.name)}` : esc(id); };
+const nwShown = id => !state.houses || state.houses.some(h => h.id === +id);
+const nwText = s => esc(s).replace(/\[\[(\d+)\|([^\]]*)\]\]/g, (m, id) => nwItem(id));
+function nwGold(c) {
+  if (c == null) return "–";
+  const g = c / 10000;
+  return Math.abs(g) >= 10000 ? `${(g / 1000).toFixed(0)}k<span class="gold">g</span>` : Math.abs(g) >= 100 ? gold(c) : money(c);
+}
+// One hotfix item in an edition: the guess, its move in this window (and where), and the 3-day score
+// or when it will be scored. Older editions carry only [id, guess, change].
+function nwHotItem(i, d) {
+  const [id, dir, chg, hid, sold, move, score] = i;
+  const guess = `<span class="dim">guess</span> ${dir > 0 ? "▲ up" : dir < 0 ? "▼ down" : "– none"}`;
+  const where = hid != null && nwHouse(hid) ? ` in ${esc(nwHouse(hid).name)}` : "";
+  const thin = sold != null && sold < 5 ? ` <span class="dim" title="Few sales, so one listing can move this">(${sold < 1 ? "under 1" : Math.round(sold)} sold a day)</span>` : "";
+  const win = chg == null ? `<span class="dim">not listed at both ends of this window</span>`
+    : `<span class="dim">this window${where}</span> ${nwPct(chg)}${thin}`;
+  const due = new Date(Date.parse(d + "T12:00:00Z") + 4 * 86400000);
+  const sc = move != null ? ` · <span class="dim">3-day check</span> ${nwPct(move)} <span class="pn-score ${esc(score || "")}">${{ hit: "right", miss: "wrong", flat: "flat" }[score] || "–"}</span>`
+    : i.length > 3 ? ` · <span class="dim">scored ${due < new Date() ? "once 3 days of prices are in" : `around ${esc(due.toLocaleDateString(undefined, { month: "short", day: "numeric" }))}`}</span>` : "";
+  return `${nwItem(id)} ${guess} · ${win}${sc}`;
+}
+function nwEditionLabel(e) { return e.id === "rolling" ? "Last 6 hours · updated hourly" : e.title; }
+function renderNews() {
+  const body = document.getElementById("nw-body"), pick = document.getElementById("nw-pick");
+  if (!body || !pick) return;
+  const nb = state.news;
+  if (!nb || nb.missing || !nb.rolling) {
+    body.innerHTML = `<p class="note">${nb?.missing ? "No bulletin yet: the hourly update writes the first one." : "Loading…"}</p>`;
+    return;
+  }
+  const eds = [nb.rolling, ...(nb.editions || [])];
+  if (!state.newsSel || !eds.some(e => e.id === state.newsSel)) state.newsSel = (nb.editions?.[0] || nb.rolling).id;
+  const want = eds.map(e => e.id).join();
+  if (pick.dataset.ids !== want) {
+    pick.innerHTML = eds.map(e => `<option value="${esc(e.id)}">${esc(nwEditionLabel(e))}</option>`).join("");
+    pick.dataset.ids = want;
+  }
+  pick.value = state.newsSel;
+  const ed = eds.find(e => e.id === state.newsSel);
+  renderSplash(ed);
+  document.getElementById("nw-asof").textContent = `written ${new Date(ed.at * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+  const next = nwNext(nb);
+  document.getElementById("nw-sched").textContent = next ? `Next edition: ${next}` : "";
+  const local = h => new Date(h * 3600 * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric" });
+  const houses = (ed.houses || []).filter(h => nwShown(h.id));
+  const card = h => {
+    const [l0, l1, ly] = h.listed, [u0, u1] = h.units, [g, n, gy, ny, gp, np] = h.traded;
+    const vs = n && ny >= Math.max(1, Math.floor(n / 2)) && gy ? `${nwPct(g / n / (gy / ny) - 1)} <span class="dim">vs same hours yesterday</span>`
+      : n && np && gp ? `${nwPct(g / n / (gp / np) - 1)} <span class="dim">hourly pace vs the ${np} h before</span>` : "";
+    return `<div class="nw-card"><div class="nw-card-h">${nwHouseName(h.id)}</div>
+      <div><span class="dim">Market value</span> ${nwPct(h.mkt)}</div>
+      <div><span class="dim">Lowest buyout</span> ${nwPct(h.low)}</div>
+      <div><span class="dim">Gold listed</span> ${nwGold(l1)} ${l0 ? nwPct(l1 / l0 - 1) : ""}${ly ? ` <span class="dim">· ${nwPct(l1 / ly - 1)} vs yesterday</span>` : ""}</div>
+      <div><span class="dim">Units listed</span> ${u1.toLocaleString()} ${u0 ? nwPct(u1 / u0 - 1) : ""}</div>
+      <div><span class="dim">Gold traded</span> ${n ? nwGold(g) : "–"} ${vs}</div>
+      <div class="dim nw-small">${h.n} liquid items in the index</div></div>`;
+  };
+  const table = (title, head, rows, empty) => `<div class="nw-block"><h3 class="nw-h">${title}</h3>${rows.length
+    ? `<div class="scroll"><table class="grid"><thead><tr>${head}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`
+    : `<p class="note">${empty}</p>`}</div>`;
+  const moverRows = (list, hid) => list.map(r => `<tr><td>${nwItem(r[0])}</td><td class="num">${money(r[1])} → ${money(r[2])}</td><td class="num">${nwPct(r[3])}</td><td class="num hide-sm">${Math.round(r[4]).toLocaleString()}</td></tr>`);
+  const moverHead = `<th>Item</th><th class="num">Market value</th><th class="num">Change</th><th class="num hide-sm" title="Units sold a day, last 7 days">Sold / day</th>`;
+  const movers = (ed.houses || []).map(h => [h.id, ed.movers?.[h.id]]).filter(([hid, m]) => m && nwShown(hid)).map(([hid, m]) =>
+    `<div class="nw-pair">${table(`${nwHouseName(hid)} · risers`, moverHead, moverRows(m.up, hid), "No item rose.")}${table(`${nwHouseName(hid)} · fallers`, moverHead, moverRows(m.down, hid), "No item fell.")}</div>`).join("");
+  const swings = (ed.swings || []).filter(r => nwShown(r[1])).map(r => `<tr><td>${nwItem(r[0])}</td><td>${nwHouseName(r[1])}</td><td class="num">${money(r[2])} → ${money(r[3])}</td><td class="num">${nwPct(r[4])}</td></tr>`);
+  const supply = (ed.supply || []).filter(r => nwShown(r[1])).map(r => `<tr><td>${nwItem(r[0])}</td><td>${nwHouseName(r[1])}</td><td class="num">${r[2].toLocaleString()} → ${r[3].toLocaleString()}</td><td class="num">${nwPct(r[3] / Math.max(r[2], 1) - 1)}</td><td class="num">${r[4] < 0 ? "−" : "+"}${nwGold(Math.abs(r[4]))}</td></tr>`);
+  const dipRow = r => `<tr><td>${nwItem(r[0])}</td><td>${nwHouseName(r[1])}</td><td class="num">${money(r[2])}</td><td class="num">${money(r[3])}</td><td class="num">${nwPct(r[4])}</td><td class="num hide-sm">${r[5].toLocaleString()}</td><td class="num hide-sm">${Math.round(r[6]).toLocaleString()}</td></tr>`;
+  const dipHead = `<th>Item</th><th>House</th><th class="num">Cheapest</th><th class="num" title="Median daily low, last 7 days">Usual</th><th class="num">Off</th><th class="num hide-sm" title="Units listed under the dip line">Units</th><th class="num hide-sm">Sold / day</th>`;
+  const d = ed.dips || {};
+  const secName = s => esc(s.sub && s.sub !== s.cls ? `${s.sub} (${s.cls})` : s.sub || s.cls);
+  const secList = (list, empty) => list?.length ? `<ul class="nw-list">${list.map(s => `<li>${secName(s)} ${nwPct(s.chg)} <span class="dim">${s.n} items</span></li>`).join("")}</ul>` : `<p class="note">${empty}</p>`;
+  const hot = (ed.hotfix || []).map(n => `<li><b>${esc(pnDate(n.d))}</b> ${esc(n.text)}<div class="pn-meta">${n.items.map(i => nwHotItem(i, n.d)).join(" · ")}</div></li>`).join("");
+  body.innerHTML = `<div class="nw-head">
+      <div class="nw-when dim">${esc(nwEditionLabel(ed))} · ${esc(local(ed.start))} to ${esc(local(ed.end))} your time</div>
+      <div class="nw-headline">${nwText(ed.headline)}</div>
+      <ul class="nw-summary">${(ed.summary || []).map(s => `<li>${nwText(s)}</li>`).join("")}</ul>
+    </div>
+    <div class="nw-cards">${houses.map(card).join("")}</div>
+    <div class="nw-pair"><div class="nw-block"><h3 class="nw-h">Sectors up</h3>${secList(ed.sectors?.up, "No sector rose 0.5% or more.")}</div>
+      <div class="nw-block"><h3 class="nw-h">Sectors down</h3>${secList(ed.sectors?.down, "No sector fell 0.5% or more.")}</div></div>
+    ${movers}
+    <div class="nw-pair">${table("Lowest-buyout swings", `<th>Item</th><th>House</th><th class="num">Lowest buyout</th><th class="num">Change</th>`, swings, "No swings of 15% or more.")}
+      ${table("Supply shifts", `<th>Item</th><th>House</th><th class="num">Units listed</th><th class="num">Change</th><th class="num" title="Change in units × market value">Gold</th>`, supply, "No big changes in listings.")}</div>
+    <div class="nw-pair">${table(`New dips <span class="dim">${d.n_new || 0}</span>`, dipHead, (d.new || []).filter(r => nwShown(r[1])).map(dipRow), "No new dips in this window.")}
+      ${table(`Dips still open <span class="dim">${d.n_open || 0}</span>`, dipHead, (d.open || []).filter(r => nwShown(r[1])).map(dipRow), "No older dips open.")}</div>
+    ${hot ? `<div class="nw-block"><h3 class="nw-h">Hotfix watch</h3><ul class="pn-list">${hot}</ul></div>` : ""}`;
+}
+// The next scheduled edition, in the reader's own time zone.
+function nwNext(nb) {
+  const hour = nb.hour, sched = nb.schedule || [];
+  if (hour == null || !sched.length) return "";
+  for (let h = hour + 1; h <= hour + 25; h++) {
+    const t = new Date(h * 3600 * 1000);
+    const ct = +new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hour: "numeric", hourCycle: "h23" }).format(t);
+    const s = sched.find(x => x.hour === ct);
+    if (s) return `${s.name}, ${t.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }).replace(":00", "")} (after the scan that hour)`;
+  }
+  return "";
+}
+document.getElementById("nw-pick")?.addEventListener("change", e => { state.newsSel = e.target.value; renderNews(); });
+
+// ---------- briefing splash (top of the page) ----------
+// The F1 News tab's front page (the landing view) for the edition picked, in four
+// sections: Top (the lead story with its price chart, the latest stories, and a column per house)
+// and one per house (that house's lead story, its other stories, and its numbers). Charts: each
+// story's item over 48 hours (market value solid, lowest buyout dashed) and a market index per house
+// (bulletin.json "index": gold-weighted market value of liquid items over the last 24 hours).
+const SPLASH_KINDS = { rise: "Movers", fall: "Movers", supply: "Supply", dips: "Bargains", sector: "Sectors", hotfix: "Hotfixes", gap: "Cross-house" };
+// A line chart of [[x, y], ...] series as SVG. series: [{pts, cls, area}]; w/h in px.
+function splashChart(series, w, h, { pad = 2, axis = false, mark = null } = {}) {
+  const all = series.flatMap(s => s.pts).filter(p => p[1] != null);
+  if (all.length < 2) return `<svg class="sp-chart empty" viewBox="0 0 ${w} ${h}" width="100%" height="${h}"></svg>`;
+  const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const base = h - pad - (axis ? 12 : 0);
+  const X = x => pad + (x1 === x0 ? 0 : (x - x0) / (x1 - x0)) * (w - 2 * pad);
+  const Y = y => base - (y1 === y0 ? 0.5 : (y - y0) / (y1 - y0)) * (base - pad);
+  const body = series.map(s => {
+    const pts = s.pts.filter(p => p[1] != null);
+    if (pts.length < 2) return "";
+    const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+    const area = s.area ? `<path class="sp-area ${s.cls}" d="${d}L${X(pts.at(-1)[0]).toFixed(1)},${base}L${X(pts[0][0]).toFixed(1)},${base}Z"/>` : "";
+    return `${area}<path class="sp-line ${s.cls}" d="${d}"/>`;
+  }).join("");
+  const mk = mark != null && mark >= x0 && mark <= x1 ? `<line class="sp-mark" x1="${X(mark).toFixed(1)}" x2="${X(mark).toFixed(1)}" y1="${pad}" y2="${base}"/>${axis ? `<text class="sp-ax sp-mark-t" x="${(X(mark) + 4).toFixed(1)}" y="${pad + 9}">◆ note</text>` : ""}` : "";
+  const ax = axis ? `<text class="sp-ax" x="${pad}" y="${h - 1}">${esc(new Date(x0 * 3600000).toLocaleString(undefined, { weekday: "short", hour: "numeric" }))}</text><text class="sp-ax" x="${w - pad}" y="${h - 1}" text-anchor="end">now</text>` : "";
+  return `<svg class="sp-chart" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Price chart">${body}${mk}${ax}</svg>`;
+}
+// Direction of a series of [x, y] points, first to last: "up", "down" or "flat" (within ±0.5%).
+const SP_FLAT = 0.005;
+function spDir(pts) {
+  const v = (pts || []).filter(p => p[1] != null && p[1] > 0);
+  if (v.length < 2) return "flat";
+  const c = v.at(-1)[1] / v[0][1] - 1;
+  return c > SP_FLAT ? "up" : c < -SP_FLAT ? "down" : "flat";
+}
+// Sparklines: market value coloured by direction (green up, red down, gold flat), lowest buyout dashed.
+const splashStoryChart = (st, w, h, opts) => {
+  const mkt = (st[4] || []).map(p => [p[0], p[2]]);
+  return splashChart([{ pts: (st[4] || []).map(p => [p[0], p[1]]), cls: "low" }, { pts: mkt, cls: `mkt ${spDir(mkt)}`, area: true }], w, h, opts);
+};
+const splashHouseChart = (nb, hid, w, h, opts) => {
+  const hh = nwHouse(hid);
+  return splashChart([{ pts: nb.index?.[hid] || [], cls: `house h-${(hh?.name || "").toLowerCase()}`, area: true }], w, h, opts);
+};
+function splashIcon(id, cls = "sp-icon") {
+  const src = id != null && state.items?.[id]?.[4];
+  return src ? `<img class="${cls}" src="${esc(src)}" alt="" loading="lazy" onerror="this.removeAttribute('src');this.classList.add('sp-noicon')">` : `<span class="${cls} sp-noicon"></span>`;
+}
+const splashKicker = (st, house = true) => `<span class="sp-kicker">${esc(SPLASH_KINDS[st[0]] || "Markets")}${house && st[3] != null && nwHouse(st[3]) ? ` · ${esc(nwHouse(st[3]).name)}` : ""}</span>`;
+const splashHead = (st, tag = "h3") => st[2] != null
+  ? `<${tag} class="sp-hl"><a href="#" data-open="${st[2]}">${esc(st[1])}</a></${tag}>`
+  : `<${tag} class="sp-hl"><a href="#" data-goto="news">${esc(st[1])}</a></${tag}>`;
+const splashIdx = (nb, hid) => nb.index?.[hid]?.at(-1)?.[1];
+// Index tickers: every house on Top and in Blackwater (the house the other two trade through), only
+// the house itself in the Horde and Alliance sections.
+function splashTickers(nb, ed, only = null) {
+  return (ed.houses || []).filter(h => nwShown(h.id) && (only == null || h.id === only)).map(h => {
+    const last = splashIdx(nb, h.id);
+    return `<a href="#" class="sp-tick" data-sp-sec="${h.id}"><span class="sp-tick-n">${nwHouseName(h.id)}</span>
+      <span class="sp-tick-v">${last != null ? (100 * last).toFixed(2) : "–"}</span> ${nwPct(last != null ? last - 1 : null, 2)}
+      <span class="sp-tick-s">${splashChart([{ pts: nb.index?.[h.id] || [], cls: `mkt ${spDir(nb.index?.[h.id])}` }], 70, 18)}</span></a>`;
+  }).join("");
+}
+const splashRail = (list, house = true) => list.map(st => `<div class="sp-story">${splashIcon(st[2])}<div>${splashKicker(st, house)}${splashHead(st)}</div><div class="sp-mini">${splashStoryChart(st, 70, 28)}</div></div>`).join("");
+// Phones: the stories beside the lead become a row of swipeable cards (the rail is hidden there).
+const splashCards = list => list.length ? `<div class="sp-carousel" role="list">${list.map(st => `<a href="#" role="listitem" class="sp-card" ${st[2] != null ? `data-open="${st[2]}"` : `data-goto="report"`}>
+    ${splashKicker(st)}<span class="sp-card-hl">${esc(st[1])}</span>${splashIcon(st[2], "sp-card-icon")}</a>`).join("")}</div>` : "";
+const splashAgo = ed => ed?.at ? `<span class="sp-ago">${esc(timeAgo(ed.at))} · ${esc(ed.id === "rolling" ? "last 6 hours" : `${ed.name} edition`)}</span>` : "";
+function splashLead(st, ed, nb, fallback, house = true) {
+  const chart = st?.[4]?.length > 1
+    ? `${liveChart({ kind: "item", id: st[2], house: st[3], pts: st[4], range: "48h" })}<figcaption>${esc(state.items[st[2]]?.[0] || "")}, ${esc(nwHouse(st[3])?.name || "")}: market value (solid) and lowest buyout (dashed). Hover for prices, drag to zoom, double-click to reset.</figcaption>`
+    : fallback;
+  return `<div class="sp-lead-txt">${splashAgo(ed)}${st ? splashKicker(st, house) + splashHead(st, "h2") : `<h2 class="sp-hl">${esc(ed.headline)}</h2>`}</div>
+    <figure class="sp-fig">${chart}</figure>`;
+}
+// ---------- live charts on the News front page ----------
+// A lead story's chart, drawn at the box's real width (no stretching), redrawn on resize and with
+// every data refresh. Item charts: 24H / 48H from the bulletin, 7D / 14D from the item's hourly history
+// (loaded on first use). Index charts: each house's 24-hour liquid-items index. Hover or touch for a
+// crosshair and readout, drag across to zoom in, double-click (or the Reset button) to zoom out.
+// The line is green when the range shown went up, red when down, gold when flat (±0.5%).
+const LIVE_RANGES = [["24h", 24], ["48h", 48], ["7d", 168], ["14d", 336]];
+function liveChart(spec) {
+  (state.liveCharts ||= []).push({ range: "48h", ...spec });
+  return `<div class="live-chart" data-live="${state.liveCharts.length - 1}"></div>`;
+}
+let liveRO = null;
+function drawLiveCharts() {
+  liveRO ||= new ResizeObserver(entries => entries.forEach(en => {
+    const el = en.target, w = Math.round(en.contentRect.width);
+    if (w && +el.dataset.w !== w) drawLive(el);
+  }));
+  document.querySelectorAll(".live-chart[data-live]").forEach(el => { liveRO.observe(el); drawLive(el); });
+}
+// Series for a chart spec: [{name, color, pts: [[hour, mkt, low]]}] over its range.
+async function liveSeries(spec) {
+  if (spec.kind === "index") {
+    return spec.houses.map(hid => ({ hid, name: nwHouse(hid)?.name || hid, color: HOUSE_STYLE[nwHouse(hid)?.name]?.color,
+      pts: (state.news?.index?.[hid] || []).map(p => [p[0], 100 * p[1], null]) }));
+  }
+  let pts = (spec.pts || []).map(p => [p[0], p[2], p[1]]);
+  const hours = LIVE_RANGES.find(r => r[0] === spec.range)?.[1];
+  if (!spec.daily && hours > 48) {
+    const e = (await history(spec.id))?.[spec.house];
+    if (e?.h?.length) pts = e.h.map(p => [p[0], p[2], p[1]]);
+  }
+  if (!spec.daily && hours) { const end = Math.max(...pts.map(p => p[0])); pts = pts.filter(p => p[0] > end - hours); }
+  return [{ hid: spec.house, name: nwHouse(spec.house)?.name || "", pts }];
+}
+async function drawLive(el) {
+  const spec = state.liveCharts?.[+el.dataset.live];
+  if (!spec) return;
+  const W = Math.max(240, Math.round(el.clientWidth)), H = W < 500 ? 190 : 230;
+  el.dataset.w = W;
+  const series = await liveSeries(spec);
+  if (!el.isConnected) return;
+  let all = series.flatMap(s => s.pts);
+  if (all.length < 2) { el.innerHTML = `<p class="note">Not enough price history for a chart yet.</p>`; return; }
+  let t0 = Math.min(...all.map(p => p[0])), t1 = Math.max(...all.map(p => p[0]));
+  if (spec.zoom) { t0 = Math.max(t0, spec.zoom[0]); t1 = Math.min(t1, spec.zoom[1]); }
+  const inR = p => p[0] >= t0 && p[0] <= t1;
+  const vis = series.map(s => ({ ...s, pts: s.pts.filter(inR) }));
+  all = vis.flatMap(s => s.pts);
+  const ys = all.flatMap(p => [p[1], ...(spec.kind === "item" && p[2] ? [p[2]] : [])]).filter(v => v != null && v > 0);
+  let y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (y1 - y0 < y1 * 0.002) { y0 *= 0.998; y1 *= 1.002; }
+  const pad = (y1 - y0) * 0.08; y0 -= pad; y1 += pad;
+  const m = { l: 6, r: spec.kind === "index" ? 46 : 52, t: 8, b: 20 };
+  const X = t => m.l + (t1 === t0 ? 0 : (t - t0) / (t1 - t0)) * (W - m.l - m.r);
+  const Y = v => H - m.b - (v - y0) / (y1 - y0) * (H - m.t - m.b);
+  const fmtV = v => spec.kind === "index" ? v.toFixed(2) : v >= 1e6 ? `${(v / 1e4).toFixed(0)}g` : v >= 1e4 ? `${(v / 1e4).toFixed(v >= 1e5 ? 1 : 2)}g` : v >= 100 ? `${(v / 100).toFixed(1)}s` : `${Math.round(v)}c`;
+  const main = vis[0].pts.map(p => [p[0], p[1]]);
+  const dir = spDir(main);
+  const path = (pts, k) => pts.filter(p => p[k] != null && p[k] > 0).map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[k]).toFixed(1)}`).join("");
+  const ticks = [0, 1, 2, 3].map(i => y0 + (y1 - y0) * (i + 0.5) / 4);
+  const span = t1 - t0, fmtT = t => new Date(t * 3600000).toLocaleString(undefined, span > 72 ? { month: "short", day: "numeric" } : { weekday: "short", hour: "numeric" });
+  let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="lc-svg">`;
+  svg += ticks.map(v => `<line class="lc-grid" x1="${m.l}" x2="${W - m.r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text class="lc-ax" x="${W - m.r + 6}" y="${(Y(v) + 3).toFixed(1)}">${esc(fmtV(v))}</text>`).join("");
+  svg += [t0, (t0 + t1) / 2, t1].map((t, i) => `<text class="lc-ax" x="${X(t).toFixed(1)}" y="${H - 5}" text-anchor="${["start", "middle", "end"][i]}">${esc(fmtT(t))}</text>`).join("");
+  if (spec.mark != null && spec.mark >= t0 && spec.mark <= t1) svg += `<line class="sp-mark" x1="${X(spec.mark)}" x2="${X(spec.mark)}" y1="${m.t}" y2="${H - m.b}"/><text class="lc-ax sp-mark-t" x="${X(spec.mark) + 4}" y="${m.t + 10}">◆ note</text>`;
+  if (spec.kind === "item") {
+    const d = path(vis[0].pts, 1), lo = path(vis[0].pts, 2);
+    const ok = vis[0].pts.filter(p => p[1] > 0);
+    svg += `<path class="lc-area ${dir}" d="${d}L${X(ok.at(-1)[0]).toFixed(1)},${H - m.b}L${X(ok[0][0]).toFixed(1)},${H - m.b}Z"/>`;
+    svg += `<path class="lc-low" d="${lo}"/><path class="lc-line ${dir}" d="${d}"/>`;
+  } else {
+    svg += `<line class="lc-base" x1="${m.l}" x2="${W - m.r}" y1="${Y(100)}" y2="${Y(100)}"/>`;
+    svg += vis.map(s => `<path class="lc-line" style="stroke:${s.color}" ${s.name === "Blackwater" ? `stroke-dasharray="6 3"` : ""} d="${path(s.pts, 1)}"/>`).join("");
+  }
+  svg += `<line class="lc-xh" x1="0" x2="0" y1="${m.t}" y2="${H - m.b}" opacity="0"/><g class="lc-dots"></g><rect class="lc-sel" x="0" y="${m.t}" width="0" height="${H - m.t - m.b}" opacity="0"/>`;
+  svg += `<rect class="lc-hit" x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent"/></svg>`;
+  // Header: ranges, then the last value and its change over what's shown (or each house for indices).
+  const last = main.filter(p => p[1] > 0).at(-1), first = main.find(p => p[1] > 0);
+  const chg = last && first ? last[1] / first[1] - 1 : null;
+  const head = spec.kind === "item"
+    ? `<span class="lc-val">${money(last?.[1])}</span> ${nwPct(chg, 1)} <span class="dim">${spec.zoom ? "zoomed" : spec.daily ? "daily" : spec.range}</span>`
+    : vis.map(s => { const a = s.pts[0]?.[1], b = s.pts.at(-1)?.[1]; return `<span class="lc-hv"><i style="background:${s.color}"></i>${esc(s.name)} <b>${b?.toFixed(2) ?? "–"}</b> ${a && b ? nwPct(b / a - 1, 2) : ""}</span>`; }).join("");
+  const btns = spec.kind === "item" && !spec.daily ? LIVE_RANGES.map(([k]) => `<button type="button" data-lc-range="${k}" aria-pressed="${!spec.zoom && spec.range === k}">${k.toUpperCase()}</button>`).join("") : "";
+  el.innerHTML = `<div class="lc-head"><div class="lc-read">${head}</div><div class="lc-btns">${btns}${spec.zoom ? `<button type="button" data-lc-reset>Reset</button>` : ""}</div></div>
+    <div class="lc-box">${svg}<div class="tip lc-tip" hidden></div></div>`;
+  const svgEl = el.querySelector("svg"), tip = el.querySelector(".lc-tip"), xh = el.querySelector(".lc-xh"),
+    dots = el.querySelector(".lc-dots"), sel = el.querySelector(".lc-sel"), hit = el.querySelector(".lc-hit");
+  const times = [...new Set(all.map(p => p[0]))].sort((a, b) => a - b);
+  const tAtX = px => { const t = t0 + (px - m.l) / (W - m.l - m.r) * (t1 - t0); return times.reduce((a, b) => Math.abs(b - t) < Math.abs(a - t) ? b : a); };
+  const pxOf = ev => { const box = svgEl.getBoundingClientRect(), c = ev.touches?.[0] || ev; return (c.clientX - box.left) * W / box.width; };
+  let dragFrom = null;
+  const show = px => {
+    const t = tAtX(px);
+    xh.setAttribute("x1", X(t)); xh.setAttribute("x2", X(t)); xh.setAttribute("opacity", 0.6);
+    let rows = "", dd = "";
+    for (const s of vis) {
+      const p = s.pts.find(q => q[0] === t);
+      if (!p) continue;
+      dd += `<circle cx="${X(t)}" cy="${Y(p[1])}" r="4" class="lc-dot" ${s.color ? `style="fill:${s.color}"` : ""}/>`;
+      rows += spec.kind === "item"
+        ? `<div class="row"><span>${moneyText(p[1])}</span>${p[2] ? `<span class="dim">low ${moneyText(p[2])}</span>` : ""}</div>`
+        : `<div class="row"><i style="background:${s.color}"></i><span>${esc(s.name)} ${p[1].toFixed(2)}</span></div>`;
+    }
+    dots.innerHTML = dd;
+    tip.innerHTML = `<div class="tip-when">${esc(new Date(t * 3600000).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: spec.daily ? undefined : "numeric" }))}</div>${rows}`;
+    tip.hidden = false;
+    const k = svgEl.getBoundingClientRect().width / W, cx = X(t) * k, tw = tip.offsetWidth;
+    tip.style.left = `${Math.max(2, Math.min(cx > W * k / 2 ? cx - tw - 10 : cx + 10, W * k - tw - 2))}px`;
+    tip.style.top = `${m.t}px`;
+    if (dragFrom != null) {
+      const a = Math.min(dragFrom, px), b = Math.max(dragFrom, px);
+      sel.setAttribute("x", Math.max(m.l, a)); sel.setAttribute("width", Math.max(0, Math.min(W - m.r, b) - Math.max(m.l, a))); sel.setAttribute("opacity", 1);
+    }
+  };
+  const hide = () => { tip.hidden = true; xh.setAttribute("opacity", 0); dots.innerHTML = ""; };
+  hit.addEventListener("mousemove", ev => show(pxOf(ev)));
+  hit.addEventListener("mouseleave", () => { hide(); dragFrom = null; sel.setAttribute("opacity", 0); });
+  hit.addEventListener("touchstart", ev => show(pxOf(ev)), { passive: true });
+  hit.addEventListener("touchmove", ev => show(pxOf(ev)), { passive: true });
+  hit.addEventListener("touchend", () => setTimeout(hide, 1500));
+  hit.addEventListener("mousedown", ev => { ev.preventDefault(); dragFrom = pxOf(ev); });
+  hit.addEventListener("mouseup", ev => {
+    if (dragFrom == null) return;
+    const a = tAtX(Math.min(dragFrom, pxOf(ev))), b = tAtX(Math.max(dragFrom, pxOf(ev)));
+    dragFrom = null; sel.setAttribute("opacity", 0);
+    if (b - a >= 2) { spec.zoom = [a, b]; drawLive(el); }
+  });
+  hit.addEventListener("dblclick", () => { if (spec.zoom) { spec.zoom = null; drawLive(el); } });
+  el.querySelectorAll("[data-lc-range]").forEach(b => b.onclick = () => { spec.range = b.dataset.lcRange; spec.zoom = null; drawLive(el); });
+  el.querySelector("[data-lc-reset]")?.addEventListener("click", () => { spec.zoom = null; drawLive(el); });
+}
+
+// News › Patch notes: generated articles for the newest Blizzard notes that name items (bulletin.json
+// "patch", collector/bulletin.py patch_articles), with each item's daily price around the note (◆).
+const pnArtKick = a => `<span class="sp-kicker">${esc(a.cat || "Hotfix")} · ${esc(pnDate(a.d))}</span>`;
+const pnArtChart = (a, w, h, axis) => {
+  const mkt = (a.chart || []).map(p => [p[0], p[2]]);
+  return splashChart([{ pts: (a.chart || []).map(p => [p[0], p[1]]), cls: "low" }, { pts: mkt, cls: `mkt ${spDir(mkt)}`, area: true }], w, h, { axis, mark: a.mark });
+};
+function splashPatch(nb) {
+  const arts = nb.patch || [];
+  if (!arts.length) return `<p class="note">No Blizzard notes naming auction house items yet.</p>`;
+  const a = arts[0];
+  const itemLine = it => `${nwItem(it[0])} ${it[1] > 0 ? "▲" : it[1] < 0 ? "▼" : "–"}${it[2] != null ? ` <span class="dim">3 days</span> ${nwPct(it[2])}` : ""}`;
+  const cards = arts.slice(1, 7).map(x => ["hotfix", x.headline, x.id, x.house]);
+  return `${splashCards(cards)}<div class="sp-grid">
+      <article class="sp-lead">${pnArtKick(a)}<h2 class="sp-hl"><a href="#" data-open="${a.id}">${esc(a.headline)}</a></h2>
+        <blockquote class="sp-quote">“${esc(a.text)}”</blockquote>
+        <figure class="sp-fig">${liveChart({ kind: "item", id: a.id, house: a.house, pts: a.chart, mark: a.mark, daily: true })}<figcaption>${esc(state.items[a.id]?.[0] || "")}, ${esc(nwHouse(a.house)?.name || "")}: daily market value (solid) and lowest buyout (dashed); ◆ the note</figcaption></figure>
+        <p class="sp-body">${a.body.map(esc).join(" ")}</p>
+        <p class="sp-items">${a.items.map(itemLine).join(" · ")}${a.src ? ` · <a href="${esc(a.src)}" target="_blank" rel="noopener">Blizzard source ↗</a>` : ""}</p></article>
+      <aside class="sp-rail"><h4 class="sp-rail-h">More from the patch notes</h4>${arts.slice(1, 7).map(x => `<div class="sp-story">${splashIcon(x.id)}<div>${pnArtKick(x)}<h3 class="sp-hl"><a href="#" data-open="${x.id}">${esc(x.headline)}</a></h3><div class="sp-sub dim">${x.since != null ? `Since the note ${nwPct(x.since)}` : esc(x.text.slice(0, 70))}</div></div><div class="sp-mini">${pnArtChart(x, 70, 28, false)}</div></div>`).join("")}</aside>
+    </div>`;
+}
+function renderSplash(ed) {
+  const el = document.getElementById("splash");
+  if (!el) return;
+  state.liveCharts = [];
+  const nb = state.news;
+  if (!nb || nb.missing || !ed || !state.items) { el.hidden = true; return; }
+  const houses = (ed.houses || []).filter(h => nwShown(h.id));
+  let sec = state.splashSec || "top";
+  if (sec !== "top" && sec !== "patch" && !houses.some(h => String(h.id) === sec)) sec = "top";
+  el.hidden = false;
+  el.className = "splash";
+  const stories = (ed.stories || []).filter(st => st[3] == null || nwShown(st[3]));
+  const tools = `<span class="sp-tools"><a href="#" data-goto="report">Full report ↓</a></span>`;
+  const when = `${esc(ed.id === "rolling" ? "Last 6 hours" : `${ed.name} edition`)} · ${new Date(ed.end * 3600000).toLocaleString(undefined, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+  const nav = `<nav class="sp-nav" aria-label="Briefing sections">${[["top", "Top"], ...houses.map(h => [String(h.id), h.name]), ["patch", "Patch notes"]].map(([k, n]) =>
+    `<button type="button" data-sp-sec="${k}" aria-pressed="${k === sec}">${k === "top" || k === "patch" ? "" : swatch(nwHouse(k))}${esc(n)}</button>`).join("")}</nav>`;
+  const isPatch = sec === "patch";
+  document.getElementById("nw-patch").hidden = !isPatch;
+  document.querySelectorAll("#nw-report, #nw-body").forEach(x => x.hidden = isPatch);
+  if (isPatch) renderPatch();
+  let body;
+  if (isPatch) body = splashPatch(nb);
+  else if (sec === "top") {
+    const lead = stories[0];
+    const idxFig = `${liveChart({ kind: "index", houses: houses.map(h => h.id) })}<figcaption>Liquid-items index per house, last 24 hours</figcaption>`;
+    const col = h => {
+      const hs = ed.house_stories?.[h.id] || [], last = splashIdx(nb, h.id);
+      return `<section class="sp-col"><button type="button" class="sp-col-h" data-sp-sec="${h.id}">${nwHouseName(h.id)} <span class="sp-col-v">${last != null ? (100 * last).toFixed(2) : "–"} ${nwPct(last != null ? last - 1 : null, 2)}</span> <span class="sp-more">›</span></button>
+        ${hs.slice(0, 4).map(st => `<div class="sp-col-st">${splashIcon(st[2], "sp-icon sp-icon-sm")}${splashHead(st)}</div>`).join("") || `<p class="dim">Nothing stood out.</p>`}</section>`;
+    };
+    body = `${splashCards(stories.slice(1, 6))}<div class="sp-grid">
+        <article class="sp-lead">${splashLead(lead, ed, nb, idxFig)}<p class="sp-dek">${esc(ed.dek || "")}</p>
+          <ul class="sp-bul">${(ed.summary || []).filter(x => x.includes("[[")).slice(0, 4).map(x => `<li>${nwText(x)}</li>`).join("")}</ul></article>
+        <aside class="sp-rail"><h4 class="sp-rail-h">Latest</h4>${splashRail(stories.slice(1, 6))}</aside>
+      </div>
+      <div class="sp-cols">${houses.map(col).join("")}</div>`;
+  } else {
+    const h = houses.find(x => String(x.id) === sec), hs = ed.house_stories?.[sec] || [];
+    const [l0, l1, ly] = h.listed, [u0, u1] = h.units, [g, n] = h.traded, last = splashIdx(nb, h.id);
+    const fig = `${liveChart({ kind: "index", houses: [h.id] })}<figcaption>${esc(h.name)} liquid-items index, last 24 hours</figcaption>`;
+    body = `${splashCards(hs.slice(1))}<div class="sp-grid">
+        <article class="sp-lead">${splashLead(hs[0], ed, nb, fig, false)}
+          <dl class="sp-stats">
+            <div><dt>Index 24h</dt><dd>${last != null ? (100 * last).toFixed(2) : "–"} ${nwPct(last != null ? last - 1 : null, 2)}</dd></div>
+            <div><dt>Market value</dt><dd>${nwPct(h.mkt)}</dd></div>
+            <div><dt>Lowest buyout</dt><dd>${nwPct(h.low)}</dd></div>
+            <div><dt>Gold listed</dt><dd>${nwGold(l1)} ${l0 ? nwPct(l1 / l0 - 1) : ""}</dd></div>
+            <div><dt>Units listed</dt><dd>${u1.toLocaleString()} ${u0 ? nwPct(u1 / u0 - 1) : ""}</dd></div>
+            <div><dt>Gold traded</dt><dd>${n ? nwGold(g) : "–"}</dd></div>
+            ${Object.entries(ed.cross?.premium || {}).filter(() => h.name === "Blackwater").map(([fid, p]) => `<div title="Blackwater's market value against ${esc(nwHouse(fid)?.name || "")}'s on liquid items listed in both, weighted by gold traded"><dt>vs ${esc(nwHouse(fid)?.name || "")}</dt><dd>${nwPct(p)} <span class="dim">${p >= 0 ? "dearer" : "cheaper"}</span></dd></div>`).join("")}
+          </dl></article>
+        <aside class="sp-rail"><h4 class="sp-rail-h">${esc(h.name)} stories</h4>${splashRail(hs.slice(1), false) || `<p class="dim">No other big moves in ${esc(h.name)}.</p>`}</aside>
+      </div>`;
+  }
+  el.innerHTML = `<div class="sp-mast"><span class="sp-brand">WF·AH <b>Markets</b></span><span class="sp-when">${when}</span>${tools}</div>
+    <div class="sp-bar">${nav}<div class="sp-tickers">${splashTickers(nb, ed, /^\d+$/.test(sec) && nwHouse(sec)?.name !== "Blackwater" ? +sec : null)}</div></div>${body}`;
+  drawLiveCharts();
+}
+document.getElementById("splash")?.addEventListener("click", e => {
+  const sec = e.target.closest("[data-sp-sec]");
+  if (sec) { e.preventDefault(); state.splashSec = sec.dataset.spSec; renderNews(); return; }
+  const go = e.target.closest("[data-goto]");
+  if (go) {
+    e.preventDefault();
+    if (go.dataset.goto === "report") document.getElementById("nw-report")?.scrollIntoView({ behavior: "smooth" });
+    else document.getElementById("view-news")?.scrollIntoView({ behavior: "smooth" });
+  }
+});
 
 // ---------- random-suffix variants ----------
 // variants.json: items {"<item>:<bonus>": per-house stats like latest.json}, trends likewise,
@@ -1154,7 +1650,7 @@ function buyPlan(g) {
 // Sell price on Faction gaps: "low" = the sell house's lowest buyout (what you'd undercut; the default,
 // since market value leans on last week's sale average), or "mkt" = its market value.
 const gapSellAt = () => document.getElementById("gap-sellat")?.value || "low";
-// F3 filters: the Prices filters, on the house you buy from (g.b). Off for the side panel.
+// F4 filters: the Prices filters, on the house you buy from (g.b). Off for the side panel.
 const GAP_FILTER_IDS = ["g-class", "g-sub", "g-quality", "g-pmin", "g-pmax", "g-qmin", "g-qmax", "g-lmin", "g-cmin", "g-cmax", "g-margin",
   "g-mmax", "g-smin", "g-smax", "g-tmin", "g-tmax", "g-emin", "g-emax", "g-dmin", "g-dmax", "g-omin", "g-omax", "g-lasts", "g-days"];
 function gapFilterTests() {
@@ -1359,7 +1855,7 @@ function renderGapHist(id) {
       ${eps ? `<details><summary class="dim">Latest gaps</summary><div class="note">${eps}</div></details>` : ""}</div>`);
   }
   el.innerHTML = `<div class="gh-routes">${blocks.join("") || `<p class="note">No profitable hour or day on any route in the stored history.</p>`}</div>` +
-    `<p class="note">At the F3 Sell at price (${gapSellAt() === "mkt" ? "market value" : "lowest buyout"}), after the cut. Strip: hourly scans, oldest left, green = open. ${state.gapHist.hours && Math.max(...Object.values(state.gapHist.hours)) < 72 ? "Few hourly scans so far, so lengths firm up over the coming days. " : ""}Days with gap also uses daily prices from before our hourly tracking.</p>`;
+    `<p class="note">At the F4 Sell at price (${gapSellAt() === "mkt" ? "market value" : "lowest buyout"}), after the cut. Strip: hourly scans, oldest left, green = open. ${state.gapHist.hours && Math.max(...Object.values(state.gapHist.hours)) < 72 ? "Few hourly scans so far, so lengths firm up over the coming days. " : ""}Days with gap also uses daily prices from before our hourly tracking.</p>`;
 }
 function renderGaps() {
   const route = document.getElementById("gap-route").value;
@@ -1609,8 +2105,9 @@ async function openDetail(id, { keep = false } = {}) {
         ${flipCalc(r)}
       </section>
     </div>
+    <section class="panel detail-wide" id="pn-detail" hidden></section>
     <section class="panel detail-wide">
-      <h3 class="panel-head" title="Runs of hourly scans when each route made a profit at the F3 Sell at price, after the cut">How long faction gaps last <span>per route · hourly scans</span></h3>
+      <h3 class="panel-head" title="Runs of hourly scans when each route made a profit at the F4 Sell at price, after the cut">How long faction gaps last <span>per route · hourly scans</span></h3>
       <div id="gap-hist"><p class="note">Loading…</p></div>
     </section>
     ${launchNote(id)}
@@ -1644,6 +2141,7 @@ async function openDetail(id, { keep = false } = {}) {
   if (!dlg.open) dlg.showModal();  // switching from a base item to one of its suffixes reuses the open window
   body.scrollTop = 0; dlg.scrollTop = kept ? kept.top : 0;
   renderTooltip(id, wiki);
+  renderPatchPanel(id);
   renderGapHist(id);
   // Opening another item while this one's history loads must not wire this item's chart to that window.
   const token = state.detailToken = (state.detailToken || 0) + 1;
@@ -2029,6 +2527,20 @@ function drawChart(hist, range) {
     if (t < t0 || t > t1) continue;
     svg += `<g class="event"><line x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${bottom}"/><text x="${x(t) + 4}" y="${m.t + 10}">${esc(ev.name)}</text></g>`;
   }
+  // Blizzard hotfixes and patch notes naming this item (News › Patch notes), one marker per day, labelled at the
+  // bottom of the price pane so they don't collide with the content dates above. Hover for the text.
+  const pnDays = {};
+  for (const { n, h } of pnFor(state.detailId)) (pnDays[n.d] ||= []).push({ n, h });
+  for (const [d, list] of Object.entries(pnDays)) {
+    const t = Date.parse(d + "T12:00:00Z") / 1000;
+    if (t < t0 || t > t1) continue;
+    const dirs = new Set(list.map(e => e.h.dir));
+    const arrow = dirs.size === 1 ? { 1: " ▲", "-1": " ▼", 0: "" }[[...dirs][0]] : "";
+    const tip = list.map(e => `${d}: ${e.n.text} (guess: ${e.h.dir > 0 ? "up" : e.h.dir < 0 ? "down" : "no call"}, ${e.h.why})`).join("\n");
+    svg += `<g class="pn-event"><title>${esc(tip)}</title><line x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${bottom}"/>` +
+      `<rect x="${x(t) - 4}" y="${pB - 4}" width="8" height="8" transform="rotate(45 ${x(t)} ${pB})"/>` +
+      `<text x="${x(t) + 7}" y="${pB - 8}">Hotfix${list.length > 1 ? ` ×${list.length}` : ""}${arrow}</text></g>`;
+  }
   const ends = [];
   for (const s of series) {
     if (!s.pts.some(p => !p.lead)) continue;  // nothing inside this range
@@ -2165,10 +2677,12 @@ function drawChart(hist, range) {
       lineYs.push(y(p.mkt));
       if (p.min && panes.low) lineYs.push(y(p.min));
       const rv = rsiBy.get(s.house.id)?.get(t);
-      rows += `<div class="row" title="${esc(s.house.name)}"><i style="background:${c}"></i><span>${moneyText(p.mkt)}</span>${p.min ? `<span class="dim">/ ${moneyText(p.min)}</span>` : ""}${rv != null ? `<span class="dim">RSI ${Math.round(rv)}${depth.get(s.house.id) !== "real" ? "*" : ""}</span>` : ""}</div>`;
+      // Units listed at this scan (the house's volume bar), when the Volume pane is on.
+      const q = panes.volume ? byT.get(s.house.id).get(t)?.qty : null;
+      rows += `<div class="row" title="${esc(s.house.name)}"><i style="background:${c}"></i><span>${moneyText(p.mkt)}</span>${p.min ? `<span class="dim">/ ${moneyText(p.min)}</span>` : ""}${q != null ? `<span class="dim">· ${unitsShort(q)}</span>` : ""}${rv != null ? `<span class="dim">RSI ${Math.round(rv)}${depth.get(s.house.id) !== "real" ? "*" : ""}</span>` : ""}</div>`;
     }
     dots.innerHTML = dotSvg;
-    tip.innerHTML = `<div class="tip-when">${new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: t1 - t0 > 20 * 86400 ? undefined : "numeric" })} <span class="dim">· value / low</span></div>${rows || `<div class="dim">no data</div>`}${rows.includes("*</span>") ? `<div class="tip-when">* RSI on thin data</div>` : ""}`;
+    tip.innerHTML = `<div class="tip-when">${new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: t1 - t0 > 20 * 86400 ? undefined : "numeric" })} <span class="dim">· value / low${panes.volume ? " · units" : ""}</span></div>${rows || `<div class="dim">no data</div>`}${rows.includes("*</span>") ? `<div class="tip-when">* RSI on thin data</div>` : ""}`;
     tip.hidden = false;
     const k = box.width / W, cx = x(t) * k, tw = tip.offsetWidth, th = tip.offsetHeight;
     const left = Math.max(4, Math.min(cx > box.width / 2 ? cx - tw - 12 : cx + 12, box.width - tw - 4));
@@ -2726,6 +3240,10 @@ if (window.matchMedia?.("(max-width: 700px)").matches) document.getElementById("
 const tabButtons = document.querySelectorAll('.tabs [role="tab"]');
 function showView(btn) {
   tabButtons.forEach(x => x.setAttribute("aria-selected", x === btn));
+  document.querySelectorAll("#mbar [data-mview]").forEach(x => x.setAttribute("aria-current", x.dataset.mview === btn.dataset.view ||
+    (x.dataset.mview === "more" && ["gaps", "craft", "invest", "sectors"].includes(btn.dataset.view)) ? "page" : "false"));
+  const more = document.getElementById("mbar-more");
+  if (more) more.hidden = true;
   state.view = btn.dataset.view;
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== `view-${btn.dataset.view}`);
   // The side panels (flips, movers, heat, gold traded, watchlist) belong to Prices; other tabs get the full width.
@@ -2735,10 +3253,19 @@ function showView(btn) {
   if (btn.dataset.view === "flips") renderSpreads();
   if (btn.dataset.view === "sectors") renderSectors();
   if (btn.dataset.view === "trades") renderTrades();
+  if (btn.dataset.view === "news") renderNews();
 }
 tabButtons.forEach(b => b.onclick = () => showView(b));
+// Phones: a bottom bar in place of the F-key tabs. More opens the rest of the views.
+document.getElementById("mbar")?.addEventListener("click", e => {
+  const b = e.target.closest("[data-mview]");
+  if (!b) return;
+  if (b.dataset.mview === "more") { const m = document.getElementById("mbar-more"); m.hidden = !m.hidden; return; }
+  const tab = [...tabButtons].find(t => t.dataset.view === b.dataset.mview);
+  if (tab) { showView(tab); window.scrollTo({ top: 0 }); }
+});
 document.addEventListener("keydown", e => {
-  // F1–F7 by tab name; W folds or opens the watchlist sidebar, P the portfolio.
+  // F1–F8 by tab name; W folds or opens the watchlist sidebar, P the portfolio.
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if ((e.key === "w" || e.key === "W") && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.getElementById("detail").open) {
     e.preventDefault(); document.getElementById("watch-toggle").click(); return;
@@ -2747,7 +3274,7 @@ document.addEventListener("keydown", e => {
     && !document.getElementById("port-side").hidden) {
     e.preventDefault(); document.getElementById("port-toggle").click(); return;
   }
-  const view = { F1: "prices", F2: "flips", F3: "gaps", F4: "craft", F5: "invest", F6: "sectors", F7: "trades" }[e.key];
+  const view = { F1: "news", F2: "prices", F3: "flips", F4: "gaps", F5: "craft", F6: "invest", F7: "sectors", F8: "trades" }[e.key];
   const tab = view && [...tabButtons].find(b => b.dataset.view === view);
   if (tab && !document.getElementById("detail").open) { e.preventDefault(); showView(tab); return; }
   if (e.key === "/" && !typing && !document.getElementById("detail").open) {

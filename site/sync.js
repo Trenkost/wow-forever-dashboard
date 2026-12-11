@@ -31,6 +31,7 @@ const SY_KEYS = {
   profLevels: { kind: "map" },
   houses: { kind: "val" },
   portBasis: { kind: "val" },
+  sellIn: { kind: "val" },
 };
 const SY = { api: undefined, keys: {}, cfg: null, busy: null, again: false, timer: 0, pending: false, last: 0, err: "", applying: false, dev: "" };
 try { SY.cfg = JSON.parse(localStorage.getItem(SY_CFG) || "null"); } catch { SY.cfg = null; }
@@ -190,13 +191,14 @@ function syApply(merged, keys) {
   if (has("profs")) state.profs = new Set(syParse(merged.profs) || []);
   if (has("profLevels")) state.levels = syParse(merged.profLevels) || {};
   if (has("portBasis") && typeof TR === "object") TR.basis = merged.portBasis === "low" ? "low" : "mkt";
+  if (has("sellIn") && typeof TR === "object") TR.sellIn = merged.sellIn || "auto";
   if (!ready) return;  // app.js renders everything once its data has loaded
   try {
     if (has("houses") && Array.isArray(state.allHouses)) {
       const ids = syParse(merged.houses);
       setHouses(Array.isArray(ids) && ids.length ? ids.filter(id => state.allHouses.some(h => h.id === id)) : state.allHouses.map(h => h.id));
       if (typeof renderHouseFilters === "function") renderHouseFilters();
-    } else if (has("watch") || has("portBasis") || has("trades")) { renderWatch(); renderPrices(); renderTrades(); }
+    } else if (has("watch") || has("portBasis") || has("sellIn") || has("trades")) { renderWatch(); renderPrices(); renderTrades(); }
     if (has("profs") || has("profLevels")) { renderProfChips(); renderCraft(); }
     if (typeof alCheck === "function") alCheck();
   } catch (e) { console.warn("sync: redraw", e); }
@@ -250,7 +252,7 @@ function syStatus() {
 }
 function syRender() {
   const body = syEl("sync-body"), cfg = SY.cfg, last = SY.last || +localStorage.getItem("syncLast") || 0;
-  const what = `<p class="note">Syncs your watchlist, trades, characters and net worth, price alerts, chosen houses, professions and the Portfolio value setting. Panel layout, filters and chart settings stay per device.</p>`;
+  const what = `<p class="note">Syncs your watchlist, trades, characters and net worth, price alerts, chosen houses, professions and the Portfolio settings (value at, sell in). Panel layout, filters and chart settings stay per device.</p>`;
   if (!cfg) {
     body.innerHTML = `
       <p>Keep your watchlist and portfolio the same on your phone and computer: turn on sync here to get a 6-digit code, then type that code into Sync on your other devices. No account needed.</p>

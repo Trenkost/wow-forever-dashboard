@@ -329,6 +329,11 @@ def load_published(base_url: str | None) -> dict:
         if e.status != 404:
             raise
         state["variants"], state["vhistory"] = {}, {i: {} for i in range(SHARDS)}
+    try:  # market bulletin editions (bulletin.py), added later: a site without them starts empty
+        state["bulletin"] = fetch("bulletin.json")
+    except HTTPError as e:
+        if e.status != 404:
+            raise
     print(f"Loaded published data: {len(state['items'])} known items.")
     return state
 
@@ -743,6 +748,25 @@ def seed_candidates(latest_prev: dict) -> list[int]:
     return ids
 
 
+def update_patchnotes(args, out: Path, items: dict, history: dict, house_ids: list[int], hour: int, now: int) -> None:
+    import patchnotes
+    prev = None
+    if args.base_url:
+        try:
+            body, _ = http_get(args.base_url.rstrip("/") + f"/data/patchnotes_src.json?t={int(time.time())}", timeout=60)
+            prev = json.loads(body)
+        except HTTPError as e:
+            if e.status != 404:
+                raise
+    fresh = [] if args.no_patchnotes else patchnotes.fetch_articles(lambda u, h: http_get(u, h, retries=2, timeout=60))
+    articles = patchnotes.merge_articles((prev or {}).get("articles"), fresh)
+    write_json(out / "patchnotes_src.json", {"updatedAt": now, "articles": articles})
+    pn = patchnotes.build(articles, items, history, SHARDS, house_ids, hour // 24, now)
+    write_json(out / "patchnotes.json", pn)
+    n = sum(1 for x in pn["notes"] if x["items"])
+    print(f"Patch notes: {len(fresh)} articles fetched, {len(pn['notes'])} notes, {n} naming auction house items.")
+
+
 def write_json(path: Path, obj) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(obj, separators=(",", ":")))
@@ -769,6 +793,7 @@ def main() -> int:
                     help="fetch retail launch history from Undermine Exchange again")
     ap.add_argument("--listings-cache", default=os.environ.get("LISTINGS_CACHE"),
                     help="file holding last hour's listings between runs (enables velocity)")
+    ap.add_argument("--no-patchnotes", action="store_true", help="don't fetch Blizzard hotfix and patch notes")
     ap.add_argument("--max-recipe-calls", type=int, default=int(os.environ.get("MAX_RECIPE_CALLS", "1500")))
     ap.add_argument("--wait-for-fresh", type=float, default=float(os.environ.get("WAIT_FOR_FRESH_MINUTES", "0")),
                     help="minutes to keep re-checking a house that Blizzard hasn't republished yet")
@@ -1139,6 +1164,14 @@ def main() -> int:
     except Exception as e:
         print(f"Investment signals failed: {e}", file=sys.stderr)
 
+    # Blizzard hotfix and patch notes, matched to items (patchnotes.py). The parsed
+    # articles are carried forward from the live site, so a failed fetch or an article
+    # that dropped off the news feed loses nothing. Never stops the update.
+    try:
+        update_patchnotes(args, out, items, history, house_ids, hour, now)
+    except Exception as e:
+        print(f"Patch notes failed: {e}", file=sys.stderr)
+
     # Retail prices around expansion launches (Undermine Exchange), for the Invest
     # tab. Past launches don't change, so it is carried forward from the live site
     # and fetched only when the notes name something new. Never stops the update.
@@ -1192,14 +1225,16 @@ def main() -> int:
     except Exception as e:
         print(f"Market heatmap failed: {e}", file=sys.stderr)
     write_json(out / "latest.json", latest)
+    liq = None
     try:  # liquidity per item and house, for weighting flips by how fast they sell
         import liquidity
         import sales_seed
         today = hour // 24
         cov = {hid: own_hours(coverage, hid, today) for hid in house_ids}
-        write_json(out / "liquidity.json", liquidity.build(
+        liq = liquidity.build(
             history, cov, house_ids, (latest.get("items") or {}).keys(), today, sales_seed.OWN_MIN_HOURS,
-            lambda e, hrs: sales_seed.effective(e, hrs, today)))
+            lambda e, hrs: sales_seed.effective(e, hrs, today))
+        write_json(out / "liquidity.json", liq)
     except Exception as e:
         print(f"Liquidity failed: {e}", file=sys.stderr)
     # Vendor sell prices, which set auction deposits (vendor.py). An extra: never stops the update.
@@ -1217,10 +1252,10 @@ def main() -> int:
             print(f"Vendor prices stopped: {e}", file=sys.stderr)
     write_json(out / "vendor.json", prices)
 
+    dips = None
     if spreads_by_house:
         try:
             import spreads
-            dips = None
             try:  # dips under the usual lowest buyout (dips.py), from the history just updated
                 import dips as dips_mod
                 dips = dips_mod.build(history, house_ids, hour // 24)
@@ -1229,6 +1264,18 @@ def main() -> int:
             write_json(out / "spreads.json", spreads.build(spreads_by_house, house_ids, hour, dips))
         except Exception as e:
             print(f"Spreads failed: {e}", file=sys.stderr)
+    # Market bulletin (bulletin.py): a rolling "last 6 hours" edition every run, plus the morning,
+    # afternoon and evening editions (US Central) when one is due. Never stops the update.
+    try:
+        import bulletin
+        pn = json.loads((out / "patchnotes.json").read_text()) if (out / "patchnotes.json").exists() else None
+        bl = bulletin.update(state.get("bulletin"), hour, now, lambda a, b, say=None: bulletin.build_edition(
+            history, items, houses, liq, meta.get("vhours"), dips, pn, a, b, say), bulletin.index_series(history, houses, liq, hour),
+            bulletin.patch_articles(pn, history, items, houses, liq, hour) if pn else None)
+        write_json(out / "bulletin.json", bl)
+        print(f"Bulletin: {len(bl['editions'])} editions; latest: {bl['editions'][0]['id'] if bl['editions'] else '-'}.")
+    except Exception as e:
+        print(f"Bulletin failed: {e}", file=sys.stderr)
     if ladders_by_house:
         try:  # the cheap end of each house's listings, for "how many to buy" on Faction gaps (gaps.py)
             import gaps
