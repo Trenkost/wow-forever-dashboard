@@ -104,6 +104,7 @@ async function load() {
   initFilters(); renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket(); renderTrades();
   loadLate();
   state.loaded = true;
+  alCheck();
   live.start();
 }
 
@@ -304,8 +305,10 @@ const live = {
   },
   schedule() {
     clearTimeout(this.timer);
-    if (document.hidden) { this.setDot("paused"); return; }
-    if (this.state === "paused") this.setDot("live");
+    // A hidden tab stops checking, unless a price alert is on: then it keeps going so alerts can fire.
+    if (document.hidden && !alActive()) { this.setDot("paused"); return; }
+    if (document.hidden) this.setDot("watching");
+    if (!document.hidden && (this.state === "paused" || this.state === "watching")) this.setDot("live");
     const wait = Math.max(0, LIVE_POLL - (Date.now() - this.lastCheck));
     this.timer = setTimeout(() => this.check(), wait);
   },
@@ -313,7 +316,7 @@ const live = {
     this.lastCheck = Date.now();
     try {
       const m = await getJSON("data/meta.json");
-      this.setDot("live");
+      this.setDot(document.hidden ? "watching" : "live");
       if (this.key(m) !== this.key(state.meta)) await this.refresh();
     } catch (e) {
       this.setDot("offline");
@@ -326,6 +329,7 @@ const live = {
     if (!dot) return;
     dot.dataset.state = s;
     dot.title = s === "live" ? `Live: checks for new prices every ${LIVE_POLL / 60000} min and updates this page on its own.`
+      : s === "watching" ? "Checking for new prices in the background, for your price alerts."
       : s === "paused" ? "Paused while this tab is hidden. Checks again when you come back."
       : "Offline: couldn't reach the data. Retrying.";
   },
@@ -359,6 +363,7 @@ const live = {
       }
       this.redraw(oldHouses !== state.allHouses.map(h => h.id).join());
       liveAnnounce({ changes, up, down, newSnapshot: this.key(state.meta) !== prevSnap });
+      alCheck();  // price alerts (alerts.js)
     } catch (e) {
       this.setDot("offline");
     } finally {
@@ -953,11 +958,12 @@ function renderWatch() {
     const hs = priceHouses().filter(h => r.per[h.idx]);
     const h = hs.sort((a, b) => r.per[a.idx][state.metric] - r.per[b.idx][state.metric])[0];
     const p = h && r.per[h.idx], c = h ? r.chg[h.idx] : null;
-    return `<tr data-id="${r.id}"><td>${starBtn(r.id)}</td><td>${itemCell(r)}</td>
+    return `<tr data-id="${r.id}" class="${alRingCls(r.id).trim()}"><td class="wl-btns">${starBtn(r.id)}${alBell(r.id, r.name)}</td><td>${itemCell(r)}</td>
       <td class="num" data-v="${p ? p[state.metric] : ""}"${h ? `` : ""} title="${p ? esc(`${h.name}: ${priceTitle(p)}`) : ""}">${p ? `${money(p[state.metric])}<span class="low-sub">${state.metric !== 0 ? `low ${money(p[0])} · ` : ""}${esc(h.name[0])}</span>` : `<span class="dim">–</span>`}</td>
       <td class="num" data-v="${c ?? ""}">${chgText(c)}</td></tr>`;
   }).join("");
   table.hidden = !rows.length;
+  alMarks();
 }
 // The left column holds the Watchlist and the Portfolio; each folds on its own (W and P), and the column
 // narrows to a strip of vertical tabs when every panel in it is folded.
