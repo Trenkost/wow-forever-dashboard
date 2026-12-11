@@ -228,15 +228,23 @@ function logBtn(prefill, label = "+") {
 }
 function trFillHouses() {
   const sel = trF("tf-house"), keep = sel.value;
-  sel.innerHTML = state.allHouses.map(h => `<option value="${h.id}">${esc(h.name)} · ${Math.round(h.cut * 100)}% cut</option>`).join("");
+  sel.innerHTML = state.allHouses.map(h => `<option value="${h.id}">${esc(h.name)}</option>`).join("");
   if (keep) sel.value = keep;
+  trHouseLabels();
+}
+// The AH cut only comes out of sales, so only the Sell form names it beside each house.
+function trHouseLabels() {
+  for (const o of trF("tf-house").options) {
+    const h = trHouse(o.value);
+    if (h) o.textContent = TR.type === "sell" ? `${h.name} · ${Math.round(h.cut * 100)}% cut` : h.name;
+  }
 }
 function trSetType(type) {
   TR.type = type;
   trDialog().querySelectorAll("[data-tf-type]").forEach(b => b.setAttribute("aria-pressed", b.dataset.tfType === type));
   trDialog().dataset.type = type;
   trF("tf-price-l").firstChild.textContent = type === "buy" ? "Price each " : type === "sell" ? "Sold for each " : "Cost each ";
-  trAutoCut(); trHint();
+  trHouseLabels(); trAutoCut(); trHint();
 }
 function trAutoCut() {
   if (TR.cutTouched) return;
