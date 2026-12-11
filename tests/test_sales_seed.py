@@ -128,5 +128,34 @@ class Consumers(unittest.TestCase):
         self.assertIsNone(invest.demand({}, 5, TODAY))
 
 
+
+class SplitTsm(unittest.TestCase):
+    def entry(self, sold_h, sold_b, src_b="tsm"):
+        v = lambda n: [[100, n] + [0] * 18]
+        return {"114": {"v": v(sold_h), "sd": [100, 188.0, 0.8, None, 5000, "tsm"]},
+                "117": {"v": v(sold_b), "sd": [100, 188.0, 0.8, None, 5000, src_b]}}
+
+    def test_split_by_own_share_and_rerun(self):
+        hist = {0: {"15409": self.entry(90, 10)}}
+        self.assertEqual(ss.split_tsm(hist, [114, 117], 100), 1)
+        h, b = hist[0]["15409"]["114"]["sd"], hist[0]["15409"]["117"]["sd"]
+        self.assertEqual((h[1], b[1]), (338.4, 37.6))   # 188 x 2 houses x 90% / 10%
+        self.assertEqual((h[6], b[6]), (188.0, 188.0))  # region figure kept
+        ss.split_tsm(hist, [114, 117], 100)              # hourly rerun: no compounding
+        self.assertEqual(hist[0]["15409"]["117"]["sd"][1], 37.6)
+
+    def test_too_few_own_sales_keeps_region_figure(self):
+        hist = {0: {"15409": self.entry(3, 1)}}
+        hist[0]["15409"]["117"]["sd"] += [99.0]          # split earlier; now under the minimum
+        self.assertEqual(ss.split_tsm(hist, [114, 117], 100), 0)
+        self.assertEqual(hist[0]["15409"]["117"]["sd"], [100, 99.0, 0.8, None, 5000, "tsm"])
+
+    def test_wa_rows_untouched(self):
+        hist = {0: {"2589": self.entry(50, 50, src_b="wa")}}
+        ss.split_tsm(hist, [114, 117], 100)
+        self.assertEqual(hist[0]["2589"]["117"]["sd"], [100, 188.0, 0.8, None, 5000, "wa"])
+        self.assertEqual(hist[0]["2589"]["114"]["sd"][1], 188.0)  # 188 x 2 x 50%
+
+
 if __name__ == "__main__":
     unittest.main()

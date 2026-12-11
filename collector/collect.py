@@ -801,6 +801,8 @@ def main() -> int:
                     umbral_payloads = umbral_items(args.region, args.ruleset, houses)
                     sales_seed.refresh(history, SHARDS, houses, umbral_payloads, seed_candidates(latest_prev),
                                        args.region, args.ruleset, today, http_get, USER_AGENT, hours_by_house)
+                    n = sales_seed.split_tsm(history, [h for h, _ in houses], today)
+                    print(f"Sales seed: TSM figures split by house for {n} items, from our own sales.")
             except Exception as e:  # an extra: never let it stop the price update
                 print(f"Sales seed failed: {e}", file=sys.stderr)
         stats_by_house = {}
