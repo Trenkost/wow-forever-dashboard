@@ -1404,6 +1404,8 @@ async function openDetail(id) {
         <div title="The cheapest single unit listed now"><div class="value-cap dim">Lowest buyout</div><div class="value value-low">${money(p[0])}</div></div></div>` : `<div class="value">Not listed</div>`}
       ${p ? `<dl>${p[5] != null ? `<dt title="Average price of the cheapest 15% of units listed now">Listings value</dt><dd>${money(p[5])}</dd>
         <dt title="Average price paid per unit over the last 7 days, from estimated sales">Sale avg · 7d</dt><dd>${p[6] != null ? `${money(p[6])} <span class="dim">(${p[8] ? "~" : ""}${p[7].toLocaleString()} sold)</span>${seedTag(p[8])}` : `<span class="dim">no sales yet</span>`}</dd>` : ""}
+        <dt title="${esc(SALES_RATE_TIP)}">Sales · 24h avg</dt><dd class="sales-rate" data-hid="${h.id}" data-per="24"><span class="dim">…</span></dd>
+        <dt title="${esc(SALES_RATE_TIP)}">Sales · 1h avg</dt><dd class="sales-rate" data-hid="${h.id}" data-per="1"><span class="dim">…</span></dd>
         <dt>Median</dt><dd>${money(p[2])}</dd>
         <dt>Units</dt><dd>${p[3].toLocaleString()}</dd><dt>Listings</dt><dd>${p[4].toLocaleString()}</dd></dl>` : ""}</div>`;
   }).join("");
@@ -1488,6 +1490,7 @@ async function openDetail(id) {
   if (token !== state.detailToken) return;
   drawLaunchChart(hist, id);
   document.getElementById("velocity").innerHTML = velocityPanel(hist);
+  fillSalesRates(hist);
   document.getElementById("listings").innerHTML = listingsPanel(hist, r);
   initItemHeat(hist, r);
   initSalesHeat(hist, r);
@@ -2325,6 +2328,18 @@ function marketDepth(hist, h) {
   const v = houseVelocity(hist, h);
   if (!v || v.soldDay == null || v.few) return "unknown";
   return v.soldDay < 2 || (v.through != null && v.through < 0.3) ? "thin" : "real";
+}
+// House cards: average units sold per 24 h and per hour, from the same figures as the
+// velocity table's "Sold per day" (per hour = per day ÷ 24, the hourly scans' average).
+const SALES_RATE_TIP = "Average units sold, from the last 7 days of hourly snapshots (same figure as Sold per day in the Velocity table below). Sales listed and bought within the same hour are missed, so this is a floor.";
+function fillSalesRates(hist) {
+  const per = new Map(state.houses.map(h => [String(h.id), houseVelocity(hist, h)]));
+  for (const dd of document.querySelectorAll("#detail-body .sales-rate")) {
+    const x = per.get(dd.dataset.hid), n = dd.dataset.per === "1" ? 1 / 24 : 1;
+    if (!x || x.soldDay == null) dd.innerHTML = `<span class="dim">no data yet</span>`;
+    else if (!x.seed && x.few) { dd.title = FEW_TIP(x.sales); dd.innerHTML = `<span class="dim">too few sales yet</span>`; }
+    else dd.innerHTML = `${num1(x.soldDay * n)} <span class="dim">sold</span>${x.seed ? seedTag(x.seed) : ""}`;
+  }
 }
 function velocityPanel(hist) {
   const per = state.houses.map(h => houseVelocity(hist, h));
