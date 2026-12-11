@@ -849,7 +849,7 @@ function scoreRoute(g) {
   return g;
 }
 function liqCells(g) {
-  const tt = g.liqSrc && g.liqSrc !== "own" ? ` title="From outside sales figures (${g.liqSrc === "tsm" ? "TSM" : "WoWAuctions"}) until our own tracking has 72 h"` : "";
+  const tt = g.liqSrc && g.liqSrc !== "own" ? ` title="From outside sales figures (${g.liqSrc === "tsm" ? "TSM US figure, split by house from our own sales" : "WoWAuctions"}) until our own tracking has 72 h"` : "";
   return `<td class="num"${tt}>${g.soldDay == null ? `<span class="dim">–</span>` : num1(g.soldDay)}</td>
     <td class="num">${g.through == null ? `<span class="dim">–</span>` : Math.round(g.through * 100) + "%"}</td>`;
 }
@@ -1757,7 +1757,8 @@ function renderMarketHeat() {
 const SEED_MIN_HOURS = 72;
 const SEED_SRC = {
   wa: { short: "WoWAuctions", tip: "WoWAuctions.net, this house, last 7 days (average sale price from TSM)" },
-  tsm: { short: "TSM", tip: "TradeSkillMaster US region figures, via Umbral Market (average for one house)" },
+  tsm: { short: "TSM", tip: "TradeSkillMaster US region figures, via Umbral Market (average for one house; the same for every house)" },
+  tsm_s: { short: "TSM · split", tip: "TradeSkillMaster's US region figure (via Umbral Market), split between houses by each house's share of the sales we've seen ourselves" },
   seed: { short: "TSM/WA", tip: "WoWAuctions (this house) for tracked items, otherwise TradeSkillMaster US region figures via Umbral Market" },
 };
 function seedTag(src) {
@@ -1801,11 +1802,20 @@ function velocityStats(e, hid) {
   };
 }
 function num1(v) { return v == null ? `<span class="dim">–</span>` : v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1); }
+// A TSM row is one US-wide figure; the collector splits its sold per day by house (sd[6] = the
+// region figure). Its sale price and sell-through stay region-wide, so where we've seen a few
+// sales in this house ourselves, those two come from our own snapshots instead.
+const OWN_RATE_MIN_SALES = 3;
 function houseVelocity(hist, h) {
   const sd = seedFor(hist[h.id], h.id);
   if (!sd) return velocityStats(hist[h.id], h.id);
-  return { seed: sd[5], hours: ownHours(h.id), soldDay: sd[1], valueDay: sd[4] != null ? sd[1] * sd[4] : null, avg: sd[4],
-    through: sd[2], expiredShare: sd[3] };
+  const own = velocityStats(hist[h.id], h.id);
+  const src = sd[5] === "tsm" && sd.length > 6 ? "tsm_s" : sd[5];
+  const ownRates = sd[5] === "tsm" && own && own.soldDay * own.hours / 24 >= OWN_RATE_MIN_SALES;
+  const avg = ownRates ? own.avg : sd[4];
+  return { seed: src, hours: ownHours(h.id), soldDay: sd[1], valueDay: avg != null ? sd[1] * avg : null, avg,
+    through: ownRates ? own.through : sd[2], expiredShare: sd[3],
+    rateSrc: ownRates ? null : sd[5] };
 }
 // Same rule as the Investments "Thin" label: under 2 sold a day, or under 30% of leaving listings bought.
 function marketDepth(hist, h) {
@@ -1817,8 +1827,10 @@ function velocityPanel(hist) {
   const per = state.houses.map(h => houseVelocity(hist, h));
   if (per.every(x => !x)) return `<p class="note">Velocity starts building two hourly updates after this feature went live. Check back in a few hours.</p>`;
   const SEEDED = new Set(["Sold per day", "Gold traded per day", "Avg sale price", "Sell-through"]);
+  const RATES = new Set(["Avg sale price", "Sell-through"]);
   const cell = (f, label) => per.map(x => `<td class="num">${!x || (x.seed && !SEEDED.has(label)) ? `<span class="dim">–</span>`
-    : x.seed && label === "Sold per day" ? `${num1(x.soldDay)}${seedTag(x.seed)}` : f(x)}</td>`).join("");
+    : x.seed && label === "Sold per day" ? `${num1(x.soldDay)}${seedTag(x.seed)}`
+    : x.seed && RATES.has(label) && x.rateSrc === "tsm" ? `${f(x)}${seedTag("tsm")}` : f(x)}</td>`).join("");
   const pctv = v => v == null ? `<span class="dim">–</span>` : `${Math.round(v * 100)}%`;
   const txt = v => v == null ? `<span class="dim">–</span>` : esc(v);
   const rows = [
@@ -1837,7 +1849,7 @@ function velocityPanel(hist) {
   return `<div class="scroll"><table class="grid vel"><thead><tr><th></th>${state.houses.map(h => `<th class="num" title="${esc(houseTitle(h))}">${swatch(h)}${esc(h.name)}</th>`).join("")}</tr></thead>
     <tbody>${rows.map(([label, tip, f]) => `<tr><th scope="row" title="${esc(tip)}">${label}</th>${cell(f, label)}</tr>`).join("")}</tbody></table></div>
     <p class="note">Based on ${hrs.map((n, i) => `${n} h in ${esc(state.houses[i].name)}`).join(", ")} of snapshots. Hourly snapshots miss anything listed and bought within the same hour, so sales are a floor.${per.some(x => x?.seed)
-      ? ` Houses with under ${SEED_MIN_HOURS} h show outside sales figures instead, tagged by source, until our own tracking takes over: WoWAuctions (that house, last 7 days) or TSM (US region, via <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>).` : ""}</p>`;
+      ? ` Houses with under ${SEED_MIN_HOURS} h show outside sales figures instead, tagged by source, until our own tracking takes over: WoWAuctions (that house, last 7 days) or TSM (US region, via <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>). TSM has one figure for the whole region, so its sold per day is split between houses by each house's share of the sales we've seen ourselves (tagged “TSM · split”), and its sale price and sell-through give way to our own once we've seen a few sales in that house.` : ""}</p>`;
 }
 function listingsPanel(hist, r) {
   const cols = state.houses.map(h => {
