@@ -120,6 +120,7 @@ function trItemCell(id, name) {
 // ---------- render ----------
 function renderTrades() {
   if (!document.getElementById("view-trades") || !state.allHouses?.length) return;
+  renderPortfolio();
   nwAutoSnap(); renderNetWorth();
   const { events, held, per } = trLedger();
   const strat = TR.strat;
@@ -217,6 +218,42 @@ function renderTrades() {
       <td class="dim hide-sm">${esc(STRAT_NAME[t.strat] || t.strat || "")}</td><td class="dim hide-sm tr-note">${esc(t.note || "")}</td>
       <td class="tr-act"><button type="button" class="fk tr-mini" data-tr-edit="${esc(t.id)}" aria-label="Edit this trade" title="Edit">✎</button><button type="button" class="fk tr-mini" data-tr-del="${esc(t.id)}" aria-label="Delete this trade" title="Delete">×</button></td></tr>`;
   }).join("") || `<tr><td colspan="13" class="dim">${TR.list.length ? "No trades in this period or strategy." : "No trades yet. Press “+ Log trade” here, in an item window, or on a row in F2 or F3."}</td></tr>`;
+}
+
+// ---------- Portfolio side panel ----------
+// Every item still held (from F7's ledger) with what it would fetch now after the AH cut, in the house
+// shown where its market value is highest, and the gain or loss against what it cost. Shown once a trade
+// is logged; redrawn with F7 (on load, on each trade change, house change and live price update).
+function renderPortfolio() {
+  const side = document.getElementById("port-side");
+  if (!side || !state.allHouses?.length) return;
+  const { events, held } = trLedger();
+  const wasHidden = side.hidden;
+  side.hidden = !TR.list.length;
+  if (wasHidden !== side.hidden && typeof foldLeft === "function") foldLeft();
+  if (side.hidden) return;
+  const rows = held.map(h => ({ ...h, v: trValue(h) }));
+  const priced = rows.filter(h => h.v);
+  const cost = rows.reduce((a, h) => a + h.cost, 0), pCost = priced.reduce((a, h) => a + h.cost, 0);
+  const mkt = priced.reduce((a, h) => a + h.qty * h.v.best.mkt, 0), low = priced.reduce((a, h) => a + h.qty * h.v.best.low, 0);
+  const realized = events.reduce((a, e) => a + e.proceeds - e.cost - e.dep, 0);
+  const unpriced = rows.length - priced.length;
+  document.getElementById("port-count").textContent = rows.length ? String(rows.length) : "";
+  document.getElementById("port-sum").innerHTML = rows.length ? `
+    <div class="port-pl" title="Worth now at market value after the AH cut, minus what it cost${unpriced ? `. Leaves out ${unpriced} item${unpriced === 1 ? "" : "s"} not listed in the houses shown` : ""}"><span class="dim">Unrealized</span><b>${trSigned(mkt - pCost)}</b>${trPct(pCost ? mkt / pCost - 1 : null)}</div>
+    <div title="What you paid for everything you still hold"><span class="dim">Cost</span><b>${money(Math.round(cost))}</b></div>
+    <div title="At market value in the best house shown, after its cut"><span class="dim">Worth now</span><b>${money(Math.round(mkt))}</b></div>
+    <div title="If you sold everything at the lowest buyout in that house, after its cut"><span class="dim">At lowest</span><b>${trSigned(low - pCost)}</b></div>
+    <div title="Profit already taken from sales, all time"><span class="dim">Realized</span><b>${trSigned(realized)}</b></div>` : "";
+  const table = document.getElementById("port-table");
+  table.tHead.innerHTML = rows.length ? `<tr><th>Item</th><th class="num" title="What it would fetch now at market value after the AH cut, in the best house shown (per unit below; hover for each house)">Worth</th><th class="num" title="Gain or loss against what you paid">P/L</th></tr>` : "";
+  table.tBodies[0].innerHTML = rows.sort((a, b) => b.cost - a.cost).map(h => {
+    const v = h.v, avg = h.cost / h.qty;
+    const tip = v ? v.opts.map(o => `${o.h.name}: market ${moneyText(o.mktRaw)}, lowest ${moneyText(o.lowRaw)}; after ${Math.round(o.h.cut * 100)}% cut ${moneyText(Math.round(o.mkt))} / ${moneyText(Math.round(o.low))} each`).join("\n") : "Not listed in the houses shown";
+    return `<tr data-id="${h.item}"><td>${trItemCell(h.item, h.name)}<span class="low-sub">${h.qty.toLocaleString()} × ${money(Math.round(avg))}</span></td>
+      <td class="num" title="${esc(tip)}">${v ? `${money(Math.round(h.qty * v.best.mkt))}<span class="low-sub">${money(Math.round(v.best.mkt))}</span>` : `<span class="dim">not listed</span>`}</td>
+      <td class="num">${v ? `${trSigned(h.qty * v.best.mkt - h.cost)}<span class="low-sub">${trPct(v.best.mkt / avg - 1)}</span>` : `<span class="dim">–</span>`}</td></tr>`;
+  }).join("") || `<tr><td class="dim" colspan="3">No open positions. Buys you log in F7 show up here until you sell them.</td></tr>`;
 }
 
 // ---------- log a trade (form) ----------
