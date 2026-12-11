@@ -105,6 +105,21 @@ class Consumers(unittest.TestCase):
         collect.blend_market(stats, h, 114, TODAY, own_hours=100)
         self.assertEqual(stats[12360][5:], [100, None, 0])
 
+    def test_blend_market_ignores_far_off_seed_price(self):
+        # Fused Wiring, Horde: listed at ~4g, TSM's US price 13s, our own sales ~2.2g.
+        h = empty_history(7191)
+        e = h[7191 % collect.SHARDS]["7191"]["114"] = {"sd": [TODAY, 858, 0.84, 0.16, 1330, "wa"]}
+        stats = {7191: [39997, 39997, 49590, 69, 11]}
+        collect.blend_market(stats, h, 114, TODAY, own_hours=8)
+        self.assertEqual(stats[7191][1], 39997)          # seed price 30x off: listings only
+        self.assertIsNone(stats[7191][6])
+        e["v"] = [[TODAY, 137, 3020863] + [0] * 17]
+        stats = {7191: [39997, 39997, 49590, 69, 11]}
+        collect.blend_market(stats, h, 114, TODAY, own_hours=8)
+        self.assertEqual(stats[7191][6], 22050)          # our own sale average in this house
+        self.assertEqual(stats[7191][7], 6006)           # volume still from the seed
+        self.assertEqual(collect.own_sale_avg(h, 7191, 114, TODAY), 22050)
+
     def test_sold_per_day_and_market(self):
         h = empty_history(12360, 2589)
         h[12360 % collect.SHARDS]["12360"]["114"] = {"sd": [TODAY, 10, 0.7, 0.3, 200, "wa"]}

@@ -1933,11 +1933,12 @@ function houseVelocity(hist, h) {
   if (!sd) return velocityStats(hist[h.id], h.id);
   const own = velocityStats(hist[h.id], h.id);
   const src = sd[5] === "tsm" && sd.length > 6 ? "tsm_s" : sd[5];
-  const ownRates = sd[5] === "tsm" && own && own.soldDay * own.hours / 24 >= OWN_RATE_MIN_SALES;
+  // WoWAuctions rows carry TSM's US-wide price too, so own rates win over any seed.
+  const ownRates = own && own.soldDay * own.hours / 24 >= OWN_RATE_MIN_SALES;
   const avg = ownRates ? own.avg : sd[4];
   return { seed: src, hours: ownHours(h.id), soldDay: sd[1], valueDay: avg != null ? sd[1] * avg : null, avg,
     through: ownRates ? own.through : sd[2], expiredShare: sd[3],
-    rateSrc: ownRates ? null : sd[5] };
+    rateSrc: ownRates ? null : sd[5] };  // sale price is TSM's either way; sell-through is the seed's own
 }
 // Same rule as the Investments "Thin" label: under 2 sold a day, or under 30% of leaving listings bought.
 function marketDepth(hist, h) {
@@ -1952,7 +1953,7 @@ function velocityPanel(hist) {
   const RATES = new Set(["Avg sale price", "Sell-through"]);
   const cell = (f, label) => per.map(x => `<td class="num">${!x || (x.seed && !SEEDED.has(label)) ? `<span class="dim">–</span>`
     : x.seed && label === "Sold per day" ? `${num1(x.soldDay)}${seedTag(x.seed)}`
-    : x.seed && RATES.has(label) && x.rateSrc === "tsm" ? `${f(x)}${seedTag("tsm")}` : f(x)}</td>`).join("");
+    : x.seed && RATES.has(label) && x.rateSrc ? `${f(x)}${seedTag(label === "Avg sale price" ? "tsm" : x.rateSrc)}` : f(x)}</td>`).join("");
   const pctv = v => v == null ? `<span class="dim">–</span>` : `${Math.round(v * 100)}%`;
   const txt = v => v == null ? `<span class="dim">–</span>` : esc(v);
   const rows = [
