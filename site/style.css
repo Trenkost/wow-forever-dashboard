@@ -36,7 +36,7 @@ button, input, select { font: inherit; }
   background: var(--amber); color: #000; font-weight: 700; letter-spacing: .06em;
   font-size: 15px; padding: 10px 14px; margin: 0; display: flex; align-items: center;
 }
-.cmd { flex: 999 1 380px; display: flex; align-items: center; gap: 8px; padding: 6px 12px; min-width: 0; }
+.cmd { flex: 1 1 300px; max-width: 560px; display: flex; align-items: center; gap: 8px; padding: 6px 12px; min-width: 0; }
 .cmd label { color: var(--amber); font-size: 12px; white-space: nowrap; }
 #search {
   flex: 1; min-width: 0; background: var(--surface-2); border: 1px solid #5a4a1a;
@@ -584,3 +584,9 @@ label[title], .panel-head[title] { cursor: help; }
 /* Line key above the price chart: dashed = market value, solid = lowest buyout, dotted = bid */
 .line-key { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 0 8px 4px; font-size: 11px; color: var(--text-secondary); }
 .line-key svg { vertical-align: middle; margin-right: 6px; stroke: var(--text-primary); }
+
+/* Header: update time and the Blizzard snapshot the prices come from, side by side */
+.houses .fresh { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.houses .fresh > span + span::before { content: "·"; margin-right: 6px; color: var(--text-secondary); }
+.houses .warn-stale { color: var(--amber); font-weight: 600; cursor: help; }
+.houses .fresh .dim[title] { cursor: help; }

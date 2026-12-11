@@ -238,7 +238,26 @@ function initRealm() {
     ". Only this one is collected right now.";
   const status = document.getElementById("status"), t = state.latest.updatedAt || state.meta.updatedAt;
   status.innerHTML = state.allHouses.map(h => `<span class="h" title="${esc(houseTitle(h))}">${swatch(h)}${esc(houseSource(h))} <span class="dim">#${h.id}</span></span>`).join("") +
-    `<span class="dim">UPDATED ${t ? timeAgo(t).toUpperCase() : "UNKNOWN"}</span>`;
+    `<span class="fresh">${freshText(t)}</span>`;
+}
+// Two clocks: when our update last ran (every run resets it, deploy-only runs too), and when
+// Blizzard took the auction snapshot the prices come from (each house's Last-Modified). One time
+// when the houses agree within 10 minutes, else one per house; ⚠ when a snapshot is over 2 hours old.
+const STALE_SNAPSHOT = 2 * 3600;
+function freshText(t) {
+  const now = Date.now() / 1000;
+  const snaps = (state.meta.houses || []).map(h => ({ h, t: Date.parse(h.lastModified || "") / 1000 })).filter(x => x.t > 0);
+  const hhmm = sec => new Date(sec * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const run = `<span class="dim" title="When our hourly update last ran. Every run resets this, even one that found no new Blizzard data.">UPDATED ${t ? timeAgo(t).toUpperCase() : "UNKNOWN"}</span>`;
+  if (!snaps.length) return run;
+  const old = snaps.filter(x => now - x.t > STALE_SNAPSHOT);
+  const tip = `Blizzard's auction snapshot each house's prices come from:\n` +
+    snaps.map(x => `${x.h.name}: ${new Date(x.t * 1000).toLocaleString()} (${timeAgo(x.t)})`).join("\n") +
+    (old.length ? `\n\nOver 2 hours old: Blizzard hasn't published a newer snapshot for ${old.map(x => x.h.name).join(", ")}.` : "");
+  const ts = snaps.map(x => x.t), same = Math.max(...ts) - Math.min(...ts) <= 600;
+  const body = same ? `PRICES FROM ${hhmm(Math.max(...ts))} SNAPSHOT`.toUpperCase()
+    : "PRICES " + snaps.map(x => `${x.h.name[0]} ${hhmm(x.t)}`).join(" · ").toUpperCase();
+  return `${run}<span class="${old.length ? "warn-stale" : "dim"}" title="${esc(tip)}">${old.length ? "⚠ " : ""}${body}</span>`;
 }
 // The chosen houses become state.houses on every tab and panel, and rows hide prices from the others.
 // The item window keeps its own per-line toggles on top of this.
