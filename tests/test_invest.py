@@ -18,6 +18,11 @@ class Series(unittest.TestCase):
              "h": [[TODAY * 24 + 1, 0, 200, 20], [TODAY * 24 + 2, 0, 400, 40]]}
         self.assertEqual(inv.daily_series(e), [(TODAY - 1, 100, 10), (TODAY, 300, 30)])
 
+    def test_split_day_weights_rollup_by_hours(self):
+        # 20 hours rolled up at 100, then 4 hourly points at 400 on the same day.
+        e = {"d": [[TODAY, 90, 100, 10, 20]], "h": [[TODAY * 24 + 20 + i, 0, 400, 10] for i in range(4)]}
+        self.assertEqual(inv.daily_series(e), [(TODAY, 150, 10)])
+
 
 class Signals(unittest.TestCase):
     def test_steady_rise(self):

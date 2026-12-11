@@ -565,8 +565,8 @@ def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: in
                     i.e. the average sale price weighted by volume sold, leaving out any
                     day whose average is over PRICE_SANITY (3x) the listing value
     market value  = w * sale average + (1 - w) * listing value, w = sold / (sold + 20)
-    So an item with no recent sales keeps its listing value, 20 units sold in a week
-    makes it half and half, and 180 sold makes it 90% what buyers actually paid.
+    So an item with fewer than 3 sales in 7 days keeps its listing value, 20 units sold
+    in a week makes it half and half, and 180 sold makes it 90% what buyers actually paid.
     Each stats row becomes [min, market, median, units, listings, listing_value, sale_avg, sold_7d]
     plus a 9th field, the source of the sales part ("wa" or "tsm"), while the house has too
     little of our own tracking and an outside seed stands in (sales_seed.py).
@@ -598,7 +598,9 @@ def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: in
             else:
                 price = None
             sold, sale_avg, src = int(round(sd[1] * SALES_DAYS)), price, sd[5]
-        if sale_avg and sold:
+        # Our own sales count only from OWN_PRICE_MIN_SALES on (as on the page): one or two
+        # odd sales (a cheap stack bought out, a misread gear listing) shouldn't move it.
+        if sale_avg and sold and (src or sold >= OWN_PRICE_MIN_SALES):
             w = sold / (sold + SALES_WEIGHT_UNITS)
             s[1] = int(round(w * sale_avg + (1 - w) * listing))
         s[5:] = [listing, sale_avg, sold] + ([src] if src else [])
