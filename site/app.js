@@ -339,7 +339,7 @@ function tradeSpread(r) {
 // A stock-style heat map: item classes are sectors, subclasses sub-sectors, items constituents.
 // Tile size = market value listed (market value × units) or gold traded a day (sold a day × market value);
 // colour = 24h change weighted by market value. Uses the Sectors tab's houses.
-const SEC = { path: [], sort: "cap", dir: -1, hl: null, MAX_KIDS: 40, MAX_ROWS: 400, period: localStorage.getItem("secPeriod") || "7d" };
+const SEC = { path: [], sort: "cap", dir: -1, hl: null, open: new Set(), more: new Set(), MAX_KIDS: 40, period: localStorage.getItem("secPeriod") || "7d" };
 // Sectors count each item once: suffix gear as its combined row (every suffix together, with its
 // sales data), which Prices leaves out since it lists each suffix on its own.
 function sectorItems() {
@@ -441,26 +441,67 @@ function drawSectors(rs) {
       const big = Math.min(k.w, k.h) > 30 && k.w > 46, fs = Math.max(10, Math.min(18, Math.sqrt(k.w * k.h) / 9));
       const label = big ? `<text x="${k.x + k.w / 2}" y="${k.y + k.h / 2 - 2}" text-anchor="middle" class="t1" font-size="${fs}">${esc(secFit(k.name, k.w - 8, fs * .62))}</text><text x="${k.x + k.w / 2}" y="${k.y + k.h / 2 + fs * .95}" text-anchor="middle" class="t2" font-size="${Math.max(10, fs * .72)}">${k.chg == null ? "–" : `${k.chg >= 0 ? "+" : ""}${k.chg.toFixed(2)}%`}</text>` : "";
       const item = depth >= 1 && !k.other ? k.xs[0].r.id : null;
-      const hl = SEC.hl != null && k.xs.some(x => x.r.id === SEC.hl) ? ` class="hl"` : "";
+      const hl = SEC.hl != null && k.xs.some(x => secHit(x, SEC.hl)) ? ` class="hl"` : "";
       html += `<g class="tile" data-g="${esc(g.name)}"${depth === 0 ? ` data-k="${esc(k.name)}"` : ""}${item != null ? ` data-open="${item}"` : ""} data-tip="${esc(JSON.stringify([k.name, k.v, k.chg, k.xs.length]))}" tabindex="0"><rect${hl} x="${k.x}" y="${k.y}" width="${Math.max(0, k.w)}" height="${Math.max(0, k.h)}" fill="${secColor(k.chg)}"/>${label}</g>`;
     }
   }
   svg.innerHTML = html;
 }
-const SEC_COLS = [["name", "Item"], ["price", "Price"], ["cap", "Mkt value"], ["vol", "Traded/day"], ["sold", "Sold/day"], ["hour", "Sold/h"], ["chg", "Δ"], ["thru", "Sell-thru"]];
+const SEC_COLS = [["name", "Category / item"], ["price", "Price"], ["cap", "Mkt value"], ["vol", "Traded/day"], ["sold", "Sold/day"], ["hour", "Sold/h"], ["chg", "Δ"], ["thru", "Sell-thru"]];
+// The list is a tree under the map's current path: categories (item class), then subcategories
+// (subclass), then items. Each group row adds up its items: market value, gold traded and units
+// sold are sums, the change is weighted by market value and sell-through by units sold.
+const SEC_ITEMS = 50;   // items shown under an open subcategory before "Show all"
+const secKey = (cls, sub) => sub == null ? `c:${cls}` : `s:${cls}\t${sub}`;
+function secHit(x, key) {
+  if (key == null) return false;
+  if (key.startsWith("i:")) return String(x.r.id) === key.slice(2);
+  const [cls, sub] = key.slice(2).split("\t");
+  return x.cls === cls && (key[0] === "c" || x.sub === sub);
+}
+function secAgg(xs) {
+  let units = 0, cap = 0, sold = 0, vol = 0, wc = 0, ws = 0, wt = 0, ts = 0;
+  for (const x of xs) {
+    units += x.units; cap += x.cap; sold += x.sold; vol += x.vol;
+    if (x.chg != null) { wc += x.chg * x.cap; ws += x.cap; }
+    if (x.thru != null) { wt += x.thru * x.sold; ts += x.sold; }
+  }
+  return { units, cap, sold, vol, hour: sold / 24, price: null, chg: ws ? wc / ws : null, thru: ts ? wt / ts : null };
+}
+function secSort(list) {
+  const k = SEC.sort, dir = SEC.dir, v = x => x[k] ?? -Infinity;
+  return list.sort((a, b) => k === "name" ? dir * a.name.localeCompare(b.name) : v(a) === v(b) ? b.cap - a.cap : dir * (v(a) - v(b)));
+}
+function secCells(x, dash) {
+  return `<td class="num">${x.price == null ? dash : money(Math.round(x.price))}</td><td class="num">${secGold(x.cap)}</td><td class="num">${x.sold ? secGold(x.vol) : dash}</td>
+    <td class="num">${x.sold ? velText(x.sold) : dash}</td><td class="num">${x.sold ? velText(x.hour) : dash}</td><td class="num">${x.chg == null ? dash : chgText(x.chg)}</td>
+    <td class="num">${x.thru == null ? dash : Math.round(x.thru * 100) + "%"}</td>`;
+}
+function secListRows(xs, levels, cls, lv, dash) {
+  if (!levels.length) {
+    const items = secSort(xs.slice()), key = secKey(cls, xs[0]?.sub), all = SEC.more.has(key);
+    const shown = all ? items : items.slice(0, SEC_ITEMS);
+    return shown.map(x => `<tr class="sec-i lv${lv}" data-id="${x.r.id}" data-sec-hl="i:${x.r.id}"><td>${itemCell(x.r)}</td>${secCells(x, dash)}</tr>`).join("") +
+      (items.length > shown.length ? `<tr class="sec-more lv${lv}" data-sec-more="${esc(key)}" tabindex="0"><td colspan="8">Show all ${items.length.toLocaleString()} items</td></tr>` : "");
+  }
+  const field = levels[0], groups = new Map();
+  for (const x of xs) { const g = x[field]; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(x); }
+  const nodes = secSort([...groups].map(([name, gx]) => ({ name, xs: gx, ...secAgg(gx) })));
+  return nodes.map(n => {
+    const c = field === "cls" ? n.name : cls, key = field === "cls" ? secKey(n.name) : secKey(c, n.name), open = SEC.open.has(key);
+    return `<tr class="sec-g lv${lv}${open ? " open" : ""}" data-sec-key="${esc(key)}" data-sec-hl="${esc(key)}"tabindex="0" aria-expanded="${open}"><td><span class="tw" aria-hidden="true">${open ? "▾" : "▸"}</span>${esc(n.name)} <span class="dim">${n.xs.length.toLocaleString()}</span></td>${secCells(n, dash)}</tr>` +
+      (open ? secListRows(n.xs, levels.slice(1), c, lv + 1, dash) : "");
+  }).join("");
+}
 function renderSectors() {
   if (state.view !== "sectors") return;
-  const rs = sectorRows(), { inPath } = secTree(rs);
-  const k = SEC.sort, dir = SEC.dir;
-  const list = inPath.slice().sort((a, b) => k === "name" ? dir * a.name.localeCompare(b.name) : (a[k] ?? -Infinity) === (b[k] ?? -Infinity) ? 0 : dir * ((a[k] ?? -Infinity) - (b[k] ?? -Infinity)));
+  const rs = sectorRows(), { inPath } = secTree(rs), k = SEC.sort, dir = SEC.dir, d = SEC.path.length;
   const t = document.getElementById("sec-table");
   t.tHead.innerHTML = `<tr>${SEC_COLS.map(([key, label]) => `<th class="${key === "name" ? "" : "num"}" data-sec-sort="${key}"${key === k ? ` aria-sort="${dir > 0 ? "ascending" : "descending"}"` : ""}>${key === "chg" ? `${SEC.period} <span class="delta">Δ</span>` : label}${key === k ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
   const dash = `<span class="dim">–</span>`;
-  t.tBodies[0].innerHTML = list.slice(0, SEC.MAX_ROWS).map(x => `<tr data-id="${x.r.id}" data-sec-hl="${x.r.id}"${x.r.id === SEC.hl ? ` class="hl"` : ""}><td>${itemCell(x.r)}</td>
-    <td class="num">${money(Math.round(x.price))}</td><td class="num">${secGold(x.cap)}</td><td class="num">${x.sold ? secGold(x.vol) : dash}</td>
-    <td class="num">${x.sold ? velText(x.sold) : dash}</td><td class="num">${x.sold ? velText(x.hour) : dash}</td><td class="num">${x.chg == null ? dash : chgText(x.chg)}</td>
-    <td class="num">${x.thru == null ? dash : Math.round(x.thru * 100) + "%"}</td></tr>`).join("") || `<tr><td colspan="8" class="dim">No items listed in these houses.</td></tr>`;
-  document.getElementById("sec-count").textContent = `${list.length.toLocaleString()} items · ${secGold(list.reduce((a, x) => a + x.cap, 0))}${list.length > SEC.MAX_ROWS ? ` · top ${SEC.MAX_ROWS} shown` : ""}`;
+  t.tBodies[0].innerHTML = inPath.length ? secListRows(inPath, ["cls", "sub"].slice(d), SEC.path[0], 0, dash) : `<tr><td colspan="8" class="dim">No items listed in these houses.</td></tr>`;
+  const ngroups = new Set(inPath.map(x => d === 0 ? x.cls : x.sub)).size;
+  document.getElementById("sec-count").textContent = `${d < 2 ? `${ngroups.toLocaleString()} ${d === 0 ? "categories" : "subcategories"} · ` : ""}${inPath.length.toLocaleString()} items · ${secGold(inPath.reduce((a, x) => a + x.cap, 0))}`;
   document.getElementById("sec-crumbs").innerHTML = [`<button type="button" class="fk" data-sec-path="0">All sectors</button>`, ...SEC.path.map((p, i) => `<span class="dim">›</span><button type="button" class="fk" data-sec-path="${i + 1}">${esc(p)}</button>`)].join("");
   drawSectors(rs);
 }
@@ -487,13 +528,27 @@ function renderSectors() {
   document.getElementById("sec-crumbs").addEventListener("click", e => { const b = e.target.closest("[data-sec-path]"); if (b) { SEC.path = SEC.path.slice(0, +b.dataset.secPath); SEC.hl = null; renderSectors(); } });
   document.getElementById("sec-table").addEventListener("click", e => {
     const th = e.target.closest("th[data-sec-sort]");
-    if (th) { const key = th.dataset.secSort; SEC.dir = SEC.sort === key ? -SEC.dir : (key === "name" ? 1 : -1); SEC.sort = key; renderSectors(); }
+    if (th) { const key = th.dataset.secSort; SEC.dir = SEC.sort === key ? -SEC.dir : (key === "name" ? 1 : -1); SEC.sort = key; renderSectors(); return; }
+    secToggle(e.target.closest("tr[data-sec-key], tr[data-sec-more]"));
   });
-  // Hovering a row outlines its tile on the map.
+  // Category rows open and close; "Show all" lists every item in a subcategory. Item rows open
+  // the item window (document click handler).
+  function secToggle(tr) {
+    if (!tr) return;
+    if (tr.dataset.secMore) SEC.more.add(tr.dataset.secMore);
+    else { const key = tr.dataset.secKey; SEC.open.has(key) ? SEC.open.delete(key) : SEC.open.add(key); }
+    renderSectors();
+    document.querySelector(`#sec-table tr[data-sec-key="${CSS.escape(tr.dataset.secKey || tr.dataset.secMore)}"]`)?.focus({ preventScroll: true });
+  }
+  document.getElementById("sec-table").addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") { const tr = e.target.closest("tr[data-sec-key], tr[data-sec-more]"); if (tr) { e.preventDefault(); secToggle(tr); } }
+  });
+  // Hovering a row outlines its tiles on the map: a category's or subcategory's tiles, or an item's.
   document.getElementById("sec-table").addEventListener("mouseover", e => {
-    const tr = e.target.closest("tr[data-sec-hl]"), id = tr ? toId(tr.dataset.secHl) : null;
-    if (id !== SEC.hl) { SEC.hl = id; drawSectors(sectorRows()); }
+    const tr = e.target.closest("tr[data-sec-hl]"), key = tr ? tr.dataset.secHl : null;
+    if (key !== SEC.hl) { SEC.hl = key; drawSectors(sectorRows()); }
   });
+  document.getElementById("sec-table").addEventListener("mouseleave", () => { if (SEC.hl != null) { SEC.hl = null; drawSectors(sectorRows()); } });
   document.getElementById("sec-size").onchange = () => drawSectors(sectorRows());
   const per = document.getElementById("sec-period");
   per.value = SEC.period;
