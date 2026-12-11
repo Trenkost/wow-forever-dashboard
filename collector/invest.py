@@ -88,7 +88,7 @@ def daily_series(entry: dict) -> list[tuple[int, float, float]]:
     """[(day, market, units)] oldest first, from daily rollups plus hourly points."""
     days: dict[int, list[float]] = {}
     for d in entry.get("d") or []:
-        days[d[0]] = [d[2], d[3], 1]
+        days[d[0]] = [d[2], d[3], d[4] if len(d) > 4 and d[4] else 1]  # d[4]: hours rolled up
     hourly: dict[int, list[float]] = {}
     for h in entry.get("h") or []:
         acc = hourly.setdefault(h[0] // 24, [0.0, 0.0, 0])
@@ -96,9 +96,9 @@ def daily_series(entry: dict) -> list[tuple[int, float, float]]:
         acc[1] += h[3]
         acc[2] += 1
     for day, (m, q, n) in hourly.items():
-        if day in days:  # a day split between rollup and hourly points: weight by points
-            dm, dq, _ = days[day]
-            days[day] = [(dm + m) / (1 + n), (dq + q) / (1 + n), 1]
+        if day in days:  # a day split between rollup and hourly points: weight by hours
+            dm, dq, w = days[day]
+            days[day] = [(dm * w + m) / (w + n), (dq * w + q) / (w + n), 1]
         else:
             days[day] = [m / n, q / n, 1]
     return [(d, v[0], v[1]) for d, v in sorted(days.items()) if v[0] > 0]

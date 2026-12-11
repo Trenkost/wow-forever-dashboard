@@ -286,7 +286,7 @@ def load_published(base_url: str | None) -> dict:
     Any failure other than "the site has no data yet" aborts the run, so a
     transient error can never wipe the stored history.
     """
-    state = {"meta": {}, "items": {}, "missing": {}, "tooltips": {}, "history": {i: {} for i in range(SHARDS)},
+    state = {"meta": {}, "items": {}, "missing": {}, "tooltips": {}, "vendor": {}, "history": {i: {} for i in range(SHARDS)},
              "variants": {}, "vhistory": {i: {} for i in range(SHARDS)}}
     if not base_url:
         print("No published site URL given; starting with empty history.")
@@ -308,6 +308,11 @@ def load_published(base_url: str | None) -> dict:
     state["missing"] = fetch("items_missing.json")
     try:  # added later than the rest: a site without it starts empty
         state["tooltips"] = fetch("tooltips.json")
+    except HTTPError as e:
+        if e.status != 404:
+            raise
+    try:  # vendor sell prices (vendor.py), added later: a site without them starts from the seed
+        state["vendor"] = fetch("vendor.json")
     except HTTPError as e:
         if e.status != 404:
             raise
@@ -572,8 +577,8 @@ def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: in
                     i.e. the average sale price weighted by volume sold, leaving out any
                     day whose average is over PRICE_SANITY (3x) the listing value
     market value  = w * sale average + (1 - w) * listing value, w = sold / (sold + 20)
-    So an item with no recent sales keeps its listing value, 20 units sold in a week
-    makes it half and half, and 180 sold makes it 90% what buyers actually paid.
+    So an item with fewer than 3 sales in 7 days keeps its listing value, 20 units sold
+    in a week makes it half and half, and 180 sold makes it 90% what buyers actually paid.
     Each stats row becomes [min, market, median, units, listings, listing_value, sale_avg, sold_7d]
     plus a 9th field, the source of the sales part ("wa" or "tsm"), while the house has too
     little of our own tracking and an outside seed stands in (sales_seed.py).
@@ -605,7 +610,9 @@ def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: in
             else:
                 price = None
             sold, sale_avg, src = int(round(sd[1] * SALES_DAYS)), price, sd[5]
-        if sale_avg and sold:
+        # Our own sales count only from OWN_PRICE_MIN_SALES on (as on the page): one or two
+        # odd sales (a cheap stack bought out, a misread gear listing) shouldn't move it.
+        if sale_avg and sold and (src or sold >= OWN_PRICE_MIN_SALES):
             w = sold / (sold + SALES_WEIGHT_UNITS)
             s[1] = int(round(w * sale_avg + (1 - w) * listing))
         s[5:] = [listing, sale_avg, sold] + ([src] if src else [])
@@ -756,6 +763,8 @@ def main() -> int:
                     help="seed daily history from Umbral Market's 90-day house history")
     ap.add_argument("--max-umbral-tooltips", type=int, default=int(os.environ.get("MAX_UMBRAL_TOOLTIPS", "500")),
                     help="full tooltips per run from Umbral Market for items Blizzard lacks")
+    ap.add_argument("--max-vendor-prices", type=int, default=int(os.environ.get("MAX_VENDOR_PRICES", "250")),
+                    help="vendor sell prices per run from Umbral Market's tooltips (for deposits)")
     ap.add_argument("--refresh-retail", action="store_true", default=os.environ.get("REFRESH_RETAIL") == "true",
                     help="fetch retail launch history from Undermine Exchange again")
     ap.add_argument("--listings-cache", default=os.environ.get("LISTINGS_CACHE"),
@@ -1193,10 +1202,31 @@ def main() -> int:
             lambda e, hrs: sales_seed.effective(e, hrs, today)))
     except Exception as e:
         print(f"Liquidity failed: {e}", file=sys.stderr)
+    # Vendor sell prices, which set auction deposits (vendor.py). An extra: never stops the update.
+    import vendor
+    prices = vendor.with_seed(state.get("vendor"))
+    if not args.no_fallback and args.max_vendor_prices > 0:
+        def tip(i):
+            body, _ = http_get(f"{UMBRAL_API}/item/{i}/tooltip", {"User-Agent": USER_AGENT}, retries=1, timeout=30)
+            return json.loads(body)
+        try:
+            got = vendor.fill(prices, vendor.todo(prices, latest.get("items") or {}, args.max_vendor_prices),
+                              tip, time.sleep, UMBRAL_TIP_DELAY)
+            print(f"Vendor prices: {got} added, {len(prices)} known.")
+        except Exception as e:
+            print(f"Vendor prices stopped: {e}", file=sys.stderr)
+    write_json(out / "vendor.json", prices)
+
     if spreads_by_house:
         try:
             import spreads
-            write_json(out / "spreads.json", spreads.build(spreads_by_house, house_ids, hour))
+            dips = None
+            try:  # dips under the usual lowest buyout (dips.py), from the history just updated
+                import dips as dips_mod
+                dips = dips_mod.build(history, house_ids, hour // 24)
+            except Exception as e:
+                print(f"Dips failed: {e}", file=sys.stderr)
+            write_json(out / "spreads.json", spreads.build(spreads_by_house, house_ids, hour, dips))
         except Exception as e:
             print(f"Spreads failed: {e}", file=sys.stderr)
     if ladders_by_house:

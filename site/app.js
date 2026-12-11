@@ -29,7 +29,7 @@ async function getJSON(path) {
 async function load() {
   const status = document.getElementById("status");
   try {
-    const [meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads, gapLad] = await Promise.all([
+    const [meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads, gapLad, vendor] = await Promise.all([
       getJSON("data/meta.json"), getJSON("data/latest.json"), getJSON("data/items.json"),
       getJSON("data/trends.json").catch(() => null), // optional: written by newer collector runs
       getJSON("data/invest.json").catch(() => null),  // optional: investment signals
@@ -39,7 +39,9 @@ async function load() {
       getJSON("data/liquidity.json").catch(() => null),  // optional: sold per day and sell-through per house
       getJSON("data/spreads.json").catch(() => null),  // optional: same-house undercuts and gear bids
       getJSON("data/gaps.json").catch(() => null),  // optional: cheap listings per house, for "how many to buy"
+      getJSON("data/vendor.json").catch(() => null),  // optional: vendor sell prices, for deposits
     ]);
+    state.vendor = vendor || {};
     state.spreads = spreads;
     state.gapLad = gapLad;
     state.variants = variants;
@@ -318,7 +320,7 @@ function sameHouseFlips() {
   const map = new Map();
   for (const [hid, d] of Object.entries(state.spreads?.items || {})) {
     const set = new Set();
-    for (const row of [...(d?.under || []), ...(d?.bids || [])]) { const id = toId(row[0]); set.add(id); set.add(baseOf(id)); }
+    for (const row of [...(d?.under || []), ...(d?.bids || []), ...(d?.dips || [])]) { const id = toId(row[0]); set.add(id); set.add(baseOf(id)); }
     map.set(+hid, set);
   }
   state.flipSets = { src: state.spreads, map };
@@ -1191,7 +1193,18 @@ function renderGaps() {
 // ---------- same-house flips (collector/spreads.py) ----------
 // under: buy the layer of listings priced 15%+ under market value, relist just under the next listing (never above market).
 // bid:   bid on gear with under 2 h left when the next bid is 20%+ under market value, then relist at market.
-// Both are weighted like faction gaps, with the same house's sales: profit each × units a day × sell-through.
+// dip:   the lowest buyout is 25%+ under its usual (median daily low of the last 7 days): buy that layer, relist at the usual.
+// Every kind pays for the deposits lost relisting: with sell-through t, (1 − t) ÷ t listings fail before one sells,
+// each losing a 24-hour deposit (a share of the vendor price). Profit / day = profit each after that × units a day.
+const SPIKE_WEEK = 300;   // 7-day change in tenths of a percent: +30% in a week mostly fell back in the backtest
+function depositRate(h) { const d = state.spreads?.deposit || {}; return h.cut >= 0.1 ? (d.neutral ?? 3) : (d.faction ?? 0.6); }
+function relistCost(g) {
+  // Expected failed listings before a sale, and the deposits they lose, per unit sold.
+  const v = state.vendor?.[String(baseOf(g.r.id))];
+  if (g.through == null || v == null) return { relists: g.through == null ? null : (1 - Math.max(g.through, 0.01)) / Math.max(g.through, 0.01), dep: null, vendor: v ?? null };
+  const t = Math.min(Math.max(g.through, 0.01), 1), relists = (1 - t) / t;
+  return { relists, dep: Math.round(depositRate(g.s) * v * relists), vendor: v };
+}
 const TIME_LEFT = ["under 30 min", "30 min – 2 h", "2 – 12 h", "12 – 48 h"];
 const TIME_SHORT = ["<30m", "30m–2h", "2–12h", "12–48h"];
 function computeSpreads(houses) {
@@ -1211,25 +1224,39 @@ function computeSpreads(houses) {
       const g = { r: rowById.get(id) ? r : { ...r, id }, s: h, ...f };
       g.soldDay = c ? c[0] : null; g.through = c ? c[1] : null; g.liqSrc = c ? c[2] : null; g.fewN = c?.[2] === "few" ? c[3] : null;
       g.unitsDay = c && c[0] != null ? Math.min(share * c[0], g.units) : 0;
-      g.perDay = g.profit * g.unitsDay * (g.through ?? 0);
+      Object.assign(g, relistCost(g));
+      g.gross = g.profit;
+      if (g.dep != null) g.profit = g.gross - g.dep;
+      g.perDay = g.dep != null ? g.profit * g.unitsDay : g.profit * g.unitsDay * (g.through ?? 0);
       g.margin = g.profit / g.buy;
       // Gear sells one piece at a time, so it only needs a sale a day; stacks need min_sold_day.
       g.minDay = g.gear ? 1 : minDay;
-      g.illiquid = !c || g.through == null || g.through < minThrough || c[0] < g.minDay;
+      const wk = state.trends?.items?.[String(baseOf(id))]?.[3]?.[(state.trends?.houses || []).indexOf(h.id)];
+      g.spiking = g.kind !== "dip" && wk != null && wk >= SPIKE_WEEK;
+      g.weekChg = wk;
+      g.loses = g.profit <= 0;
+      g.illiquid = !c || g.through == null || g.through < minThrough || c[0] < g.minDay || g.loses || g.spiking;
       out.push(g);
     };
     for (const [key, units, cost, relist, profit, listings, comm] of d.under || [])
       add(key, { kind: "under", units, buy: cost, sell: relist, net: Math.round(relist * (1 - h.cut)), profit, listings, gear: !comm });
     for (const [key, next, buyout, market, profit, bucket, qty] of d.bids || [])
       add(key, { kind: "bid", units: qty, buy: next, sell: market, net: Math.round(market * (1 - h.cut)), profit, buyout, bucket, gear: true });
+    for (const [key, units, cost, usual, off, listings] of d.dips || []) {
+      const net = Math.round(usual * (1 - h.cut));
+      if (net > cost) add(key, { kind: "dip", units, buy: cost, sell: usual, net, profit: net - cost, listings, off, gear: false });
+    }
   }
   return out;
 }
 function spreadKind(g, short) {
+  if (g.kind === "dip") return `<span class="call good" title="${esc(`Lowest buyout ${Math.round(-g.off * 100)}% under its usual (median daily low of the last 7 days). ${g.units.toLocaleString()} units in ${g.listings} listing${g.listings === 1 ? "" : "s"} at 25%+ under it. Dips like this were back up within 3 days two times in three.`)}">Dip × ${g.units.toLocaleString()}</span>`;
   if (g.kind === "bid") return `<span class="call warn" title="${esc(`Bid ${moneyText(g.buy)} (about 5% over the current bid). ${TIME_LEFT[g.bucket]} left at the last scan.${g.buyout ? ` Buyout ${moneyText(g.buyout)}.` : " No buyout."}`)}">Bid · ${short ? TIME_SHORT[g.bucket] : TIME_LEFT[g.bucket]}</span>`;
   return `<span class="call good" title="${esc(`${g.units.toLocaleString()} units in ${g.listings} listing${g.listings === 1 ? "" : "s"} at 15%+ under market value`)}">Undercut × ${g.units.toLocaleString()}</span>`;
 }
 function spreadWhy(g) {
+  if (g.loses) return `Loses money once deposits count: ${g.relists == null ? "?" : g.relists.toFixed(1)} listings expected to expire or be pulled per sale, ${moneyText(g.dep)} in deposits against ${moneyText(g.gross)} profit before them.`;
+  if (g.spiking) return `Market value is up ${Math.round(g.weekChg / 10)}% in a week. Items that jumped 30%+ in a week mostly gave it back within days, so the relist price may not hold.`;
   if (g.liqSrc === "few") return `Too few sales yet in ${g.s.name}. ${FEW_TIP(g.fewN)}`;
   if (g.soldDay == null) return `No sales data for this item in ${g.s.name} yet, so there's no telling how fast it sells.`;
   return `Sells ${num1(g.soldDay).replace(/<[^>]+>/g, "")} a day in ${g.s.name} with ${g.through == null ? "unknown" : Math.round(g.through * 100) + "%"} sell-through. Illiquid below ${g.minDay} a day or ${Math.round((state.liq?.min_through ?? 0.5) * 100)}% sell-through.`;
@@ -1265,10 +1292,12 @@ function renderSpreads() {
     <tr data-id="${g.r.id}"${g.illiquid ? ` class="illiquid"` : ""}><td>${itemCell(g.r)}</td>
       <td>${swatch(g.s)}${esc(g.s.name)}</td><td>${spreadKind(g)}</td>
       <td class="num">${money(g.buy)}</td><td class="num" title="${esc(`${moneyText(g.net)} after the ${Math.round(g.s.cut * 100)}% cut`)}">${money(g.sell)}</td>
-      <td class="num ${g.perDay > 0 ? "good" : "dim"}" title="${esc(`${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day × ${g.through == null ? "?" : Math.round(g.through * 100) + "%"} sell-through`)}">${g.perDay > 0 ? money(Math.round(g.perDay)) : "–"}${g.illiquid ? ` <span class="call bad" title="${esc(spreadWhy(g))}">Illiquid</span>` : ""}</td>
-      <td class="num">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g)}
+      <td class="num ${g.perDay > 0 ? "good" : "dim"}" title="${esc(g.dep != null ? `${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day` : `${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day × ${g.through == null ? "?" : Math.round(g.through * 100) + "%"} sell-through (no vendor price yet, so no deposits)`)}">${g.perDay > 0 ? money(Math.round(g.perDay)) : "–"}${g.illiquid ? ` <span class="call bad" title="${esc(spreadWhy(g))}">${g.loses ? "Deposits" : g.spiking ? "Spiking" : "Illiquid"}</span>` : ""}</td>
+      <td class="num" title="${esc(`${moneyText(g.gross)} before deposits`)}">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g)}
+      <td class="num" title="${esc(g.relists == null ? "Needs sell-through" : `Sold by the 3rd listing ${Math.round((1 - Math.pow(1 - Math.min(Math.max(g.through, 0.01), 1), 3)) * 100)}% of the time`)}">${g.relists == null ? `<span class="dim">–</span>` : g.relists.toFixed(1)}</td>
+      <td class="num" title="${esc(g.vendor == null ? "No vendor price yet" : `Vendor price ${moneyText(g.vendor)}; ${Math.round(depositRate(g.s) * 100)}% of it per 24-hour listing in ${g.s.name}`)}">${g.dep == null ? `<span class="dim">–</span>` : g.dep ? money(g.dep) : "0"}</td>
       <td class="tr-act">${logBtn({ type: "buy", item: g.r.id, house: g.s.id, qty: 1, price: g.buy, strat: "flip", note: `Relist at ${moneyText(g.sell)}` })}</td></tr>`).join("") ||
-    `<tr><td colspan="11" class="dim">No same-house flips with these filters right now.</td></tr>`;
+    `<tr><td colspan="13" class="dim">No same-house flips with these filters right now.</td></tr>`;
 }
 
 // ---------- item detail ----------

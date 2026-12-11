@@ -150,5 +150,20 @@ class Consumers(unittest.TestCase):
         self.assertIsNone(invest.demand({}, 5, TODAY))
 
 
+class OwnSalesGate(unittest.TestCase):
+    def test_blend_needs_three_own_sales(self):
+        # Two odd sales at 2s84 against a 1g50 listing: market value stays on the listings.
+        h = empty_history(36)
+        e = h[36 % collect.SHARDS]["36"]["114"] = {"v": [[TODAY, 2, 568] + [0] * 17]}
+        stats = {36: [15000, 15000, 15000, 4, 4]}
+        collect.blend_market(stats, h, 114, TODAY)
+        self.assertEqual(stats[36][1], 15000)
+        self.assertEqual(stats[36][5:], [15000, 284, 2])
+        e["v"] = [[TODAY, 3, 852] + [0] * 17]
+        stats = {36: [15000, 15000, 15000, 4, 4]}
+        collect.blend_market(stats, h, 114, TODAY)
+        self.assertEqual(stats[36][1], round(3 / 23 * 284 + 20 / 23 * 15000))
+
+
 if __name__ == "__main__":
     unittest.main()
