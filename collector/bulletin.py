@@ -279,9 +279,11 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
           "movers": mv_out, "swings": swings[:8], "supply": supply[:8],
           "dips": {"new": dip_new[:8], "open": dip_open[:8], "n_new": len(dip_new), "n_open": len(dip_open)},
           "hotfix": hot}
-    ed["headline"], ed["summary"] = write_up(ed, items, hname, say or Phraser(f"{start}-{end}", end))
+    say = say or Phraser(f"{start}-{end}", end)
+    ed["headline"], ed["summary"] = write_up(ed, items, hname, say)
+    ed["house_stories"] = {str(h): house_stories(ed, h, items, hname, say) for h in hids}
     # Each story's price chart: [[hour, lowest buyout, market value], ...] over the CHART_HOURS to the end.
-    for st in ed["stories"]:
+    for st in ed["stories"] + [st for v in ed["house_stories"].values() for st in v]:
         iid, h = st[2], st[3]
         if iid is None:
             continue
@@ -469,6 +471,33 @@ def write_up(ed: dict, items: dict, hname: dict, say: Phraser) -> tuple[str, lis
     if stories and stories[0][0] >= 0.1:
         return stories[0][2], lines
     return say("quiet"), lines
+
+
+def house_stories(ed: dict, h: int, items: dict, hname: dict, say: Phraser, n: int = 5) -> list:
+    """Up to n stories for one house, strongest first, like ed["stories"]: its biggest movers both
+    ways, its largest supply shift and its new dips."""
+    nm = lambda i: (items.get(str(i)) or [f"Item {i}"])[0]
+    m = ed["movers"].get(str(h)) or {"up": [], "down": []}
+    out = []   # (score, kind, headline, item)
+    for r in m["up"][:2] + m["down"][:2]:
+        up = r[3] > 0
+        kind = ("rise_big" if r[3] >= 0.5 else "rise") if up else ("fall_big" if r[3] <= -0.4 else "fall")
+        out.append((abs(r[3]) * 2, "rise" if up else "fall",
+                    say(kind, f"{h}:{r[0]}", n=nm(r[0]), p=_pct(abs(r[3]), False), h=hname[h]), r[0]))
+    sup = [r for r in ed["supply"] if r[1] == h][:1]
+    for r in sup:
+        ratio = r[3] / max(r[2], 1)
+        out.append((max(ratio, 1 / max(ratio, 0.01)) - 1, "supply", say("supply_up" if r[3] > r[2] else "supply_down",
+                    f"{h}:{r[0]}", n=nm(r[0]), t=_times(r[2], r[3]), h=hname[h]), r[0]))
+    dips = [r for r in ed["dips"]["new"] if r[1] == h]
+    if len(dips) > 1:
+        out.append((0.3 + 0.05 * len(dips), "dips", say("dips", str(h), c=len(dips), n=nm(dips[0][0])), dips[0][0]))
+    seen, res = set(), []
+    for sc, k, t, i in sorted(out, key=lambda x: -x[0]):
+        if i not in seen:
+            seen.add(i)
+            res.append([k, t, i, h])
+    return res[:n]
 
 
 def title_for(name: str, start: int, end: int) -> str:

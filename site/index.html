@@ -6,7 +6,7 @@
   <title>WoW Forever AH Prices</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;600;800&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
   <link rel="stylesheet" href="style.css?v=dev">
 </head>
 <body class="viz-root">
@@ -25,10 +25,9 @@
   <div class="live-banner" id="live-banner" hidden></div>
   <div class="sr-only" id="live-sr" role="status" aria-live="polite"></div>
   <div class="ticker" id="ticker" aria-label="Top sectors by gold traded, with their biggest 24-hour movers"></div>
-  <section id="splash" class="splash" aria-label="Market briefing" hidden></section>
 
   <nav class="tabs" role="tablist" aria-label="Views">
-    <button class="fk" role="tab" data-view="prices" aria-selected="true"><b>F1</b>Prices</button>
+    <button class="fk" role="tab" data-view="prices" aria-selected="false"><b>F1</b>Prices</button>
     <button class="fk" role="tab" data-view="flips" aria-selected="false"><b>F2</b>Flips</button>
     <button class="fk" role="tab" data-view="gaps" aria-selected="false"><b>F3</b>Faction gaps</button>
     <button class="fk" role="tab" data-view="craft" aria-selected="false"><b>F4</b>Crafting</button>
@@ -36,7 +35,7 @@
     <button class="fk" role="tab" data-view="sectors" aria-selected="false"><b>F6</b>Sectors</button>
     <button class="fk" role="tab" data-view="trades" aria-selected="false"><b>F7</b>Trades</button>
     <button class="fk" role="tab" data-view="patch" aria-selected="false"><b>F8</b>Patch notes</button>
-    <button class="fk" role="tab" data-view="news" aria-selected="false"><b>F9</b>News</button>
+    <button class="fk" role="tab" data-view="news" aria-selected="true"><b>F9</b>News</button>
     <span class="spacer"></span>
     <label class="realm" title="Region and ruleset the prices come from">Market <select id="realm"><option>US · Normal</option></select></label>
     <details class="house-pick" id="house-pick"><summary title="Auction houses shown on every tab">Houses <b id="house-sum">All</b></summary><div class="house-menu" id="house-menu" role="group" aria-label="Houses shown"></div></details>
@@ -72,7 +71,7 @@
     </aside>
     </div>
     <div class="col-main">
-      <section id="view-prices" class="view panel">
+      <section id="view-prices" class="view panel" hidden>
         <h2 class="panel-head">Prices · <span id="price-scope">all houses</span> <span id="price-count"></span></h2>
         <details class="filters" id="filters" open>
           <summary>Filters <span id="f-active" class="dim"></span></summary>
@@ -273,12 +272,14 @@
         </div>
         <p class="note" id="pn-sources"></p>
       </section>
-      <section id="view-news" class="view panel" hidden>
-        <h2 class="panel-head">News · market bulletin <span id="nw-asof"></span></h2>
+      <section id="view-news" class="view panel">
+        <h2 class="panel-head">News · market briefing <span id="nw-asof"></span></h2>
         <div class="controls">
           <label>Edition <select id="nw-pick"></select></label>
           <span class="dim" id="nw-sched"></span>
         </div>
+        <section id="splash" class="splash" aria-label="Market briefing" hidden></section>
+        <h3 class="nw-report-h" id="nw-report">Full report</h3>
         <div id="nw-body"><p class="note">Loading…</p></div>
         <details class="table-view"><summary>How the bulletin works</summary>
           <p class="note">Written by the hourly update from this site's own data, by fixed rules (no AI): three editions a day in US Central time, each covering the hours since the one before. <b>Morning</b> at 8 AM (overnight, from 10 PM), <b>Afternoon</b> at 3 PM (from 8 AM) and <b>Evening</b> at 10 PM (from 3 PM). <b>Last 6 hours</b> is rebuilt every hour. The last 14 days of editions are kept.</p>
@@ -326,7 +327,7 @@
       </section>
     </div>
 
-    <aside class="col-side">
+    <aside class="col-side" hidden>
       <section class="panel">
         <h2 class="panel-head">Top flips · same house <span>undercuts · gear bids</span></h2>
         <div id="side-flips"></div>
