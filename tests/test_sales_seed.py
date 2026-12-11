@@ -56,20 +56,18 @@ class Refresh(unittest.TestCase):
                    [12360, 2589], "us", 2, TODAY, http_get, "test", own or {}, log=lambda *a: None, sleep=lambda s: None)
         return calls
 
-    def test_wa_wins_over_tsm_and_blackwater_uses_tsm(self):
+    def test_wa_only_and_tsm_rows_removed(self):
         h = empty_history(12360, 2589)
+        e = h[12360 % collect.SHARDS]["12360"]
+        e["117"] = {"sd": [TODAY, 233.1, 0.837, None, 342108, "tsm"]}  # from before Dec 11
         page = wa_page({"sold_units": 70, "expired_units": 30, "sold_per_day": 10, "sell_through_pct": 70})
         calls = self.run_refresh(h, pages={12360: page})
-        e = h[12360 % collect.SHARDS]["12360"]
-        self.assertEqual(e["114"]["sd"], [TODAY, 10, 0.7, 0.3, 342108, "wa"])
-        self.assertEqual(e["117"]["sd"], [TODAY, 233.1, 0.837, None, 342108, "tsm"])
+        self.assertEqual(e["114"]["sd"], [TODAY, 10, 0.7, 0.3, 300000, "wa"])  # WoWAuctions' own price
+        self.assertNotIn("sd", e["117"])                                        # TSM gone, never re-added
         self.assertTrue(all("pve-forever-us/horde/" in u for u in calls))  # no Blackwater pages
         # Linen had no sales on the page: remembered, so not fetched again today.
         self.assertEqual(h[2589 % collect.SHARDS]["2589"]["114"]["wa_try"], TODAY)
         self.assertEqual(self.run_refresh(h, pages={12360: page}), [])
-        # A later TSM refresh keeps the fresh WoWAuctions row.
-        ss.set_tsm(h, collect.SHARDS, 114, ss.tsm_rows(UMBRAL), TODAY)
-        self.assertEqual(e["114"]["sd"][5], "wa")
 
     def test_skips_houses_with_enough_own_data(self):
         h = empty_history(12360)
@@ -81,7 +79,7 @@ class Refresh(unittest.TestCase):
         h = empty_history(12360, 2589)
         calls = self.run_refresh(h, fail=True)
         self.assertEqual(len(calls), 1)
-        self.assertEqual(h[12360 % collect.SHARDS]["12360"]["114"]["sd"][5], "tsm")
+        self.assertNotIn("sd", h[12360 % collect.SHARDS]["12360"].get("114", {}))
 
 
 class Effective(unittest.TestCase):
@@ -105,6 +103,21 @@ class Consumers(unittest.TestCase):
         collect.blend_market(stats, h, 114, TODAY, own_hours=100)
         self.assertEqual(stats[12360][5:], [100, None, 0])
 
+    def test_blend_market_ignores_far_off_seed_price(self):
+        # Fused Wiring, Horde: listed at ~4g, TSM's US price 13s, our own sales ~2.2g.
+        h = empty_history(7191)
+        e = h[7191 % collect.SHARDS]["7191"]["114"] = {"sd": [TODAY, 858, 0.84, 0.16, 1330, "wa"]}
+        stats = {7191: [39997, 39997, 49590, 69, 11]}
+        collect.blend_market(stats, h, 114, TODAY, own_hours=8)
+        self.assertEqual(stats[7191][1], 39997)          # seed price 30x off: listings only
+        self.assertIsNone(stats[7191][6])
+        e["v"] = [[TODAY, 137, 3020863] + [0] * 17]
+        stats = {7191: [39997, 39997, 49590, 69, 11]}
+        collect.blend_market(stats, h, 114, TODAY, own_hours=8)
+        self.assertEqual(stats[7191][6], 22050)          # our own sale average in this house
+        self.assertEqual(stats[7191][7], 6006)           # volume still from the seed
+        self.assertEqual(collect.own_sale_avg(h, 7191, 114, TODAY), 22050)
+
     def test_sold_per_day_and_market(self):
         h = empty_history(12360, 2589)
         h[12360 % collect.SHARDS]["12360"]["114"] = {"sd": [TODAY, 10, 0.7, 0.3, 200, "wa"]}
@@ -119,6 +132,13 @@ class Consumers(unittest.TestCase):
         self.assertEqual(m["top"][0], [12360, 2000, 10])
         self.assertEqual(m["src"], {"wa": 1, "tsm": 1})
 
+    def test_sold_per_day_own_plus_seed(self):
+        h = empty_history(12360, 2589)
+        h[12360 % collect.SHARDS]["12360"]["114"] = {"sd": [TODAY, 10, 0.7, 0.3, 200, "wa"]}
+        h[2589 % collect.SHARDS]["2589"]["114"] = {"v": [[TODAY, 12] + [0] * 18]}
+        out = collect.sold_per_day(h, {"114": [[TODAY, 8]]}, [114], TODAY)
+        self.assertEqual(out[114], {12360: 10, 2589: 36.0})  # own 12 in 8 h, plus WoWAuctions
+
     def test_demand_from_seed(self):
         e = {"sd": [TODAY, 10, 0.7, 0.3, 200, "wa"]}
         d = invest.demand(e, 5, TODAY)
@@ -126,35 +146,6 @@ class Consumers(unittest.TestCase):
         thin = invest.demand({"sd": [TODAY, 10, 0.3, 0.6, 200, "wa"]}, 5, TODAY)
         self.assertEqual(thin["kind"], "thin")
         self.assertIsNone(invest.demand({}, 5, TODAY))
-
-
-
-class SplitTsm(unittest.TestCase):
-    def entry(self, sold_h, sold_b, src_b="tsm"):
-        v = lambda n: [[100, n] + [0] * 18]
-        return {"114": {"v": v(sold_h), "sd": [100, 188.0, 0.8, None, 5000, "tsm"]},
-                "117": {"v": v(sold_b), "sd": [100, 188.0, 0.8, None, 5000, src_b]}}
-
-    def test_split_by_own_share_and_rerun(self):
-        hist = {0: {"15409": self.entry(90, 10)}}
-        self.assertEqual(ss.split_tsm(hist, [114, 117], 100), 1)
-        h, b = hist[0]["15409"]["114"]["sd"], hist[0]["15409"]["117"]["sd"]
-        self.assertEqual((h[1], b[1]), (338.4, 37.6))   # 188 x 2 houses x 90% / 10%
-        self.assertEqual((h[6], b[6]), (188.0, 188.0))  # region figure kept
-        ss.split_tsm(hist, [114, 117], 100)              # hourly rerun: no compounding
-        self.assertEqual(hist[0]["15409"]["117"]["sd"][1], 37.6)
-
-    def test_too_few_own_sales_keeps_region_figure(self):
-        hist = {0: {"15409": self.entry(3, 1)}}
-        hist[0]["15409"]["117"]["sd"] += [99.0]          # split earlier; now under the minimum
-        self.assertEqual(ss.split_tsm(hist, [114, 117], 100), 0)
-        self.assertEqual(hist[0]["15409"]["117"]["sd"], [100, 99.0, 0.8, None, 5000, "tsm"])
-
-    def test_wa_rows_untouched(self):
-        hist = {0: {"2589": self.entry(50, 50, src_b="wa")}}
-        ss.split_tsm(hist, [114, 117], 100)
-        self.assertEqual(hist[0]["2589"]["117"]["sd"], [100, 188.0, 0.8, None, 5000, "wa"])
-        self.assertEqual(hist[0]["2589"]["114"]["sd"][1], 188.0)  # 188 x 2 x 50%
 
 
 if __name__ == "__main__":
