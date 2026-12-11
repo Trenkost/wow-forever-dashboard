@@ -100,6 +100,18 @@ function trValue(h) {
   return { r, opts, best };
 }
 
+// Portfolio basis: value holdings at market value or at lowest buyout (Portfolio toggle, saved). Each
+// holding is valued in the house shown where that price, after its cut, is highest. Position P/L alerts
+// use the same basis.
+TR.basis = localStorage.getItem("portBasis") === "low" ? "low" : "mkt";
+const TR_BASIS_NAME = { mkt: "market value", low: "lowest buyout" };
+function trEach(v, basis = TR.basis) {
+  if (!v) return null;
+  if (basis === "mkt") return { h: v.best.h, each: v.best.mkt, o: v.best };
+  const o = v.opts.slice().sort((a, b) => b.low - a.low)[0];
+  return { h: o.h, each: o.low, o };
+}
+
 const TR_PERIODS = { all: ["All time", Infinity], "30d": ["30 days", 30], "7d": ["7 days", 7], "1d": ["24 hours", 1] };
 const trInPeriod = t => TR.period === "all" || t >= Date.now() - TR_PERIODS[TR.period][1] * 86400e3;
 const trSigned = (c, cls = true) => {
@@ -232,30 +244,41 @@ function renderPortfolio() {
   side.hidden = !TR.list.length;
   if (wasHidden !== side.hidden && typeof foldLeft === "function") foldLeft();
   if (side.hidden) return;
-  const rows = held.map(h => ({ ...h, v: trValue(h) }));
+  const basis = TR.basis, other = basis === "mkt" ? "low" : "mkt", bName = TR_BASIS_NAME[basis];
+  const rows = held.map(h => { const v = trValue(h); return { ...h, v, e: trEach(v), x: trEach(v, other) }; });
   const priced = rows.filter(h => h.v);
   const cost = rows.reduce((a, h) => a + h.cost, 0), pCost = priced.reduce((a, h) => a + h.cost, 0);
-  const mkt = priced.reduce((a, h) => a + h.qty * h.v.best.mkt, 0), low = priced.reduce((a, h) => a + h.qty * h.v.best.low, 0);
+  const worth = priced.reduce((a, h) => a + h.qty * h.e.each, 0), worthX = priced.reduce((a, h) => a + h.qty * h.x.each, 0);
   const realized = events.reduce((a, e) => a + e.proceeds - e.cost - e.dep, 0);
   const unpriced = rows.length - priced.length;
   document.getElementById("port-count").textContent = rows.length ? String(rows.length) : "";
   document.getElementById("port-sum").innerHTML = rows.length ? `
-    <div class="port-pl" title="Worth now at market value after the AH cut, minus what it cost${unpriced ? `. Leaves out ${unpriced} item${unpriced === 1 ? "" : "s"} not listed in the houses shown` : ""}"><span class="dim">Unrealized</span><b>${trSigned(mkt - pCost)}</b>${trPct(pCost ? mkt / pCost - 1 : null)}</div>
+    <div class="port-basis" role="group" aria-label="Value holdings at"><span class="dim">Value at</span>
+      <button type="button" class="fk tr-mini" data-port-basis="mkt" aria-pressed="${basis === "mkt"}" title="Market value in the best house shown, after its cut">Market value</button>
+      <button type="button" class="fk tr-mini" data-port-basis="low" aria-pressed="${basis === "low"}" title="Lowest buyout in the best house shown, after its cut: what undercutting today would fetch">Lowest buyout</button></div>
+    <div class="port-pl" title="Worth now at ${bName} after the AH cut, minus what it cost${unpriced ? `. Leaves out ${unpriced} item${unpriced === 1 ? "" : "s"} not listed in the houses shown` : ""}"><span class="dim">Unrealized</span><b>${trSigned(worth - pCost)}</b>${trPct(pCost ? worth / pCost - 1 : null)}</div>
     <div title="What you paid for everything you still hold"><span class="dim">Cost</span><b>${money(Math.round(cost))}</b></div>
-    <div title="At market value in the best house shown, after its cut"><span class="dim">Worth now</span><b>${money(Math.round(mkt))}</b></div>
-    <div title="If you sold everything at the lowest buyout in that house, after its cut"><span class="dim">At lowest</span><b>${trSigned(low - pCost)}</b></div>
+    <div title="At ${bName} in the best house shown, after its cut"><span class="dim">Worth now</span><b>${money(Math.round(worth))}</b></div>
+    <div title="Unrealized if valued at ${TR_BASIS_NAME[other]} instead"><span class="dim">At ${other === "low" ? "lowest" : "market"}</span><b>${trSigned(worthX - pCost)}</b></div>
     <div title="Profit already taken from sales, all time"><span class="dim">Realized</span><b>${trSigned(realized)}</b></div>` : "";
   const table = document.getElementById("port-table");
-  table.tHead.innerHTML = rows.length ? `<tr><th>Item</th><th class="num" title="What it would fetch now at market value after the AH cut, in the best house shown (per unit below; hover for each house)">Worth</th><th class="num" title="Gain or loss against what you paid">P/L</th></tr>` : "";
+  table.tHead.innerHTML = rows.length ? `<tr><th>Item</th><th class="num" title="What it would fetch now at ${bName} after the AH cut, in the best house shown (per unit below; hover for each house)">Worth</th><th class="num" title="Gain or loss against what you paid, at ${bName}">P/L</th></tr>` : "";
   table.tBodies[0].innerHTML = rows.sort((a, b) => b.cost - a.cost).map(h => {
-    const v = h.v, avg = h.cost / h.qty;
+    const v = h.v, e = h.e, avg = h.cost / h.qty;
     const tip = v ? v.opts.map(o => `${o.h.name}: market ${moneyText(o.mktRaw)}, lowest ${moneyText(o.lowRaw)}; after ${Math.round(o.h.cut * 100)}% cut ${moneyText(Math.round(o.mkt))} / ${moneyText(Math.round(o.low))} each`).join("\n") : "Not listed in the houses shown";
     return `<tr data-id="${h.item}" class="${alRingCls(h.item).trim()}"><td><span class="port-item">${alBell(h.item, h.name)}${trItemCell(h.item, h.name)}</span><span class="low-sub">${h.qty.toLocaleString()} × ${money(Math.round(avg))}</span></td>
-      <td class="num" title="${esc(tip)}">${v ? `${money(Math.round(h.qty * v.best.mkt))}<span class="low-sub">${money(Math.round(v.best.mkt))}</span>` : `<span class="dim">not listed</span>`}</td>
-      <td class="num">${v ? `${trSigned(h.qty * v.best.mkt - h.cost)}<span class="low-sub">${trPct(v.best.mkt / avg - 1)}</span>` : `<span class="dim">–</span>`}</td></tr>`;
+      <td class="num" title="${esc(tip)}">${v ? `${money(Math.round(h.qty * e.each))}<span class="low-sub">${money(Math.round(e.each))}</span>` : `<span class="dim">not listed</span>`}</td>
+      <td class="num">${v ? `${trSigned(h.qty * e.each - h.cost)}<span class="low-sub">${trPct(e.each / avg - 1)}</span>` : `<span class="dim">–</span>`}</td></tr>`;
   }).join("") || `<tr><td class="dim" colspan="3">No open positions. Buys you log in F7 show up here until you sell them.</td></tr>`;
   alMarks();
 }
+document.getElementById("port-sum")?.addEventListener("click", e => {
+  const b = e.target.closest("[data-port-basis]");
+  if (!b || b.dataset.portBasis === TR.basis) return;
+  TR.basis = b.dataset.portBasis; localStorage.setItem("portBasis", TR.basis);
+  renderPortfolio();
+  if (typeof alCheck === "function") alCheck();  // Position P/L alerts read the same number
+});
 
 // ---------- log a trade (form) ----------
 function trDialog() { return document.getElementById("trade-dlg"); }

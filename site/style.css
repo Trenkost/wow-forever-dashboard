@@ -622,6 +622,8 @@ label[title], .panel-head[title] { cursor: help; }
 .port-sum b { font-size: 13px; white-space: nowrap; }
 .port-sum .port-pl { grid-column: span 2; flex-direction: row; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .port-sum .port-pl b { font-size: 15px; }
+.port-sum .port-basis { grid-column: span 2; flex-direction: row; align-items: center; gap: 6px; flex-wrap: wrap; }
+.port-basis .tr-mini[aria-pressed="true"] { background: var(--amber); color: #000; border-color: var(--amber); }
 #port-table { width: 100%; table-layout: fixed; }
 #port-table td, #port-table th { padding-left: 6px; padding-right: 6px; }
 #port-table th:nth-child(2) { width: 96px; }
