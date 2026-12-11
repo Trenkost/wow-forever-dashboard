@@ -238,7 +238,26 @@ function initRealm() {
     ". Only this one is collected right now.";
   const status = document.getElementById("status"), t = state.latest.updatedAt || state.meta.updatedAt;
   status.innerHTML = state.allHouses.map(h => `<span class="h" title="${esc(houseTitle(h))}">${swatch(h)}${esc(houseSource(h))} <span class="dim">#${h.id}</span></span>`).join("") +
-    `<span class="dim">UPDATED ${t ? timeAgo(t).toUpperCase() : "UNKNOWN"}</span>`;
+    `<span class="fresh">${freshText(t)}</span>`;
+}
+// Two clocks: when our update last ran (every run resets it, deploy-only runs too), and when
+// Blizzard took the auction snapshot the prices come from (each house's Last-Modified). One time
+// when the houses agree within 10 minutes, else one per house; ⚠ when a snapshot is over 2 hours old.
+const STALE_SNAPSHOT = 2 * 3600;
+function freshText(t) {
+  const now = Date.now() / 1000;
+  const snaps = (state.meta.houses || []).map(h => ({ h, t: Date.parse(h.lastModified || "") / 1000 })).filter(x => x.t > 0);
+  const hhmm = sec => new Date(sec * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const run = `<span class="dim" title="When our hourly update last ran. Every run resets this, even one that found no new Blizzard data.">UPDATED ${t ? timeAgo(t).toUpperCase() : "UNKNOWN"}</span>`;
+  if (!snaps.length) return run;
+  const old = snaps.filter(x => now - x.t > STALE_SNAPSHOT);
+  const tip = `Blizzard's auction snapshot each house's prices come from:\n` +
+    snaps.map(x => `${x.h.name}: ${new Date(x.t * 1000).toLocaleString()} (${timeAgo(x.t)})`).join("\n") +
+    (old.length ? `\n\nOver 2 hours old: Blizzard hasn't published a newer snapshot for ${old.map(x => x.h.name).join(", ")}.` : "");
+  const ts = snaps.map(x => x.t), same = Math.max(...ts) - Math.min(...ts) <= 600;
+  const body = same ? `PRICES FROM ${hhmm(Math.max(...ts))} SNAPSHOT`.toUpperCase()
+    : "PRICES " + snaps.map(x => `${x.h.name[0]} ${hhmm(x.t)}`).join(" · ").toUpperCase();
+  return `${run}<span class="${old.length ? "warn-stale" : "dim"}" title="${esc(tip)}">${old.length ? "⚠ " : ""}${body}</span>`;
 }
 // The chosen houses become state.houses on every tab and panel, and rows hide prices from the others.
 // The item window keeps its own per-line toggles on top of this.
@@ -542,7 +561,7 @@ function renderMovers() {
 // (liquidity.json, last 7 days). A coloured rule and tint mark where each house starts.
 const PRICE_COLS = 5;
 // What "market value" means, for every hover note that explains it. It is not the cheapest listing.
-const MV_NOTE = "Market value is not the cheapest listing. blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales. The sale price is this house's own (our snapshots, or WoWAuctions for tracked items early on); an outside price more than 3x from the listings is ignored. Lowest buyout: the cheapest single unit listed now.";
+const MV_NOTE = "Market value is not the cheapest listing. It blends what buyers paid with what is listed now. Sales part: the average price per unit sold over the last 7 days (weighted by units sold). Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Weight on sales = units sold ÷ (units sold + 20): no recent sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales. The sale price is this house's own (our snapshots, or WoWAuctions for tracked items early on); an outside price more than 3x from the listings is ignored. Lowest buyout: the cheapest single unit listed now.";
 const METRIC_NAMES = ["Lowest buyout", "Market value", "Median"];
 const hg = (h, first, cls = "num") => `class="${cls} hg${first ? " hg0" : ""}" style="--hc:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"`;
 const velText = v => v >= 100 ? Math.round(v).toLocaleString() : v >= 1 ? v.toFixed(1) : v > 0 ? v.toFixed(2) : "0";
@@ -1208,13 +1227,14 @@ async function openDetail(id) {
       <section class="panel">
         <h3 class="panel-head" title="${esc(MV_NOTE)} Daily points (All range) average that day's hourly values.">Market value and lowest buyout by house <span>hover for values · ⓘ</span></h3>
         <div class="chart-controls">
-          <div class="legend" role="group" aria-label="Show houses">${state.houses.map(h => `<button class="toggle" data-series="${h.id}" aria-pressed="${!state.chartHidden.has(String(h.id))}" title="${esc(houseTitle(h))}"><i style="border-color:${HOUSE_STYLE[h.name]?.color};${HOUSE_STYLE[h.name]?.dash ? "border-top-style:dashed" : ""}"></i>${esc(h.name)}</button>`).join("")}${classicRef(id).length ? `<button class="toggle" data-series="classic" aria-pressed="${!state.chartHidden.has("classic")}"><i class="classic-key"></i>Classic</button>` : ""}</div>
+          <div class="legend" role="group" aria-label="Show houses">${state.houses.map(h => `<button class="toggle" data-series="${h.id}" aria-pressed="${!state.chartHidden.has(String(h.id))}" title="${esc(houseTitle(h))}"><i style="border-color:${HOUSE_STYLE[h.name]?.color}"></i>${esc(h.name)}</button>`).join("")}${classicRef(id).length ? `<button class="toggle" data-series="classic" aria-pressed="${!state.chartHidden.has("classic")}"><i class="classic-key"></i>Classic</button>` : ""}</div>
           <div class="seg" role="group" aria-label="Range">${["1d", "7d", "14d", "All"].map((k, i) => `<button class="fk" data-range="${k}" aria-pressed="${i === 1}">${k}</button>`).join("")}</div>
         </div>
+        <div class="line-key" aria-label="Line key"><span><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke-width="2" stroke-dasharray="7 5"/></svg>Market value</span><span><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke-width="1.75"/></svg>Lowest buyout</span><span><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke-width="1.5" stroke-dasharray="1 4" stroke-linecap="round"/></svg>Highest bid</span><span class="dim">Colour = house</span></div>
         <div class="chart-controls pane-controls">
           <div class="legend" role="group" aria-label="Extra panes">
             <button class="toggle" data-pane="volume" aria-pressed="${!!state.chartPanes.volume}" title="Bars under the price lines: units listed at each scan, stacked by house"><i class="vol-key"></i>Volume</button>
-<button class="toggle" data-pane="low" aria-pressed="${!!state.chartPanes.low}" title="Thin lines: the cheapest single unit listed in each house at each scan. The thick lines are market value, which blends recent sale prices with the cheapest 15% of listings."><i class="low-key"></i>Lowest buyout</button>
+<button class="toggle" data-pane="low" aria-pressed="${!!state.chartPanes.low}" title="Solid lines: the cheapest single unit listed in each house at each scan. Dashed lines are market value, which blends recent sale prices with the cheapest 15% of listings."><i class="low-key"></i>Lowest buyout</button>
             <button class="toggle" data-pane="bids" aria-pressed="${!!state.chartPanes.bids}" title="Dotted lines with dots: the highest current bid on this item's auctions in each house, each hourly scan. A bid is on one seller's auction (gear only); there are no buy orders."><i class="bid-key"></i>Bids</button>
             <button class="toggle" data-pane="rsi" aria-pressed="${!!state.chartPanes.rsi}" title="Relative Strength Index, 14 points: average gains vs average losses in market value, 0 to 100. Above 70 the price has risen fast (overbought), below 30 it has fallen fast (oversold)"><i class="rsi-key"></i>RSI 14</button>
           </div>
@@ -1261,13 +1281,20 @@ async function openDetail(id) {
   document.getElementById("velocity").innerHTML = velocityPanel(hist);
   document.getElementById("listings").innerHTML = listingsPanel(hist, r);
   initItemHeat(hist, r);
-  let range = "7d";
+  // range: "1d" | "7d" | "14d" | "All", or { t0, t1 } after a drag to zoom. Double-click or Reset zoom
+  // goes back to the last range button; a range button clears the zoom.
+  let range = "7d", preset = "7d";
   const draw = () => drawChart(hist, range);
+  const press = k => body.querySelectorAll("[data-range]").forEach(x => x.setAttribute("aria-pressed", x.dataset.range === k));
   body.querySelectorAll("[data-range]").forEach(b => b.onclick = () => {
-    body.querySelectorAll("[data-range]").forEach(x => x.setAttribute("aria-pressed", x === b));
-    range = b.dataset.range;
+    range = preset = b.dataset.range;
+    press(range);
     draw();
   });
+  state.zoomChart = (t0, t1) => {
+    if (t0 == null) { range = preset; press(preset); } else { range = { t0, t1 }; press(null); }
+    draw();
+  };
   state.redrawDetail = draw;  // used by the house toggles (handled in the document click listener)
   draw();
 }
@@ -1508,6 +1535,7 @@ function flipCalc(r) {
 function seriesFor(hist, range) {
   const now = Date.now() / 1000;
   const span = { "1d": 86400, "7d": 7 * 86400, "14d": 14 * 86400 }[range];
+  const zoom = typeof range === "object" ? range : null;
   return state.houses.map(h => {
     const e = hist[h.id] || { h: [], d: [] };
     const hourly = e.h.map(p => ({ t: p[0] * 3600, min: p[1], mkt: p[2], qty: p[3] }));
@@ -1516,7 +1544,13 @@ function seriesFor(hist, range) {
     const daily = e.d.map(p => ({ t: p[0] * 86400 + 43200, min: p[1], mkt: p[2], qty: p[3], daily: true }))
       .filter(p => p.t < firstHour);
     let pts = daily.concat(hourly);
-    if (span) {
+    if (zoom) {
+      // Zoomed: the points inside, plus one either side so the lines run to both edges.
+      const before = pts.filter(p => p.t < zoom.t0), after = pts.filter(p => p.t > zoom.t1);
+      pts = pts.filter(p => p.t >= zoom.t0 && p.t <= zoom.t1);
+      if (before.length) pts.unshift({ ...before[before.length - 1], lead: true });
+      if (after.length) pts.push({ ...after[0], lead: true });
+    } else if (span) {
       // Keep the last point before the window as a lead-in, so the line enters from the left edge.
       const before = pts.filter(p => p.t <= now - span);
       pts = pts.filter(p => p.t > now - span);
@@ -1572,8 +1606,9 @@ function drawChart(hist, range) {
   const vT = pB + 16, vB = panes.volume ? vT + 64 : pB;               // volume pane
   const rT = vB + 16, rB = panes.rsi ? rT + 76 : vB;                  // RSI pane
   const bottom = rB, H = bottom + m.b;
-  const t1 = Math.max(...withLead.map(p => p.t), span ? Date.now() / 1000 : -Infinity);
-  const t0 = span ? t1 - span : Math.min(...all.map(p => p.t));
+  const zoom = typeof range === "object" ? range : null;
+  const t1 = zoom ? zoom.t1 : Math.max(...withLead.map(p => p.t), span ? Date.now() / 1000 : -Infinity);
+  const t0 = zoom ? zoom.t0 : span ? t1 - span : Math.min(...all.map(p => p.t));
   // Prices sit far from zero, so the axis spans the data (padded) with round steps instead of starting at 0.
   // Classic on the same day after its own launch, placed on Forever's timeline.
   const ref = state.chartHidden.has("classic") ? [] : classicRef(state.detailId).filter(p => p.t >= t0 - 86400 && p.t <= t1 + 86400);
@@ -1617,19 +1652,20 @@ function drawChart(hist, range) {
       d += `${prev && joined(prev, p) ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.mkt).toFixed(1)}`;
       prev = p;
     }
-    svg += `<path clip-path="url(#plot-clip)" d="${d}" fill="none" stroke="${st.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" ${st.dash ? `stroke-dasharray="${st.dash}"` : ""}/>`;
+    // Market value: dashed, in the house colour (solid lines are lowest buyout, dotted are bids).
+    svg += `<path class="mkt-line" clip-path="url(#plot-clip)" d="${d}" fill="none" stroke="${st.color}" stroke-width="2" stroke-linejoin="round" stroke-dasharray="7 5"/>`;
     const last = s.pts[s.pts.length - 1];
     if (s.pts.length === 1 || s.pts.every(p => p === last)) svg += `<circle cx="${x(last.t)}" cy="${y(last.mkt)}" r="4" fill="${st.color}"/>`;
-    ends.push({ y: y(last.mkt), x: x(last.t), name: s.house.name });
+    ends.push({ y: y(last.mkt), x: x(last.t), name: `${s.house.name[0]} mkt` });
   }
-  // Lowest buyout per house: thin, faint lines in the house colour, under the market value line.
+  // Lowest buyout per house: solid lines in the house colour.
   if (panes.low) for (const s of series) {
     const pts = s.pts.filter(p => p.min > 0);
     if (!pts.some(p => !p.lead)) continue;
     const st = HOUSE_STYLE[s.house.name] || { color: "var(--accent)" };
     let d = "", prev = null;
     for (const p of pts) { d += `${prev && joined(prev, p) ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.min).toFixed(1)}`; prev = p; }
-    svg += `<path class="low-line" clip-path="url(#plot-clip)" d="${d}" fill="none" stroke="${st.color}" stroke-width="1.25" stroke-opacity=".6" stroke-linejoin="round"/>`;
+    svg += `<path class="low-line" clip-path="url(#plot-clip)" d="${d}" fill="none" stroke="${st.color}" stroke-width="1.75" stroke-linejoin="round"/>`;
     const last = pts[pts.length - 1];
     ends.push({ y: y(last.min), x: x(last.t), name: `${s.house.name[0]} low` });
   }
@@ -1716,7 +1752,10 @@ function drawChart(hist, range) {
   for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
   svg += ends.map(e => `<text x="${W - m.r + 6}" y="${e.y + 4}" font-size="11" fill="var(--text-primary)">${esc(e.name)}</text>`).join("");
   svg += `<line id="xh" y1="${m.t}" y2="${bottom}" stroke="var(--text-secondary)" stroke-width="1" opacity="0"/>`;
+  svg += `<rect id="zoom-band" class="zoom-band" x="0" y="${m.t}" width="0" height="${bottom - m.t}"/>`;
   svg += `<g id="xh-dots"></g><rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${bottom - m.t}" fill="transparent" id="hit"/></svg><div class="tip" hidden></div>`;
+  svg += zoom ? `<button type="button" class="fk zoom-reset" title="Back to the range you had picked (or double-click the chart)">Reset zoom</button>`
+    : `<span class="zoom-hint dim" aria-hidden="true">drag to zoom</span>`;
   if (rsiNote) svg += `<p class="note rsi-note">${rsiNote}</p>`;
   el.innerHTML = svg;
 
@@ -1728,23 +1767,72 @@ function drawChart(hist, range) {
     const tAt = t0 + (px - m.l) / (W - m.l - m.r) * (t1 - t0);
     const t = times.reduce((a, b) => Math.abs(b - tAt) < Math.abs(a - tAt) ? b : a);
     xh.setAttribute("x1", x(t)); xh.setAttribute("x2", x(t)); xh.setAttribute("opacity", .5);
+    // Compact tag: house colour, market value / lowest buyout (and RSI when that pane is on).
+    // It sits beside the cursor on the side with more room, at the height farthest from the lines.
     let rows = "", dotSvg = "";
+    const lineYs = [];
     for (const s of series) {
       const p = s.pts.find(q => q.t === t);
       const c = HOUSE_STYLE[s.house.name]?.color;
-      if (p) dotSvg += `<circle cx="${x(t)}" cy="${y(p.mkt)}" r="4" fill="${c}" stroke="var(--surface-1)" stroke-width="2"/>`;
+      if (!p) continue;
+      dotSvg += `<circle cx="${x(t)}" cy="${y(p.mkt)}" r="4" fill="${c}" stroke="var(--surface-1)" stroke-width="2"/>`;
+      lineYs.push(y(p.mkt));
+      if (p.min && panes.low) lineYs.push(y(p.min));
       const rv = rsiBy.get(s.house.id)?.get(t);
-      rows += `<div class="row"><span><i style="background:${c}"></i> ${esc(s.house.name)}</span><span>${p ? moneyText(p.mkt) + (p.min ? ` · low ${moneyText(p.min)}` : "") + ` · ${p.qty.toLocaleString()} units` + (rv != null ? ` · RSI ${Math.round(rv)}${depth.get(s.house.id) !== "real" ? "*" : ""}` : "") : "no data"}</span></div>`;
+      rows += `<div class="row" title="${esc(s.house.name)}"><i style="background:${c}"></i><span>${moneyText(p.mkt)}</span>${p.min ? `<span class="dim">/ ${moneyText(p.min)}</span>` : ""}${rv != null ? `<span class="dim">RSI ${Math.round(rv)}${depth.get(s.house.id) !== "real" ? "*" : ""}</span>` : ""}</div>`;
     }
     dots.innerHTML = dotSvg;
-    if (rows.includes("*</span>")) rows += `<div class="dim" style="margin-top:3px">* RSI low confidence: thin market or no sales data</div>`;
-    tip.innerHTML = `<div style="margin-bottom:3px;color:var(--text-secondary)">${new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: range === "All" ? undefined : "numeric" })}</div>${rows}`;
+    tip.innerHTML = `<div class="tip-when">${new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: t1 - t0 > 20 * 86400 ? undefined : "numeric" })} <span class="dim">· value / low</span></div>${rows || `<div class="dim">no data</div>`}${rows.includes("*</span>") ? `<div class="tip-when">* RSI on thin data</div>` : ""}`;
     tip.hidden = false;
-    const left = x(t) * box.width / W;
-    tip.style.left = `${Math.min(left + 12, box.width - tip.offsetWidth - 4)}px`;
-    tip.style.top = `8px`;
+    const k = box.width / W, cx = x(t) * k, tw = tip.offsetWidth, th = tip.offsetHeight;
+    const left = Math.max(4, Math.min(cx > box.width / 2 ? cx - tw - 12 : cx + 12, box.width - tw - 4));
+    // Lines under the tag's width, not just at the cursor.
+    for (const s of series) for (const p of s.pts) {
+      const px = x(p.t) * k;
+      if (px < left - 4 || px > left + tw + 4) continue;
+      lineYs.push(y(p.mkt));
+      if (p.min && panes.low) lineYs.push(y(p.min));
+    }
+    // Height: in the bigger empty band of the price pane, above or below the lines under the tag.
+    const top0 = m.t * k, bot0 = pB * k;
+    const lo = lineYs.length ? Math.min(...lineYs) * k : bot0, hi = lineYs.length ? Math.max(...lineYs) * k : top0;
+    const above = lo - top0, below = bot0 - hi;
+    const bestTop = above >= below ? Math.max(top0, Math.min(lo - th - 6, top0 + (above - th) / 2))
+      : Math.min(bot0 - th, Math.max(hi + 6, hi + (below - th) / 2));
+    tip.style.left = `${left}px`;
+    tip.style.top = `${Math.max(0, bestTop)}px`;
   });
   svgEl.querySelector("#hit").addEventListener("mouseleave", () => { tip.hidden = true; xh.setAttribute("opacity", 0); dots.innerHTML = ""; });
+  // Drag to zoom: press, drag across a stretch of time (a band shows it), let go to zoom to it.
+  // Double-click or Reset zoom goes back. Pointer events, so a finger drag works too.
+  const hit = svgEl.querySelector("#hit"), band = svgEl.querySelector("#zoom-band");
+  const svgX = ev => { const b = svgEl.getBoundingClientRect(); return Math.min(Math.max((ev.clientX - b.left) * W / b.width, m.l), W - m.r); };
+  const tOf = px => t0 + (px - m.l) / (W - m.l - m.r) * (t1 - t0);
+  let dragFrom = null;
+  hit.addEventListener("pointerdown", ev => {
+    if (ev.button) return;
+    dragFrom = svgX(ev);
+    hit.setPointerCapture(ev.pointerId);
+  });
+  hit.addEventListener("pointermove", ev => {
+    if (dragFrom == null) return;
+    const a = Math.min(dragFrom, svgX(ev)), b = Math.max(dragFrom, svgX(ev));
+    band.setAttribute("x", a); band.setAttribute("width", b - a);
+  });
+  const endDrag = ev => {
+    if (dragFrom == null) return;
+    const a = Math.min(dragFrom, svgX(ev)), b = Math.max(dragFrom, svgX(ev));
+    dragFrom = null;
+    band.setAttribute("width", 0);
+    if (b - a < 6) return;   // a click, not a drag
+    const za = tOf(a), zb = tOf(b);
+    if (zb - za < 2 * 3600) return;   // under two hours: too little to draw
+    state.zoomChart?.(za, zb);
+  };
+  hit.addEventListener("pointerup", endDrag);
+  hit.addEventListener("pointercancel", () => { dragFrom = null; band.setAttribute("width", 0); });
+  hit.addEventListener("dblclick", () => { if (zoom) state.zoomChart?.(null); });
+  el.querySelector(".zoom-reset")?.addEventListener("click", () => state.zoomChart?.(null));
 
   // Table view of the same points. Where a house has gear bids, its lowest buyout (ask), highest bid
   // and the spread between them sit beside the market value.
@@ -1780,7 +1868,10 @@ function moneyShort(c) {
 }
 function fmtTime(t, span) {
   const d = new Date(t * 1000);
-  return span <= 2 * 86400 ? d.toLocaleTimeString([], { hour: "numeric" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
+  if (span <= 2 * 86400) return d.toLocaleTimeString([], { hour: "numeric" });
+  // Zoomed to a few days: date and hour, so ticks inside one day don't repeat the date.
+  if (span <= 6 * 86400) return d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric" });
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
 // ---------- price action heatmaps ----------

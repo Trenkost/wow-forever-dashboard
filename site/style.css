@@ -36,7 +36,7 @@ button, input, select { font: inherit; }
   background: var(--amber); color: #000; font-weight: 700; letter-spacing: .06em;
   font-size: 15px; padding: 10px 14px; margin: 0; display: flex; align-items: center;
 }
-.cmd { flex: 999 1 380px; display: flex; align-items: center; gap: 8px; padding: 6px 12px; min-width: 0; }
+.cmd { flex: 1 1 300px; max-width: 560px; display: flex; align-items: center; gap: 8px; padding: 6px 12px; min-width: 0; }
 .cmd label { color: var(--amber); font-size: 12px; white-space: nowrap; }
 #search {
   flex: 1; min-width: 0; background: var(--surface-2); border: 1px solid #5a4a1a;
@@ -210,11 +210,12 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); cursor: pointer; }  /* click o
 .chart-wrap .axis text { fill: var(--text-secondary); font-size: 10.5px; font-family: inherit; }
 .chart-wrap .gridline { stroke: #2a2410; }
 .tip {
-  position: absolute; pointer-events: none; background: var(--surface-2); border: 1px solid #5a4a1a;
-  padding: 6px 8px; font-size: 11px; white-space: nowrap; z-index: 1;
+  position: absolute; pointer-events: none; background: rgba(10, 8, 4, .88); border: 1px solid #3a3220;
+  padding: 3px 6px; font-size: 11px; line-height: 1.4; white-space: nowrap; z-index: 1;
 }
-.tip .row { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
-.tip i { display: inline-block; width: 8px; height: 8px; }
+.tip .tip-when { color: var(--text-secondary); font-size: 10px; }
+.tip .row { display: flex; gap: 6px; align-items: center; }
+.tip i { display: inline-block; width: 7px; height: 7px; }
 details.table-view { padding: 0 8px 8px; font-size: 12px; }
 details.table-view summary { cursor: pointer; color: var(--amber); text-transform: uppercase; }
 details.table-view .scroll { max-height: 320px; overflow: auto; margin-top: 6px; }
@@ -536,7 +537,7 @@ label[title], .panel-head[title] { cursor: help; }
 .stat .vals .value-cap { margin: 6px 0 0; }
 .stat .vals .value { margin-top: 2px; }
 .stat .vals .value-low { color: var(--text-secondary); }
-.legend .low-key { width: 18px; height: 0; border: 0; border-top: 2px solid var(--text-secondary); opacity: .6; }
+.legend .low-key { width: 18px; height: 0; border: 0; border-top: 2px solid var(--text-secondary); }
 .grid thead th.tsort { cursor: pointer; }
 .grid thead th .sort-mark { white-space: nowrap; }
 
@@ -574,3 +575,18 @@ label[title], .panel-head[title] { cursor: help; }
 #watch-table td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #watch-table td:nth-child(1) { padding-left: 4px; padding-right: 0; }
 @media (max-width: 700px) { .col-watch.closed .watch-toggle .wt-arrow { margin-left: auto; } }
+
+/* Drag to zoom on the price chart */
+.chart-wrap #hit { touch-action: pan-y; cursor: crosshair; }
+.chart-wrap .zoom-band { fill: var(--amber); fill-opacity: .14; stroke: var(--amber); stroke-opacity: .6; stroke-width: 1; pointer-events: none; }
+.chart-wrap .zoom-reset { position: absolute; top: 2px; left: 78px; padding: 2px 8px; font-size: 11px; }
+.chart-wrap .zoom-hint { position: absolute; top: 2px; left: 78px; font-size: 10.5px; pointer-events: none; }
+/* Line key above the price chart: dashed = market value, solid = lowest buyout, dotted = bid */
+.line-key { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 0 8px 4px; font-size: 11px; color: var(--text-secondary); }
+.line-key svg { vertical-align: middle; margin-right: 6px; stroke: var(--text-primary); }
+
+/* Header: update time and the Blizzard snapshot the prices come from, side by side */
+.houses .fresh { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.houses .fresh > span + span::before { content: "·"; margin-right: 6px; color: var(--text-secondary); }
+.houses .warn-stale { color: var(--amber); font-weight: 600; cursor: help; }
+.houses .fresh .dim[title] { cursor: help; }
