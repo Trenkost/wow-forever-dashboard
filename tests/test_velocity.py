@@ -119,6 +119,40 @@ class Diff(unittest.TestCase):
         self.assertEqual(top, [[5, 1200, 12.0], [6, 200, 4.0]])
         self.assertEqual(v.top_sellers(hist, 114, 0, 20), [])
 
+    def test_hourly_sales_rows(self):
+        e = {}
+        v.merge_hourly(e, 100, 0)                       # nothing sold: no row
+        self.assertNotIn("s", e)
+        v.merge_hourly(e, 100, 3)
+        v.merge_hourly(e, 101, 2)
+        v.merge_hourly(e, 101, 4)                       # same hour again: replaced, not added
+        self.assertEqual(e["s"], [[100, 3], [101, 4]])
+        v.merge_hourly(e, 100 + v.SALES_KEEP_HOURS, 1)  # hour 100 falls out of the window
+        self.assertEqual(e["s"], [[101, 4], [100 + v.SALES_KEEP_HOURS, 1]])
+        v.prune_hourly(e, 101 + 2 * v.SALES_KEEP_HOURS)
+        self.assertNotIn("s", e)
+        hours = {}
+        flows = {5: [3, 300, 1, 0, 0, 0] + [0] * (v.ROW_LEN - 7), 6: [1, 50, 0, 0, 0, 0] + [0] * (v.ROW_LEN - 7)}
+        v.add_hour(hours, 114, 200, flows)
+        v.add_hour(hours, 114, 201, {})                 # scanned, nothing sold: still listed
+        self.assertEqual(hours, {"114": [[200, 4, 350], [201, 0, 0]]})
+
+    def test_track_velocity_records_hours(self):
+        import collect
+        hist = {i: {} for i in range(collect.SHARDS)}
+        cache, cov, hours = {}, {}, {}
+        lm = lambda h: f"Thu, 10 Dec 2026 {h}:29:51 GMT"
+        collect.track_velocity(hist, cache, cov, 114, [com(1, 5, 10, 20)], lm(15), 0, hours=hours)
+        collect.track_velocity(hist, cache, cov, 114, [com(1, 5, 10, 7)], lm(16), 0, hours=hours)
+        snap = v.snapshot_hour(lm(16), 0)
+        self.assertEqual(hist[5]["5"]["114"]["s"], [[snap, 13]])
+        self.assertEqual(hours["114"], [[snap, 13, 130]])
+        # A two-hour gap still counts for the day but not for the hour of day.
+        collect.track_velocity(hist, cache, cov, 114, [com(1, 5, 10, 2)], lm(18), 0, hours=hours)
+        self.assertEqual(hist[5]["5"]["114"]["s"], [[snap, 13]])
+        self.assertEqual(len(hours["114"]), 1)
+        self.assertEqual(hist[5]["5"]["114"]["v"][0][1], 18)
+
     def test_snapshot_hour(self):
         self.assertEqual(v.snapshot_hour("Thu, 10 Dec 2026 15:29:51 GMT", 0), 1796916591 // 3600)
         self.assertEqual(v.snapshot_hour(None, 42), 42)

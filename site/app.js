@@ -1413,6 +1413,13 @@ async function openDetail(id) {
           </div>
         </div>
         <div id="heat"><p class="note">Loading…</p></div>
+      </section>
+    <section class="panel heat-panel">
+        <h3 class="panel-head" title="Units sold between one hourly scan and the next, from our own Forever scans">Sales · hour × day <span>units sold per hour · your time zone</span></h3>
+        <div class="chart-controls">
+          <label class="dim">House <select id="vheat-house"></select></label>
+        </div>
+        <div id="vheat"><p class="note">Loading…</p></div>
       </section>`;
   const dlg = document.getElementById("detail");
   if (!dlg.open) dlg.showModal();  // switching from a base item to one of its suffixes reuses the open window
@@ -1428,6 +1435,7 @@ async function openDetail(id) {
   document.getElementById("velocity").innerHTML = velocityPanel(hist);
   document.getElementById("listings").innerHTML = listingsPanel(hist, r);
   initItemHeat(hist, r);
+  initSalesHeat(hist, r);
   // range: "1d" | "7d" | "14d" | "All", or { t0, t1 } after a drag to zoom. Double-click or Reset zoom
   // goes back to the last range button; a range button clears the zoom.
   // The last range button picked is remembered (localStorage "chartRange"), so every item opens on it.
@@ -2039,12 +2047,20 @@ function heatColor(v, scale) {
   const k = Math.abs(t);
   return `rgb(${a.map((c, i) => Math.round(c + (b[i] - c) * k)).join(",")})`;
 }
-function heatGrid(cells, { label, compact = false }) {
+// Lays out { hour, v } cells as local date (rows) x local hour of day (columns), plus an Avg row.
+// opts.kind "pct" (default): diverging price moves. "sales": units sold per scanned hour, from zero up.
+function heatGrid(cells, { label, compact = false, kind = "pct", tip = null }) {
+  const sales = kind === "sales";
   const pctTxt = v => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
+  const n1 = v => Number.isInteger(v) ? v.toLocaleString() : v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1);
+  const fmt = sales ? v => `${n1(v)} sold` : pctTxt;
   const vals = cells.map(c => Math.abs(c.v)).sort((a, b) => a - b);
   if (vals.length < 6) return `<p class="note">Not enough hourly history yet. Each scan adds a point, so this fills in over a day or two.</p>`;
-  // Color scale: 90th percentile of the moves, at least 0.5%, so one spike doesn't wash out the rest.
-  const scale = Math.max(0.005, vals[Math.floor(vals.length * 0.9)]);
+  // Color scale: 90th percentile, so one spike doesn't wash out the rest
+  // (price: at least 0.5%; sales: of the hours that sold anything, at least 1 unit).
+  const nz = vals.filter(v => v > 0);
+  const scale = sales ? Math.max(1, nz.length ? nz[Math.floor(nz.length * 0.9)] : 1) : Math.max(0.005, vals[Math.floor(vals.length * 0.9)]);
+  const color = v => sales ? salesColor(v, scale) : heatColor(v, scale);
   const days = new Map(), byHour = Array.from({ length: 24 }, () => []);
   for (const c of cells) {
     const d = new Date(c.hour * 3600000), key = d.toDateString();
@@ -2055,19 +2071,27 @@ function heatGrid(cells, { label, compact = false }) {
   const rows = [...days.values()].sort((a, b) => a.date - b.date);
   const dayLabel = d => d.toLocaleDateString([], compact ? { month: "numeric", day: "numeric" } : { weekday: "short", month: "short", day: "numeric" });
   const hourLabel = h => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric" });
-  const cell = (v, title) => `<span class="hc" style="background:${heatColor(v, scale)}" title="${esc(title)}${v == null ? " · no data" : " · " + pctTxt(v)}"></span>`;
+  const cell = (v, title) => `<span class="hc" style="background:${color(v)}" title="${esc(title)}${v == null ? " · not scanned" : " · " + fmt(v)}"></span>`;
   let html = `<div class="heat ${compact ? "compact" : ""}" role="img" aria-label="${esc(label)}"><span></span>`;
   for (let h = 0; h < 24; h++) html += `<span class="hh">${h % (compact ? 6 : 3) === 0 ? hourLabel(h) : ""}</span>`;
   for (const r of rows) {
-    html += `<span class="hd">${dayLabel(r.date)}</span>` + r.v.map((v, h) => cell(v, `${dayLabel(r.date)} ${hourLabel(h)}`)).join("");
+    html += `<span class="hd">${dayLabel(r.date)}</span>` + r.v.map((v, h) => cell(v, `${dayLabel(r.date)} ${tip ? tip(h) : hourLabel(h)}`)).join("");
   }
   const avg = byHour.map(a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null);
-  html += `<span class="hd avg">Avg</span>` + avg.map((v, h) => cell(v, `Average at ${hourLabel(h)}`)).join("") + `</div>`;
+  html += `<span class="hd avg">Avg</span>` + avg.map((v, h) => cell(v, `Average at ${tip ? tip(h) : hourLabel(h)}`)).join("") + `</div>`;
   const best = avg.map((v, h) => [v, h]).filter(([v]) => v != null);
   const lo = best.reduce((a, b) => b[0] < a[0] ? b : a, best[0]), hi = best.reduce((a, b) => b[0] > a[0] ? b : a, best[0]);
-  const sw = [-1, -.6, -.25, 0, .25, .6, 1].map(t => `<i style="background:${heatColor(t * scale, scale)}"></i>`).join("");
-  return html + `<div class="heat-legend"><span>${pctTxt(-scale)}</span>${sw}<span>${pctTxt(scale)}</span>
-    ${best.length ? `<span class="dim">· lowest on average at ${hourLabel(lo[1])}, highest at ${hourLabel(hi[1])}</span>` : ""}</div>`;
+  const sw = (sales ? [0, .1, .25, .45, .7, 1] : [-1, -.6, -.25, 0, .25, .6, 1]).map(t => `<i style="background:${color(t * scale)}"></i>`).join("");
+  const ends = sales ? [`0`, `${n1(scale)}+ sold`] : [pctTxt(-scale), pctTxt(scale)];
+  const words = sales ? ["quietest", "busiest"] : ["lowest", "highest"];
+  return html + `<div class="heat-legend"><span>${ends[0]}</span>${sw}<span>${ends[1]}</span>
+    ${best.length ? `<span class="dim">· ${words[0]} on average at ${hourLabel(lo[1])}, ${words[1]} at ${hourLabel(hi[1])}</span>` : ""}</div>`;
+}
+// Sales: dark gray (scanned, none sold) up to green; unscanned hours stay empty.
+function salesColor(v, scale) {
+  if (v == null) return "transparent";
+  const k = Math.sqrt(Math.max(0, Math.min(1, v / scale))), a = [0x2b, 0x2a, 0x26], b = [0x5c, 0xc9, 0x8a];
+  return `rgb(${a.map((c, i) => Math.round(c + (b[i] - c) * k)).join(",")})`;
 }
 function itemHeatCells(e, mode) {
   const pts = (e?.h || []).filter(p => p[2] > 0);
@@ -2107,6 +2131,61 @@ function initItemHeat(hist, r) {
     document.querySelectorAll("[data-heat]").forEach(x => x.setAttribute("aria-pressed", x === b));
     mode = b.dataset.heat; draw();
   });
+  draw();
+}
+// ---------- sales heat map (hourly units sold, velocity.py "s" rows + meta "vhours") ----------
+const SALES_HEAT_MIN = 5;   // fewer sales than this in a house: no pattern to show yet
+function salesHeatCells(e, scanned) {
+  const sold = new Map((e?.s || []).map(([h, n]) => [h, n]));
+  return scanned.map(h => ({ hour: h, v: sold.get(h) || 0 }));
+}
+// Pearson r between units sold in an hour and the lowest buyout that hour against its local day's
+// average. Lowest buyout, not market value: market value mixes in recent sale prices.
+function salesPriceCorr(e, scanned) {
+  const price = new Map(itemHeatCells({ h: (e?.h || []).map(p => [p[0], p[1], p[1], p[3]]) }, "day").map(c => [c.hour, c.v]));
+  const sold = new Map((e?.s || []).map(([h, n]) => [h, n]));
+  const xs = [], ys = [];
+  for (const h of scanned) if (price.has(h)) { xs.push(price.get(h)); ys.push(sold.get(h) || 0); }
+  const n = xs.length;
+  if (n < 48) return null;
+  const mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+  let sxy = 0, sxx = 0, syy = 0;
+  for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; }
+  return sxx && syy ? { r: sxy / Math.sqrt(sxx * syy), n } : null;
+}
+function initSalesHeat(hist, r) {
+  const sel = document.getElementById("vheat-house"), el = document.getElementById("vheat");
+  const vh = state.meta?.vhours || {};
+  const houses = state.houses.filter(h => (vh[h.id] || []).length);
+  if (!houses.length) { el.innerHTML = `<p class="note">Hourly sales start with the next hourly scan after this update, then fill in over a few days.</p>`; return; }
+  // Default to the house that sold the most of this item.
+  const soldIn = h => (hist[h.id]?.s || []).reduce((a, x) => a + x[1], 0);
+  const top = houses.slice().sort((a, b) => soldIn(b) - soldIn(a))[0];
+  sel.innerHTML = houses.map(h => `<option value="${h.id}" ${h === top ? "selected" : ""}>${esc(h.name)}</option>`).join("");
+  const draw = () => {
+    const h = state.houses.find(x => String(x.id) === sel.value), e = hist[h.id];
+    const scanned = (vh[h.id] || []).map(x => x[0]);
+    const total = soldIn(h), days = new Set(scanned.map(x => new Date(x * 3600000).toDateString())).size;
+    const span = `${total.toLocaleString()} sold in ${scanned.length} scanned hours`;
+    if (total < SALES_HEAT_MIN) {
+      el.innerHTML = `<p class="note">Too few sales yet for an hourly pattern in ${esc(h.name)} (${span}).</p>`;
+      return;
+    }
+    const t30 = hr => new Date(2000, 0, 1, hr, 30).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const tip = hr => `${t30((hr + 23) % 24)} – ${t30(hr)}`;
+    const corr = salesPriceCorr(e, scanned);
+    const v = velocityStats(e, h.id);
+    const notes = [`${span}. Each cell is the units sold between two hourly scans (about :30 past each hour); dark gray = scanned, none sold; empty = not scanned.`];
+    if (days < 7) notes.push(`Only ${days} day${days === 1 ? "" : "s"} of hourly scans so far, so one busy hour can set the pattern; it firms up over a week or two.`);
+    if (corr) notes.push(`Hour by hour, sales vs lowest buyout against that day's average: r = ${corr.r.toFixed(2)} over ${corr.n} hours (${Math.abs(corr.r) < 0.2 ? "no clear link"
+      : corr.r < 0 ? "more sales when it's cheaper than usual for the day" : "more sales when it's dearer than usual for the day"}).`);
+    if (v && v.cut1h != null && v.cut1h >= 0.5) notes.push(`Most cheapest listings here are undercut within an hour. Reposts in a fast undercut war can be counted as sales, so these counts may run high.`);
+    el.innerHTML = heatGrid(salesHeatCells(e, scanned), {
+      kind: "sales", tip,
+      label: `${r.name}, ${h.name}: units sold per hour, by hour of day and date`,
+    }) + `<p class="note">${notes.join(" ")}</p>`;
+  };
+  sel.onchange = draw;
   draw();
 }
 function renderMarketHeat() {

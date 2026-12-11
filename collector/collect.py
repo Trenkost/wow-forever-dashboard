@@ -526,9 +526,11 @@ LADDER_LEVELS = 25  # price levels of current listings kept per item and house
 
 
 def track_velocity(history: dict, cache: dict, coverage: dict, hid: int, auctions: list[dict],
-                   last_mod: str | None, hour: int, market: dict | None = None, variants: bool = False) -> None:
+                   last_mod: str | None, hour: int, market: dict | None = None, variants: bool = False,
+                   hours: dict | None = None) -> None:
     """variants=True: suffix-variant listings (variants.py), cached under -house id and
-    left out of coverage and market totals, which the plain pass already counts."""
+    left out of coverage and market totals, which the plain pass already counts.
+    hours: meta "vhours", the one-hour diffs per house (hourly sales, velocity.py)."""
     import velocity
     snap = velocity.snapshot_hour(last_mod, hour)
     ckey = -hid if variants else hid
@@ -547,9 +549,14 @@ def track_velocity(history: dict, cache: dict, coverage: dict, hid: int, auction
         velocity.add_coverage(coverage, hid, day)
     if market is not None and not variants:
         velocity.add_market(market, hid, day, flows)
+    one_hour = snap - prev["hour"] == 1   # a two-hour diff counts for the day, not the hour of day
+    if one_hour and hours is not None and not variants:
+        velocity.add_hour(hours, hid, snap, flows)
     for item_id, flow in flows.items():
         entry = history[shard_of(item_id)].setdefault(str(item_id), {}).setdefault(str(hid), {})
         velocity.merge_rows(entry, day, flow)
+        if one_hour:
+            velocity.merge_hourly(entry, snap, flow[0])
     print(f"House {hid}: velocity for {len(flows)} {what} "
           f"({sum(f[0] for f in flows.values()):,} units sold, {sum(f[3] for f in flows.values()):,} expired).")
 
@@ -805,6 +812,7 @@ def main() -> int:
     cache = velocity.load_cache(args.listings_cache)
     coverage = dict(meta.get("velocity") or {})
     market = dict(meta.get("market") or {})
+    vhours = dict(meta.get("vhours") or {})
     ladders_by_house: dict[int, dict] = {}
     spreads_by_house: dict[int, dict] = {}
     bids_by_house: dict[int, dict] = {}
@@ -869,7 +877,7 @@ def main() -> int:
             ladders_by_house[hid] = crafting.ladders(auctions)
             if args.listings_cache:
                 try:
-                    track_velocity(history, cache, coverage, hid, auctions, last_mod, hour, market)
+                    track_velocity(history, cache, coverage, hid, auctions, last_mod, hour, market, hours=vhours)
                 except Exception as e:  # velocity is an extra: never let it stop the price update
                     print(f"Velocity for house {hid} failed: {e}", file=sys.stderr)
             blend_market(stats, history, hid, hour // 24, hours_by_house.get(hid, 0))
@@ -916,7 +924,7 @@ def main() -> int:
         meta = {
             "region": args.region, "ruleset": args.ruleset, "updatedAt": now,
             "houses": [house_meta[h] for h, _ in houses if h in house_meta],
-            "shards": SHARDS, "velocity": coverage, "market": market,
+            "shards": SHARDS, "velocity": coverage, "market": market, "vhours": vhours,
         }
         set_listings(history, ladders_by_house)
         set_listings(vhistory, vladders)
@@ -1108,9 +1116,10 @@ def main() -> int:
                 for house_entry in entry.values():
                     prune_history(house_entry, hour, keep)
                     velocity.prune_rows(house_entry, hour // 24)
+                    velocity.prune_hourly(house_entry, hour)
     # A suffix variant with nothing left in any house leaves the files.
     for shard in vhistory.values():
-        for key in [k for k, e in shard.items() if not any(x.get("h") or x.get("d") or x.get("v") or x.get("l") for x in e.values())]:
+        for key in [k for k, e in shard.items() if not any(x.get("h") or x.get("d") or x.get("v") or x.get("s") or x.get("l") for x in e.values())]:
             del shard[key]
 
     trends = {}

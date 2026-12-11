@@ -25,6 +25,15 @@ Per item and house we keep one row per UTC day in the history files:
   sell_hist (6): sold listings by hours from first seen to sold.
   cut_hist (7): listings that were the cheapest when posted, by hours until a
                 cheaper listing appeared; last bucket = left without being undercut.
+
+Hourly sales, for the item window's sales heat map (hour of day x date): each
+item and house also keeps "s": [[hour, units sold], ...] for the hours it sold
+anything, over the last SALES_KEEP_HOURS. Only one-hour diffs are stored, and
+meta.json's "vhours" lists, per house, every such hour with the house's totals
+([hour, units sold, copper paid]), so an hour with no row for an item means
+"scanned, none sold" and an hour missing from vhours means "not scanned".
+`hour` is the snapshot's hour: sales between the previous scan (~HH-1:30 UTC)
+and this one (~HH:30).
 """
 
 from __future__ import annotations
@@ -39,6 +48,7 @@ HIST_EDGES = [1, 3, 6, 12, 24]          # hour buckets: <=1, <=3, <=6, <=12, <=2
 N_SELL, N_CUT = 6, 7
 ROW_LEN = 7 + N_SELL + N_CUT
 KEEP_DAYS = 8
+SALES_KEEP_HOURS = 14 * 24               # hourly sales rows ("s") and meta "vhours"
 MAX_GAP_HOURS = 2                        # only diff snapshots at most this far apart
 GEAR_PRICE_CAP = 3                       # gear "sale" must be within 3x the item median
 FLOOR_SHARE = 0.15                       # commodity "sale" must be within 3x the price at the
@@ -208,6 +218,38 @@ def merge_rows(entry: dict, day: int, flow: list) -> None:
     else:
         rows.append([day] + list(flow))
     while rows and rows[0][0] <= day - KEEP_DAYS:
+        rows.pop(0)
+
+
+def merge_hourly(entry: dict, hour: int, sold: int) -> None:
+    """Record one scanned hour's units sold for an item ("s" rows; zero hours are left out)."""
+    if sold <= 0:
+        return
+    rows = entry.setdefault("s", [])
+    if rows and rows[-1][0] == hour:
+        rows[-1][1] = sold
+    elif not rows or rows[-1][0] < hour:
+        rows.append([hour, sold])
+    prune_hourly(entry, hour)
+
+
+def prune_hourly(entry: dict, hour: int) -> None:
+    rows = entry.get("s")
+    while rows and rows[0][0] <= hour - SALES_KEEP_HOURS:
+        rows.pop(0)
+    if rows is not None and not rows:
+        del entry["s"]
+
+
+def add_hour(hours: dict, house: int, hour: int, flows: dict[int, list]) -> None:
+    """A one-hour diff for a house: {house: [[hour, units_sold, value], ...]} (meta "vhours")."""
+    rows = hours.setdefault(str(house), [])
+    row = [hour, sum(f[0] for f in flows.values()), sum(f[1] for f in flows.values())]
+    if rows and rows[-1][0] == hour:
+        rows[-1] = row
+    elif not rows or rows[-1][0] < hour:
+        rows.append(row)
+    while rows and rows[0][0] <= hour - SALES_KEEP_HOURS:
         rows.pop(0)
 
 
