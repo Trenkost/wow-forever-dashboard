@@ -84,6 +84,9 @@ function loadLate() {
     state.patch = pn; state.pnIdx = null; renderPatch();
     if (state.detailId != null) { renderPatchPanel(state.detailId); state.redrawDetail?.(); }
   }).catch(() => { state.patch = state.patch || { missing: true }; renderPatch(); });
+  // Market bulletin (collector/bulletin.py): the F9 News tab.
+  getJSON("data/bulletin.json").then(b => { state.news = b; renderNews(); renderSplash(); })
+    .catch(() => { state.news = state.news || { missing: true }; renderNews(); renderSplash(); });
   // How long faction gaps last (collector/gap_history.py): a few MB, so it loads after the tables.
   getJSON("data/gap_history.json").then(gh => {
     state.gapHist = gh; renderGaps();
@@ -187,6 +190,245 @@ function renderPatchPanel(id) {
       <div class="pn-meta">${pnCall(h)} <span class="dim">${esc(h.why)}</span> · price 3 days after: ${pnMove(h, n.d)}</div></li>`).join("")}</ul>
     <p class="note">Guesses come from simple rules (more supply, less demand and so on) and are often wrong; the score on F8 shows how often. Not financial advice.</p>` : "";
 }
+
+// ---------- market bulletin (F9) ----------
+// bulletin.json (collector/bulletin.py): {rolling, editions: [newest first], schedule}. Each edition has
+// start/end (UTC hour numbers), headline, summary sentences with [[id|name]] item tokens, houses
+// [{id, name, mkt, low, n, listed: [start, end, yesterday], units: [start, end], traded: [gold, hours,
+// gold yesterday, hours, gold 24h before, hours]}], sectors {up, down}, movers {house: {up, down:
+// [[id, before, now, chg, sold/day]]}}, swings [[id, house, before, now, chg]], supply [[id, house,
+// units before, now, gold]], dips {new, open: [[id, house, cheapest, usual, off, units, sold/day]]}, hotfix.
+const nwItem = id => {
+  const info = state.items?.[id];
+  return `<a href="#" data-open="${id}" class="q-${esc(info?.[1] || "COMMON")}">${esc(info?.[0] || `Item ${id}`)}</a>`;
+};
+const nwPct = (x, d = 1) => x == null ? "–" : `<span class="chg ${x > 0.0005 ? "up" : x < -0.0005 ? "down" : ""}">${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x * 100).toFixed(Math.abs(x) >= 0.1 ? 0 : d)}%</span>`;
+const nwHouse = id => state.allHouses?.find(h => h.id === +id);
+const nwHouseName = id => { const h = nwHouse(id); return h ? `${swatch(h)}${esc(h.name)}` : esc(id); };
+const nwShown = id => !state.houses || state.houses.some(h => h.id === +id);
+const nwText = s => esc(s).replace(/\[\[(\d+)\|([^\]]*)\]\]/g, (m, id) => nwItem(id));
+function nwGold(c) {
+  if (c == null) return "–";
+  const g = c / 10000;
+  return Math.abs(g) >= 10000 ? `${(g / 1000).toFixed(0)}k<span class="gold">g</span>` : Math.abs(g) >= 100 ? gold(c) : money(c);
+}
+function nwEditionLabel(e) { return e.id === "rolling" ? "Last 6 hours · updated hourly" : e.title; }
+function renderNews() {
+  const body = document.getElementById("nw-body"), pick = document.getElementById("nw-pick");
+  if (!body || !pick) return;
+  const nb = state.news;
+  if (!nb || nb.missing || !nb.rolling) {
+    body.innerHTML = `<p class="note">${nb?.missing ? "No bulletin yet: the hourly update writes the first one." : "Loading…"}</p>`;
+    return;
+  }
+  const eds = [nb.rolling, ...(nb.editions || [])];
+  if (!state.newsSel || !eds.some(e => e.id === state.newsSel)) state.newsSel = (nb.editions?.[0] || nb.rolling).id;
+  const want = eds.map(e => e.id).join();
+  if (pick.dataset.ids !== want) {
+    pick.innerHTML = eds.map(e => `<option value="${esc(e.id)}">${esc(nwEditionLabel(e))}</option>`).join("");
+    pick.dataset.ids = want;
+  }
+  pick.value = state.newsSel;
+  const ed = eds.find(e => e.id === state.newsSel);
+  document.getElementById("nw-asof").textContent = `written ${new Date(ed.at * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+  const next = nwNext(nb);
+  document.getElementById("nw-sched").textContent = next ? `Next edition: ${next}` : "";
+  const local = h => new Date(h * 3600 * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric" });
+  const houses = (ed.houses || []).filter(h => nwShown(h.id));
+  const card = h => {
+    const [l0, l1, ly] = h.listed, [u0, u1] = h.units, [g, n, gy, ny, gp, np] = h.traded;
+    const vs = n && ny >= Math.max(1, Math.floor(n / 2)) && gy ? `${nwPct(g / n / (gy / ny) - 1)} <span class="dim">vs same hours yesterday</span>`
+      : n && np && gp ? `${nwPct(g / n / (gp / np) - 1)} <span class="dim">hourly pace vs the ${np} h before</span>` : "";
+    return `<div class="nw-card"><div class="nw-card-h">${nwHouseName(h.id)}</div>
+      <div><span class="dim">Market value</span> ${nwPct(h.mkt)}</div>
+      <div><span class="dim">Lowest buyout</span> ${nwPct(h.low)}</div>
+      <div><span class="dim">Gold listed</span> ${nwGold(l1)} ${l0 ? nwPct(l1 / l0 - 1) : ""}${ly ? ` <span class="dim">· ${nwPct(l1 / ly - 1)} vs yesterday</span>` : ""}</div>
+      <div><span class="dim">Units listed</span> ${u1.toLocaleString()} ${u0 ? nwPct(u1 / u0 - 1) : ""}</div>
+      <div><span class="dim">Gold traded</span> ${n ? nwGold(g) : "–"} ${vs}</div>
+      <div class="dim nw-small">${h.n} liquid items in the index</div></div>`;
+  };
+  const table = (title, head, rows, empty) => `<div class="nw-block"><h3 class="nw-h">${title}</h3>${rows.length
+    ? `<div class="scroll"><table class="grid"><thead><tr>${head}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`
+    : `<p class="note">${empty}</p>`}</div>`;
+  const moverRows = (list, hid) => list.map(r => `<tr><td>${nwItem(r[0])}</td><td class="num">${money(r[1])} → ${money(r[2])}</td><td class="num">${nwPct(r[3])}</td><td class="num hide-sm">${Math.round(r[4]).toLocaleString()}</td></tr>`);
+  const moverHead = `<th>Item</th><th class="num">Market value</th><th class="num">Change</th><th class="num hide-sm" title="Units sold a day, last 7 days">Sold / day</th>`;
+  const movers = (ed.houses || []).map(h => [h.id, ed.movers?.[h.id]]).filter(([hid, m]) => m && nwShown(hid)).map(([hid, m]) =>
+    `<div class="nw-pair">${table(`${nwHouseName(hid)} · risers`, moverHead, moverRows(m.up, hid), "No item rose.")}${table(`${nwHouseName(hid)} · fallers`, moverHead, moverRows(m.down, hid), "No item fell.")}</div>`).join("");
+  const swings = (ed.swings || []).filter(r => nwShown(r[1])).map(r => `<tr><td>${nwItem(r[0])}</td><td>${nwHouseName(r[1])}</td><td class="num">${money(r[2])} → ${money(r[3])}</td><td class="num">${nwPct(r[4])}</td></tr>`);
+  const supply = (ed.supply || []).filter(r => nwShown(r[1])).map(r => `<tr><td>${nwItem(r[0])}</td><td>${nwHouseName(r[1])}</td><td class="num">${r[2].toLocaleString()} → ${r[3].toLocaleString()}</td><td class="num">${nwPct(r[3] / Math.max(r[2], 1) - 1)}</td><td class="num">${r[4] < 0 ? "−" : "+"}${nwGold(Math.abs(r[4]))}</td></tr>`);
+  const dipRow = r => `<tr><td>${nwItem(r[0])}</td><td>${nwHouseName(r[1])}</td><td class="num">${money(r[2])}</td><td class="num">${money(r[3])}</td><td class="num">${nwPct(r[4])}</td><td class="num hide-sm">${r[5].toLocaleString()}</td><td class="num hide-sm">${Math.round(r[6]).toLocaleString()}</td></tr>`;
+  const dipHead = `<th>Item</th><th>House</th><th class="num">Cheapest</th><th class="num" title="Median daily low, last 7 days">Usual</th><th class="num">Off</th><th class="num hide-sm" title="Units listed under the dip line">Units</th><th class="num hide-sm">Sold / day</th>`;
+  const d = ed.dips || {};
+  const secName = s => esc(s.sub && s.sub !== s.cls ? `${s.sub} (${s.cls})` : s.sub || s.cls);
+  const secList = (list, empty) => list?.length ? `<ul class="nw-list">${list.map(s => `<li>${secName(s)} ${nwPct(s.chg)} <span class="dim">${s.n} items</span></li>`).join("")}</ul>` : `<p class="note">${empty}</p>`;
+  const hot = (ed.hotfix || []).map(n => `<li><b>${esc(pnDate(n.d))}</b> ${esc(n.text)}<div class="pn-meta">${n.items.map(i =>
+    `${nwItem(i[0])} <span class="dim">guess</span> ${i[1] > 0 ? "▲" : i[1] < 0 ? "▼" : "–"} <span class="dim">this window</span> ${i[2] == null ? "<span class=dim>too thin</span>" : nwPct(i[2])}`).join(" · ")}</div></li>`).join("");
+  body.innerHTML = `<div class="nw-head">
+      <div class="nw-when dim">${esc(nwEditionLabel(ed))} · ${esc(local(ed.start))} to ${esc(local(ed.end))} your time</div>
+      <div class="nw-headline">${nwText(ed.headline)}</div>
+      <ul class="nw-summary">${(ed.summary || []).map(s => `<li>${nwText(s)}</li>`).join("")}</ul>
+    </div>
+    <div class="nw-cards">${houses.map(card).join("")}</div>
+    <div class="nw-pair"><div class="nw-block"><h3 class="nw-h">Sectors up</h3>${secList(ed.sectors?.up, "No sector rose 0.5% or more.")}</div>
+      <div class="nw-block"><h3 class="nw-h">Sectors down</h3>${secList(ed.sectors?.down, "No sector fell 0.5% or more.")}</div></div>
+    ${movers}
+    <div class="nw-pair">${table("Lowest-buyout swings", `<th>Item</th><th>House</th><th class="num">Lowest buyout</th><th class="num">Change</th>`, swings, "No swings of 15% or more.")}
+      ${table("Supply shifts", `<th>Item</th><th>House</th><th class="num">Units listed</th><th class="num">Change</th><th class="num" title="Change in units × market value">Gold</th>`, supply, "No big changes in listings.")}</div>
+    <div class="nw-pair">${table(`New dips <span class="dim">${d.n_new || 0}</span>`, dipHead, (d.new || []).filter(r => nwShown(r[1])).map(dipRow), "No new dips in this window.")}
+      ${table(`Dips still open <span class="dim">${d.n_open || 0}</span>`, dipHead, (d.open || []).filter(r => nwShown(r[1])).map(dipRow), "No older dips open.")}</div>
+    ${hot ? `<div class="nw-block"><h3 class="nw-h">Hotfix watch</h3><ul class="pn-list">${hot}</ul></div>` : ""}`;
+}
+// The next scheduled edition, in the reader's own time zone.
+function nwNext(nb) {
+  const hour = nb.hour, sched = nb.schedule || [];
+  if (hour == null || !sched.length) return "";
+  for (let h = hour + 1; h <= hour + 25; h++) {
+    const t = new Date(h * 3600 * 1000);
+    const ct = +new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hour: "numeric", hourCycle: "h23" }).format(t);
+    const s = sched.find(x => x.hour === ct);
+    if (s) return `${s.name}, ${t.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }).replace(":00", "")} (after the scan that hour)`;
+  }
+  return "";
+}
+document.getElementById("nw-pick")?.addEventListener("change", e => { state.newsSel = e.target.value; renderNews(); });
+
+// ---------- briefing splash (top of the page) ----------
+// The newest bulletin edition as a small financial-news front page above the terminal: headline, dek,
+// a price chart for the lead story, more stories with item icons and sparklines, and a market index
+// per house (bulletin.json "index": gold-weighted market value of liquid items over the last 24 hours).
+// Four layouts (A–D); ?splash=a|b|c|d picks one. Hiding it keeps a one-line headline strip until the
+// next edition comes out.
+const SPLASH_KINDS = { rise: "Movers", fall: "Movers", supply: "Supply", dips: "Bargains", sector: "Sectors", hotfix: "Hotfixes" };
+function splashVariant() {
+  const q = new URLSearchParams(location.search).get("splash");
+  if (q && /^[abcd]$/.test(q)) return q;
+  return localStorage.getItem("splashVariant") || "a";
+}
+// A line chart of [[x, y], ...] series as SVG. series: [{pts, cls, area}]; w/h in px.
+function splashChart(series, w, h, { pad = 2, axis = false } = {}) {
+  const all = series.flatMap(s => s.pts).filter(p => p[1] != null);
+  if (all.length < 2) return `<svg class="sp-chart empty" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"></svg>`;
+  const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const X = x => pad + (x1 === x0 ? 0 : (x - x0) / (x1 - x0)) * (w - 2 * pad);
+  const Y = y => h - pad - (y1 === y0 ? 0.5 : (y - y0) / (y1 - y0)) * (h - 2 * pad - (axis ? 12 : 0)) - (axis ? 12 : 0);
+  const path = pts => pts.filter(p => p[1] != null).map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+  const body = series.map(s => {
+    const d = path(s.pts);
+    if (!d) return "";
+    const last = s.pts.filter(p => p[1] != null).at(-1);
+    const area = s.area ? `<path class="sp-area ${s.cls}" d="${d}L${X(last[0]).toFixed(1)},${h - pad - (axis ? 12 : 0)}L${X(s.pts.find(p => p[1] != null)[0]).toFixed(1)},${h - pad - (axis ? 12 : 0)}Z"/>` : "";
+    return `${area}<path class="sp-line ${s.cls}" d="${d}"/>`;
+  }).join("");
+  const ax = axis ? `<text class="sp-ax" x="${pad}" y="${h - 1}">${esc(new Date(x0 * 3600000).toLocaleString(undefined, { weekday: "short", hour: "numeric" }))}</text><text class="sp-ax" x="${w - pad}" y="${h - 1}" text-anchor="end">now</text>` : "";
+  return `<svg class="sp-chart" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" role="img" aria-label="Price chart">${body}${ax}</svg>`;
+}
+// A story's price chart: market value solid, lowest buyout faint.
+const splashStoryChart = (st, w, h, opts) => splashChart([
+  { pts: (st[4] || []).map(p => [p[0], p[1]]), cls: "low" },
+  { pts: (st[4] || []).map(p => [p[0], p[2]]), cls: "mkt", area: true },
+], w, h, opts);
+const splashIndexChart = (nb, w, h, opts) => splashChart((state.allHouses || []).filter(hh => nwShown(hh.id)).map(hh => ({
+  pts: (nb.index?.[hh.id] || []).map(p => [p[0], p[1]]), cls: `house h-${hh.name.toLowerCase()}` })), w, h, opts);
+function splashIcon(id, cls = "sp-icon") {
+  const src = id != null && state.items?.[id]?.[4];
+  return src ? `<img class="${cls}" src="${esc(src)}" alt="" loading="lazy" onerror="this.removeAttribute('src');this.classList.add('sp-noicon')">` : `<span class="${cls} sp-noicon"></span>`;
+}
+const splashKicker = st => `<span class="sp-kicker">${esc(SPLASH_KINDS[st[0]] || "Markets")}${st[3] != null && nwHouse(st[3]) ? ` · ${esc(nwHouse(st[3]).name)}` : ""}</span>`;
+const splashHead = (st, tag = "h3") => st[2] != null
+  ? `<${tag} class="sp-hl"><a href="#" data-open="${st[2]}">${esc(st[1])}</a></${tag}>`
+  : `<${tag} class="sp-hl"><a href="#" data-goto="news">${esc(st[1])}</a></${tag}>`;
+function splashTickers(nb, ed, spark = true) {
+  return (ed.houses || []).filter(h => nwShown(h.id)).map(h => {
+    const idx = nb.index?.[h.id] || [], last = idx.at(-1)?.[1];
+    const day = last != null ? last - 1 : null;
+    return `<div class="sp-tick"><span class="sp-tick-n">${nwHouseName(h.id)} index</span>
+      <span class="sp-tick-v">${last != null ? (100 * last).toFixed(2) : "–"}</span> ${nwPct(day, 2)} <span class="sp-tick-d">24h</span>
+      ${spark ? `<span class="sp-tick-s">${splashChart([{ pts: idx, cls: "mkt" }], 80, 22)}</span>` : ""}</div>`;
+  }).join("");
+}
+function renderSplash() {
+  const el = document.getElementById("splash");
+  if (!el) return;
+  const nb = state.news;
+  if (!nb || nb.missing || !nb.rolling || !state.items) { el.hidden = true; return; }
+  const ed = nb.editions?.[0] || nb.rolling;
+  const v = splashVariant();
+  const hidden = localStorage.getItem("splashHidden") === ed.id;
+  el.hidden = false;
+  el.className = `splash sp-${v}${hidden ? " sp-folded" : ""}`;
+  const when = `${esc(ed.name)} edition · ${new Date(ed.end * 3600000).toLocaleString(undefined, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+  const stories = (ed.stories || []).filter(st => st[3] == null || nwShown(st[3]));
+  const lead = stories[0], rest = stories.slice(1);
+  const tools = `<span class="sp-tools"><a href="#" data-goto="news">Full bulletin ›</a> <button type="button" class="sp-fold" data-splash-fold>${hidden ? "Show briefing" : "Hide"}</button></span>`;
+  if (hidden) {
+    el.innerHTML = `<div class="sp-strip"><span class="sp-kicker">${esc(ed.name)} briefing</span> ${lead ? splashHead(lead, "span") : esc(ed.headline)} ${tools}</div>`;
+    return;
+  }
+  const mast = title => `<div class="sp-mast"><span class="sp-brand">${title}</span><span class="sp-when">${when}</span>${tools}</div>`;
+  const bullets = n => `<ul class="sp-bul">${(ed.summary || []).slice(0, n).map(x => `<li>${nwText(x)}</li>`).join("")}</ul>`;
+  const leadChart = (w, h) => lead && lead[4]?.length > 1 ? splashStoryChart(lead, w, h, { axis: true }) : splashIndexChart(nb, w, h, { axis: true });
+  let html = "";
+  if (v === "a") {        // Front page: light paper, serif headlines, lead story with chart, story rail
+    html = `${mast("WF·AH <b>Markets</b>")}
+      <div class="sp-tickers">${splashTickers(nb, ed)}</div>
+      <div class="sp-grid">
+        <article class="sp-lead">${lead ? splashKicker(lead) + splashHead(lead, "h2") : `<h2 class="sp-hl">${esc(ed.headline)}</h2>`}
+          <p class="sp-dek">${esc(ed.dek || "")}</p>
+          <figure class="sp-fig">${leadChart(560, 150)}<figcaption>${lead?.[2] != null ? `${esc(state.items[lead[2]]?.[0] || "")}, ${esc(nwHouse(lead[3])?.name || "")}: market value (solid) and lowest buyout, last 48 hours` : "House indices, last 24 hours"}</figcaption></figure>
+          ${bullets(2)}</article>
+        <aside class="sp-rail"><h4 class="sp-rail-h">Latest</h4>${rest.map(st => `<div class="sp-story">${splashIcon(st[2])}<div>${splashKicker(st)}${splashHead(st)}</div><div class="sp-mini">${splashStoryChart(st, 70, 28)}</div></div>`).join("")}</aside>
+      </div>`;
+  } else if (v === "b") { // Markets overview: index cards with charts, then story cards with chart headers
+    html = `${mast("Market overview")}
+      <div class="sp-cards">${(ed.houses || []).filter(h => nwShown(h.id)).map(h => {
+        const idx = nb.index?.[h.id] || [], last = idx.at(-1)?.[1];
+        return `<div class="sp-card"><div class="sp-card-h">${nwHouseName(h.id)} <span class="dim">liquid-items index</span></div>
+          <div class="sp-card-v">${last != null ? (100 * last).toFixed(2) : "–"} ${nwPct(last != null ? last - 1 : null, 2)}</div>
+          ${splashChart([{ pts: idx, cls: `house h-${h.name.toLowerCase()}`, area: true }], 300, 60)}
+          <div class="sp-card-f dim">Gold traded ${nwGold(h.traded[0])} · listed ${nwGold(h.listed[1])}</div></div>`;
+      }).join("")}</div>
+      <div class="sp-lead-b">${lead ? splashKicker(lead) + splashHead(lead, "h2") : `<h2 class="sp-hl">${esc(ed.headline)}</h2>`}<p class="sp-dek">${esc(ed.dek || "")}</p></div>
+      <div class="sp-tiles">${stories.slice(0, 4).map(st => `<article class="sp-tile"><div class="sp-tile-img">${splashStoryChart(st, 240, 70)}${splashIcon(st[2], "sp-icon sp-icon-over")}</div>${splashKicker(st)}${splashHead(st)}</article>`).join("")}</div>`;
+  } else if (v === "c") { // Briefing: compact newsletter, numbered "things to know" beside the numbers
+    html = `${mast(`The ${esc(ed.name)} Briefing`)}
+      <div class="sp-brief">
+        <div><h2 class="sp-hl">${lead ? splashHead(lead, "span") : esc(ed.headline)}</h2><p class="sp-dek">${esc(ed.dek || "")}</p>
+          <h4 class="sp-rail-h">${Math.min(5, stories.length)} things to know</h4>
+          <ol class="sp-num">${stories.slice(0, 5).map(st => `<li>${splashIcon(st[2])}<span>${splashHead(st, "span")}</span><span class="sp-mini">${splashStoryChart(st, 64, 20)}</span></li>`).join("")}</ol></div>
+        <div class="sp-side"><h4 class="sp-rail-h">Markets</h4><div class="sp-tickers sp-col">${splashTickers(nb, ed)}</div>
+          <h4 class="sp-rail-h">Sectors</h4><ul class="sp-sec">${[...(ed.sectors?.up || []), ...(ed.sectors?.down || [])].map(s => `<li>${esc(s.sub || s.cls)} ${nwPct(s.chg)}</li>`).join("") || "<li class=dim>No sector moved 0.5%</li>"}</ul></div>
+      </div>`;
+  } else {                // Hero chart: headline over the market's 24 hours, ranked movers beside
+    const movers = (ed.houses || []).filter(h => nwShown(h.id)).flatMap(h => [...(ed.movers?.[h.id]?.up || []), ...(ed.movers?.[h.id]?.down || [])].map(r => [r, h.id]))
+      .sort((a, b) => Math.abs(b[0][3]) - Math.abs(a[0][3])).slice(0, 8);
+    html = `${mast("WF·AH <b>Markets</b>")}
+      <div class="sp-hero">
+        <div class="sp-hero-txt">${lead ? splashKicker(lead) + splashHead(lead, "h2") : `<h2 class="sp-hl">${esc(ed.headline)}</h2>`}<p class="sp-dek">${esc(ed.dek || "")}</p>${bullets(1)}
+          <div class="sp-legend">${(state.allHouses || []).filter(h => nwShown(h.id)).map(h => `<span><i class="h-${h.name.toLowerCase()}"></i>${esc(h.name)} ${nwPct((nb.index?.[h.id]?.at(-1)?.[1] ?? 1) - 1, 2)}</span>`).join("")}</div></div>
+        <figure class="sp-hero-fig">${splashIndexChart(nb, 620, 170, { axis: true })}<figcaption>Liquid-items index per house, last 24 hours (100 = 24 hours ago)</figcaption></figure>
+        <aside class="sp-rank"><h4 class="sp-rail-h">Most moved</h4><ol>${movers.map(([r, hid]) => `<li><a href="#" data-open="${r[0]}">${esc(state.items[r[0]]?.[0] || r[0])}</a> <span class="dim">${esc(nwHouse(hid)?.name || "")}</span> ${nwPct(r[3])}</li>`).join("")}</ol></aside>
+      </div>
+      <div class="sp-chips">${rest.slice(0, 4).map(st => `<span class="sp-chip">${splashIcon(st[2])}${splashHead(st, "span")}</span>`).join("")}</div>`;
+  }
+  el.innerHTML = html;
+}
+document.getElementById("splash")?.addEventListener("click", e => {
+  const fold = e.target.closest("[data-splash-fold]");
+  if (fold) {
+    const ed = state.news?.editions?.[0] || state.news?.rolling;
+    if (localStorage.getItem("splashHidden") === ed?.id) localStorage.removeItem("splashHidden");
+    else if (ed) localStorage.setItem("splashHidden", ed.id);
+    renderSplash();
+    return;
+  }
+  const go = e.target.closest("[data-goto]");
+  if (go) {
+    e.preventDefault();
+    const tab = [...tabButtons].find(b => b.dataset.view === go.dataset.goto);
+    if (tab) { showView(tab); document.getElementById("view-news")?.scrollIntoView({ behavior: "smooth" }); }
+  }
+});
 
 // ---------- random-suffix variants ----------
 // variants.json: items {"<item>:<bonus>": per-house stats like latest.json}, trends likewise,
@@ -2832,6 +3074,7 @@ function showView(btn) {
   if (btn.dataset.view === "sectors") renderSectors();
   if (btn.dataset.view === "trades") renderTrades();
   if (btn.dataset.view === "patch") renderPatch();
+  if (btn.dataset.view === "news") renderNews();
 }
 tabButtons.forEach(b => b.onclick = () => showView(b));
 document.addEventListener("keydown", e => {
@@ -2844,7 +3087,7 @@ document.addEventListener("keydown", e => {
     && !document.getElementById("port-side").hidden) {
     e.preventDefault(); document.getElementById("port-toggle").click(); return;
   }
-  const view = { F1: "prices", F2: "flips", F3: "gaps", F4: "craft", F5: "invest", F6: "sectors", F7: "trades", F8: "patch" }[e.key];
+  const view = { F1: "prices", F2: "flips", F3: "gaps", F4: "craft", F5: "invest", F6: "sectors", F7: "trades", F8: "patch", F9: "news" }[e.key];
   const tab = view && [...tabButtons].find(b => b.dataset.view === view);
   if (tab && !document.getElementById("detail").open) { e.preventDefault(); showView(tab); return; }
   if (e.key === "/" && !typing && !document.getElementById("detail").open) {

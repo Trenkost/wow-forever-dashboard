@@ -6,7 +6,7 @@
   <title>WoW Forever AH Prices</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;600;800&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
   <link rel="stylesheet" href="style.css?v=dev">
 </head>
 <body class="viz-root">
@@ -25,6 +25,7 @@
   <div class="live-banner" id="live-banner" hidden></div>
   <div class="sr-only" id="live-sr" role="status" aria-live="polite"></div>
   <div class="ticker" id="ticker" aria-label="Top sectors by gold traded, with their biggest 24-hour movers"></div>
+  <section id="splash" class="splash" aria-label="Market briefing" hidden></section>
 
   <nav class="tabs" role="tablist" aria-label="Views">
     <button class="fk" role="tab" data-view="prices" aria-selected="true"><b>F1</b>Prices</button>
@@ -35,6 +36,7 @@
     <button class="fk" role="tab" data-view="sectors" aria-selected="false"><b>F6</b>Sectors</button>
     <button class="fk" role="tab" data-view="trades" aria-selected="false"><b>F7</b>Trades</button>
     <button class="fk" role="tab" data-view="patch" aria-selected="false"><b>F8</b>Patch notes</button>
+    <button class="fk" role="tab" data-view="news" aria-selected="false"><b>F9</b>News</button>
     <span class="spacer"></span>
     <label class="realm" title="Region and ruleset the prices come from">Market <select id="realm"><option>US · Normal</option></select></label>
     <details class="house-pick" id="house-pick"><summary title="Auction houses shown on every tab">Houses <b id="house-sum">All</b></summary><div class="house-menu" id="house-menu" role="group" aria-label="Houses shown"></div></details>
@@ -271,6 +273,19 @@
         </div>
         <p class="note" id="pn-sources"></p>
       </section>
+      <section id="view-news" class="view panel" hidden>
+        <h2 class="panel-head">News · market bulletin <span id="nw-asof"></span></h2>
+        <div class="controls">
+          <label>Edition <select id="nw-pick"></select></label>
+          <span class="dim" id="nw-sched"></span>
+        </div>
+        <div id="nw-body"><p class="note">Loading…</p></div>
+        <details class="table-view"><summary>How the bulletin works</summary>
+          <p class="note">Written by the hourly update from this site's own data, by fixed rules (no AI): three editions a day in US Central time, each covering the hours since the one before. <b>Morning</b> at 8 AM (overnight, from 10 PM), <b>Afternoon</b> at 3 PM (from 8 AM) and <b>Evening</b> at 10 PM (from 3 PM). <b>Last 6 hours</b> is rebuilt every hour. The last 14 days of editions are kept.</p>
+          <p class="note">House moves: market value and lowest buyout of liquid items (20+ sold a day, half or more of listings bought, 3+ listed), each weighted by gold traded a day; one item can move it at most 5x. Market value blends 7 days of sales, so it moves slowly; lowest buyout is the twitchy one. Gold listed = units × market value, counting only items that sell at all, so absurd listings don't inflate it; listings dip every day around 8 AM Central, so it is also compared with the same hour yesterday. Gold traded is compared with the same hours yesterday when those were scanned, else with the hourly pace of the 24 hours before.</p>
+          <p class="note">Risers and fallers: 100+ sold a day, 30+ listed at both times, worth 10s+. Lowest-buyout swings: the same items, 15%+ moves. Supply shifts: units listed up or down 25% and 20+ units, ranked by the gold value of the change. Dips: the F2 rule (25%+ under the 7-day median low, 50+ listed) plus 50+ sold a day, 50%+ sell-through and a usual price of 10s+; new means it wasn't a dip when the window opened. Hotfixes: Blizzard notes from the last 3 days that name items (F8), with how those items moved in the window. Not financial advice.</p>
+        </details>
+      </section>
       <section id="view-trades" class="view panel" hidden>
         <h2 class="panel-head">Trades · profit tracker <span id="trades-asof"></span></h2>
         <div class="tr-strip" id="tr-strip"></div>
@@ -411,7 +426,7 @@
 
   <footer>
     Data from Blizzard's Game Data API, scanned about hourly. Names, tooltips and suffix names for items missing from Blizzard's item data: <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>. Per-house sales for tracked items until then: <a href="https://www.wowauctions.net/">Prices: WoWAuctions.net</a>. Market value = recent sale prices blended with the cheapest 15% of listed units, weighted by how much sold (hover ⓘ next to Price). Forever's auction endpoints are undocumented and may change.
-    Keys: <kbd>/</kbd> search · <kbd>F1</kbd>–<kbd>F7</kbd> views · <kbd>W</kbd> watchlist · <kbd>P</kbd> portfolio · <kbd>Esc</kbd> close.
+    Keys: <kbd>/</kbd> search · <kbd>F1</kbd>–<kbd>F9</kbd> views · <kbd>W</kbd> watchlist · <kbd>P</kbd> portfolio · <kbd>Esc</kbd> close.
   </footer>
   <script src="trades.js?v=dev"></script>
   <script src="alerts.js?v=dev"></script>

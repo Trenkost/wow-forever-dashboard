@@ -329,6 +329,11 @@ def load_published(base_url: str | None) -> dict:
         if e.status != 404:
             raise
         state["variants"], state["vhistory"] = {}, {i: {} for i in range(SHARDS)}
+    try:  # market bulletin editions (bulletin.py), added later: a site without them starts empty
+        state["bulletin"] = fetch("bulletin.json")
+    except HTTPError as e:
+        if e.status != 404:
+            raise
     print(f"Loaded published data: {len(state['items'])} known items.")
     return state
 
@@ -1220,14 +1225,16 @@ def main() -> int:
     except Exception as e:
         print(f"Market heatmap failed: {e}", file=sys.stderr)
     write_json(out / "latest.json", latest)
+    liq = None
     try:  # liquidity per item and house, for weighting flips by how fast they sell
         import liquidity
         import sales_seed
         today = hour // 24
         cov = {hid: own_hours(coverage, hid, today) for hid in house_ids}
-        write_json(out / "liquidity.json", liquidity.build(
+        liq = liquidity.build(
             history, cov, house_ids, (latest.get("items") or {}).keys(), today, sales_seed.OWN_MIN_HOURS,
-            lambda e, hrs: sales_seed.effective(e, hrs, today)))
+            lambda e, hrs: sales_seed.effective(e, hrs, today))
+        write_json(out / "liquidity.json", liq)
     except Exception as e:
         print(f"Liquidity failed: {e}", file=sys.stderr)
     # Vendor sell prices, which set auction deposits (vendor.py). An extra: never stops the update.
@@ -1245,10 +1252,10 @@ def main() -> int:
             print(f"Vendor prices stopped: {e}", file=sys.stderr)
     write_json(out / "vendor.json", prices)
 
+    dips = None
     if spreads_by_house:
         try:
             import spreads
-            dips = None
             try:  # dips under the usual lowest buyout (dips.py), from the history just updated
                 import dips as dips_mod
                 dips = dips_mod.build(history, house_ids, hour // 24)
@@ -1257,6 +1264,17 @@ def main() -> int:
             write_json(out / "spreads.json", spreads.build(spreads_by_house, house_ids, hour, dips))
         except Exception as e:
             print(f"Spreads failed: {e}", file=sys.stderr)
+    # Market bulletin (bulletin.py): a rolling "last 6 hours" edition every run, plus the morning,
+    # afternoon and evening editions (US Central) when one is due. Never stops the update.
+    try:
+        import bulletin
+        pn = json.loads((out / "patchnotes.json").read_text()) if (out / "patchnotes.json").exists() else None
+        bl = bulletin.update(state.get("bulletin"), hour, now, lambda a, b, say=None: bulletin.build_edition(
+            history, items, houses, liq, meta.get("vhours"), dips, pn, a, b, say), bulletin.index_series(history, houses, liq, hour))
+        write_json(out / "bulletin.json", bl)
+        print(f"Bulletin: {len(bl['editions'])} editions; latest: {bl['editions'][0]['id'] if bl['editions'] else '-'}.")
+    except Exception as e:
+        print(f"Bulletin failed: {e}", file=sys.stderr)
     if ladders_by_house:
         try:  # the cheap end of each house's listings, for "how many to buy" on Faction gaps (gaps.py)
             import gaps
