@@ -1210,14 +1210,17 @@ def main() -> int:
                     row.append(vs.get(key))
             if any(row):
                 vlatest[key] = row
+    # Variants seen in the last VARIANT_KEEP_HOURS but not listed now (a single copy that sold or
+    # expired): the site keeps them searchable, with their history, instead of dropping them.
+    vrecent = sorted(k for shard in vhistory.values() for k in shard if k not in vlatest)
     vtrends = {}
-    for key in vlatest:
+    for key in list(vlatest) + vrecent:
         entry = vhistory[shard_of(key)].get(key)
         t = item_trend(entry, house_ids, hour) if entry else None
         if t:
             vtrends[key] = t
     write_json(out / "variants.json", {"houses": house_ids, "updatedAt": now, "names": variants.name_table(suffix_names),
-                                       "items": vlatest, "trends": vtrends})
+                                       "items": vlatest, "recent": vrecent, "trends": vtrends})
     for i in range(SHARDS):
         write_json(out / "vhistory" / f"{i}.json", vhistory.get(i, {}))
     # Item level as a 6th field, from the tooltip lines: the site shows it where two
