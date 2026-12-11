@@ -537,7 +537,7 @@ label[title], .panel-head[title] { cursor: help; }
 .stat .vals .value-cap { margin: 6px 0 0; }
 .stat .vals .value { margin-top: 2px; }
 .stat .vals .value-low { color: var(--text-secondary); }
-.legend .low-key { width: 18px; height: 0; border: 0; border-top: 2px solid var(--text-secondary); opacity: .6; }
+.legend .low-key { width: 18px; height: 0; border: 0; border-top: 2px solid var(--text-secondary); }
 .grid thead th.tsort { cursor: pointer; }
 .grid thead th .sort-mark { white-space: nowrap; }
 
@@ -581,3 +581,6 @@ label[title], .panel-head[title] { cursor: help; }
 .chart-wrap .zoom-band { fill: var(--amber); fill-opacity: .14; stroke: var(--amber); stroke-opacity: .6; stroke-width: 1; pointer-events: none; }
 .chart-wrap .zoom-reset { position: absolute; top: 2px; left: 78px; padding: 2px 8px; font-size: 11px; }
 .chart-wrap .zoom-hint { position: absolute; top: 2px; left: 78px; font-size: 10.5px; pointer-events: none; }
+/* Line key above the price chart: dashed = market value, solid = lowest buyout, dotted = bid */
+.line-key { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 0 8px 4px; font-size: 11px; color: var(--text-secondary); }
+.line-key svg { vertical-align: middle; margin-right: 6px; stroke: var(--text-primary); }
