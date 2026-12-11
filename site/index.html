@@ -31,6 +31,7 @@
     <button class="fk" role="tab" data-view="craft" aria-selected="false"><b>F4</b>Crafting</button>
     <button class="fk" role="tab" data-view="invest" aria-selected="false"><b>F5</b>Invest</button>
     <button class="fk" role="tab" data-view="sectors" aria-selected="false"><b>F6</b>Sectors</button>
+    <button class="fk" role="tab" data-view="trades" aria-selected="false"><b>F7</b>Trades</button>
     <span class="spacer"></span>
     <label class="realm" title="Region and ruleset the prices come from">Market <select id="realm"><option>US · Normal</option></select></label>
     <details class="house-pick" id="house-pick"><summary title="Auction houses shown on every tab">Houses <b id="house-sum">All</b></summary><div class="house-menu" id="house-menu" role="group" aria-label="Houses shown"></div></details>
@@ -109,7 +110,7 @@
         <p class="note"><b>Undercut:</b> listings 15%+ under market value. Buy that cheap layer and relist 1 copper under the next listing above it, never above market value, after the house's cut. <b>Bid:</b> gear auctions with under 2 hours left whose next bid (about 5% over the current one) is 20%+ under market value; win it and relist at market value. Time left is as of the last hourly scan, so a "&lt;30m" auction may already be over. Profit / day uses this house's own sales: profit each × units a day (10% of daily sales, capped by what's on offer) × sell-through. Illiquid = under 50% sell-through, or under 100 sold a day (1 a day for gear). Items need sales in the last week to count. Deposits aren't counted.</p>
         <div class="scroll">
           <table class="grid" id="spread-table">
-            <thead><tr><th>Item</th><th>House</th><th>Type</th><th class="num" title="Average price of the cheap layer, or the next bid">Buy at</th><th class="num" title="Relist price before the cut">Sell at</th><th class="num" title="Expected profit a day: profit each × units a day × sell-through">Profit / day</th><th class="num">Profit each</th><th class="num">Margin</th><th class="num" title="Units sold a day in this house, last 7 days">Sells / day</th><th class="num" title="Share of listings leaving this house that were bought, last 7 days">Sell-through</th></tr></thead>
+            <thead><tr><th>Item</th><th>House</th><th>Type</th><th class="num" title="Average price of the cheap layer, or the next bid">Buy at</th><th class="num" title="Relist price before the cut">Sell at</th><th class="num" title="Expected profit a day: profit each × units a day × sell-through">Profit / day</th><th class="num">Profit each</th><th class="num">Margin</th><th class="num" title="Units sold a day in this house, last 7 days">Sells / day</th><th class="num" title="Share of listings leaving this house that were bought, last 7 days">Sell-through</th><th title="Log this buy in F7 Trades, filled in from the row">Log</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -166,7 +167,7 @@
         <p class="note">Buy at the lowest buyout in one house, sell in another at its lowest buyout or its market value (Sell at, above), after that house's cut. Horde and Alliance can't trade directly, so every route runs through neutral Blackwater. Profit / day weights each route by how fast it sells: profit each × units a day (10% of the sell house's daily sales, capped by what's listed to buy) × sell-through. Illiquid = under 100 sold a day or under 50% sell-through in the sell house. Buy qty walks the buy house's listings from the cheapest up while each still makes a profit, capped by what the sell house has listed and by 3 days of its sales. Deposits aren't counted.</p>
         <div class="scroll">
           <table class="grid" id="gap-table">
-            <thead><tr><th>Item</th><th>Buy in</th><th class="num">Buy at</th><th>Sell in</th><th class="num" id="gap-sell-head" title="What you'd get each in the sell house after its cut: its lowest buyout or its market value, per the Sell at setting">Sell at</th><th class="num" title="Units to buy in the source house: its cheapest listings, up while each still sells at a profit after the sell house's cut, capped by what the sell house has listed and by 3 days of its sales">Buy qty</th><th class="num hide-sm" title="What those units cost">Cost</th><th class="num" title="Profit if you buy that many and sell them all at the Sell at price, after the cut">Profit if all sell</th><th class="num" title="Expected profit a day: profit each × units a day (10% of the sell house's daily sales, capped by what's listed to buy) × sell-through">Profit / day</th><th class="num">Profit each</th><th class="num">Margin</th><th class="num" title="Units sold a day in the sell house, last 7 days">Sells / day</th><th class="num" title="Share of listings leaving the sell house that were bought (the rest expired or were cancelled), last 7 days">Sell-through</th></tr></thead>
+            <thead><tr><th>Item</th><th>Buy in</th><th class="num">Buy at</th><th>Sell in</th><th class="num" id="gap-sell-head" title="What you'd get each in the sell house after its cut: its lowest buyout or its market value, per the Sell at setting">Sell at</th><th class="num" title="Units to buy in the source house: its cheapest listings, up while each still sells at a profit after the sell house's cut, capped by what the sell house has listed and by 3 days of its sales">Buy qty</th><th class="num hide-sm" title="What those units cost">Cost</th><th class="num" title="Profit if you buy that many and sell them all at the Sell at price, after the cut">Profit if all sell</th><th class="num" title="Expected profit a day: profit each × units a day (10% of the sell house's daily sales, capped by what's listed to buy) × sell-through">Profit / day</th><th class="num">Profit each</th><th class="num">Margin</th><th class="num" title="Units sold a day in the sell house, last 7 days">Sells / day</th><th class="num" title="Share of listings leaving the sell house that were bought (the rest expired or were cancelled), last 7 days">Sell-through</th><th title="Log this buy in F7 Trades, filled in from the row">Log</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -233,8 +234,43 @@
         <p class="note">Tiles are item categories sized by market value of listings (market value × units listed), or by gold traded a day (units sold a day × market value); colour is the 24h change, weighted by market value. Click a category to see its subcategories, a subcategory to see its items, and an item to open it. The list shows the selection's items; click a header to sort. Sold a day and sell-through are 7-day averages from hourly scans. Large groups show their 40 biggest items, the rest as "Other".</p>
         <div class="sec-tip" id="sec-tip" role="tooltip"></div>
       </section>
-
-
+      <section id="view-trades" class="view panel" hidden>
+        <h2 class="panel-head">Trades · profit tracker <span id="trades-asof"></span></h2>
+        <div class="tr-strip" id="tr-strip"></div>
+        <div class="controls">
+          <button type="button" class="fk" id="tr-add"><b>+</b>Log trade</button>
+          <label>Period <select id="tr-period"><option value="all">All time</option><option value="30d">30 days</option><option value="7d">7 days</option><option value="1d">24 hours</option></select></label>
+          <label>Strategy <select id="tr-strat"></select></label>
+          <span class="spacer"></span>
+          <button type="button" class="fk" id="tr-export" title="Download every trade as a CSV file: a backup, or to move them to another browser">Export CSV</button>
+          <button type="button" class="fk" id="tr-import" title="Add trades from a CSV exported here. Rows already logged (same id) are updated, not doubled.">Import CSV</button>
+          <input type="file" id="tr-file" accept=".csv,text/csv" hidden>
+          <span class="dim" id="tr-msg" role="status"></span>
+        </div>
+        <p class="note">Log buys and sells here, from the <b>+</b> on F2 and F3 rows, or with <b>+ Log trade</b> in an item window. Profit is first in, first out per item: a sale uses the oldest units you bought, wherever you bought them, and counts toward that buy's strategy. Units sold with no logged buy (farmed, looted, crafted) count as free. <b>Used in craft</b> moves what materials cost onto the strategy you pick, so a craft's sale and its materials net out under Crafting. <b>Listing fee</b> is a deposit lost on an expired or cancelled auction. Unrealized values what you hold at market value in the best house shown, after its cut. Saved in this browser only: export a CSV now and then as a backup.</p>
+        <h3 class="panel-head sub-head">Net worth <span>wallet + bids + listed + items held</span></h3>
+        <div class="tr-strip" id="nw-strip"></div>
+        <div class="nw-chart" id="nw-chart"></div>
+        <details class="table-view"><summary>Show as table</summary><div class="scroll" id="nw-table"></div></details>
+        <div class="controls">
+          <button type="button" class="fk" id="ch-add"><b>+</b>Add character</button>
+          <button type="button" class="fk" id="nw-snap" title="Save today's net worth as a point on the chart, with items valued at current prices">Snapshot now</button>
+          <span class="spacer"></span>
+          <button type="button" class="fk" id="tr-backup" title="Download trades, characters and net worth history as one file">Backup all</button>
+          <button type="button" class="fk" id="tr-restore" title="Load a backup made here. Adds to what's in this browser; nothing is removed.">Restore</button>
+          <input type="file" id="tr-bfile" accept=".json,application/json" hidden>
+        </div>
+        <div class="scroll"><table class="grid" id="ch-table"><thead><tr><th>Character</th><th>House</th><th class="num" title="Gold in bags (add mail if you like)">Wallet</th><th class="num" title="Gold locked in your active bids">In bids</th><th class="num" title="Your auctions' total buyout, after this house's cut">Listed</th><th class="num">Total</th><th class="num" title="Change in wallet gold since the update before">Wallet Δ</th><th class="num">Updated</th><th></th></tr></thead><tbody></tbody></table></div>
+        <p class="note">Characters and their gold stay in this browser only, like your trades: nothing is uploaded, and nobody else using the dashboard can see them. Each update is kept, so the chart shows your net worth over time. <b>Listed</b> is for auctions of items not already in Holdings below, so nothing counts twice. Items held are valued at market value in the best house, after its cut.</p>
+        <h3 class="panel-head sub-head">By strategy <span>click a row to filter</span></h3>
+        <div class="scroll"><table class="grid" id="tr-strat-table"><thead><tr><th>Strategy</th><th class="num">Trades</th><th class="num" title="Gold spent on buys in the period">Spent</th><th class="num hide-sm" title="Sales after the AH cut">Sales net</th><th class="num" title="Sales after the cut, minus what the units cost and deposits">Realized</th><th class="num" title="Realized profit as a share of what it cost: units sold, materials used and deposits">Return</th><th class="num hide-sm" title="What you paid for units still held">Held cost</th><th class="num" title="Held units at market value in the best house after its cut, minus their cost">Unrealized</th></tr></thead><tbody></tbody></table></div>
+        <h3 class="panel-head sub-head">Holdings <span>gold tied up · valued after cut</span></h3>
+        <div class="scroll"><table class="grid" id="tr-held-table"><thead><tr><th>Item</th><th class="hide-sm">Strategy</th><th class="hide-sm">Bought in</th><th class="num">Held</th><th class="num">Avg cost</th><th class="num hide-sm">Cost</th><th class="num" title="Market value each in the house where it's worth most, after that house's cut. Hover for every house.">Worth · market</th><th class="num hide-sm" title="Lowest buyout each in that same house, after its cut">Worth · lowest</th><th class="num" title="Held × market value after cut, minus cost">Unrealized</th><th class="num" title="Market value after cut vs your average cost">Change</th><th></th></tr></thead><tbody></tbody></table></div>
+        <h3 class="panel-head sub-head">Realized by item</h3>
+        <div class="scroll"><table class="grid" id="tr-item-table"><thead><tr><th>Item</th><th class="num">Sold</th><th class="num" title="After the AH cut">Sales net</th><th class="num hide-sm">Cost</th><th class="num hide-sm">Deposits</th><th class="num">Profit</th><th class="num">Return</th><th class="num hide-sm">Last</th></tr></thead><tbody></tbody></table></div>
+        <h3 class="panel-head sub-head">Trade log <span>newest first</span></h3>
+        <div class="scroll"><table class="grid" id="tr-log-table"><thead><tr><th>When</th><th>Type</th><th>Item</th><th>House</th><th class="num">Qty</th><th class="num">Each</th><th class="num hide-sm">AH cut</th><th class="num hide-sm">Deposit</th><th class="num" title="Gold in (+) or out (−) of your bags">Gold</th><th class="num" title="Profit on a sale, first in first out">Profit</th><th class="hide-sm">Strategy</th><th class="hide-sm">Note</th><th></th></tr></thead><tbody></tbody></table></div>
+      </section>
     </div>
 
     <aside class="col-side">
@@ -273,10 +309,64 @@
     <div class="detail-body" id="detail-body"></div>
   </dialog>
 
+  <dialog id="trade-dlg" aria-labelledby="trade-title">
+    <div class="detail-bar">
+      <span class="brand">WF·AH</span>
+      <span class="dim" id="trade-title">Log a trade</span>
+      <form method="dialog"><button class="fk" aria-label="Close"><b>ESC</b>Cancel</button></form>
+    </div>
+    <form id="trade-form" class="trade-form" autocomplete="off">
+      <div class="seg" role="group" aria-label="Type">
+        <button type="button" class="fk" data-tf-type="buy">Buy</button>
+        <button type="button" class="fk" data-tf-type="sell">Sell</button>
+        <button type="button" class="fk" data-tf-type="use" title="Materials you used to craft something: their cost moves to the strategy you pick">Used in craft</button>
+        <button type="button" class="fk" data-tf-type="fee" title="A deposit you lost on an auction that expired or that you cancelled">Listing fee</button>
+      </div>
+      <label class="wide">Item <input id="tf-item" list="tf-items" placeholder="Type a name or item ID"><datalist id="tf-items"></datalist></label>
+      <div class="tf-icon" id="tf-icon"></div>
+      <label>House <select id="tf-house"></select></label>
+      <label class="tf-q">Qty <input id="tf-qty" type="number" min="1" step="1" value="1"></label>
+      <label class="tf-p" id="tf-price-l">Price each <input id="tf-price" placeholder="1g 50s · 75s · 2.5"></label>
+      <label class="tf-c" title="Filled in from the house's cut (5% faction, 15% Blackwater). Type over it if the game took something else.">AH cut <input id="tf-cut" placeholder="auto"></label>
+      <label class="tf-d" title="The deposit you paid to list it">Deposit <input id="tf-dep" placeholder="0"></label>
+      <label>Strategy <select id="tf-strat"></select></label>
+      <label>When <input id="tf-when" type="datetime-local"></label>
+      <label class="wide">Note <input id="tf-note" placeholder="optional"></label>
+      <p class="note wide" id="tf-hint"></p>
+      <p class="note wide tf-err" id="tf-err" role="status"></p>
+      <div class="wide tf-buttons">
+        <button type="submit" class="fk"><b>↵</b>Save</button>
+        <button type="button" class="fk" id="tf-again" title="Save and log another">Save + another</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="char-dlg" aria-labelledby="char-title">
+    <div class="detail-bar">
+      <span class="brand">WF·AH</span>
+      <span class="dim" id="char-title">Character</span>
+      <form method="dialog"><button class="fk" aria-label="Close"><b>ESC</b>Cancel</button></form>
+    </div>
+    <form id="char-form" class="trade-form" autocomplete="off">
+      <label>Name <input id="cf-name" placeholder="Character name"></label>
+      <label>House <select id="cf-house"></select></label>
+      <label title="Gold in bags; add what's in the mailbox if you want it counted">Wallet gold <input id="cf-wallet" placeholder="1250g 30s · 1250.3"></label>
+      <label title="Gold locked in your active bids">In bids <input id="cf-bids" placeholder="0"></label>
+      <label class="wide" title="Total buyout of your auctions that aren't in Holdings. The house's cut is taken off.">Listed on the AH, total buyout <input id="cf-listed" placeholder="0"></label>
+      <label>When <input id="cf-when" type="datetime-local"></label>
+      <p class="note wide tf-err" id="cf-err" role="status"></p>
+      <div class="wide tf-buttons">
+        <button type="submit" class="fk"><b>↵</b>Save</button>
+        <button type="button" class="fk" id="cf-del" title="Remove this character and its history">Delete character</button>
+      </div>
+    </form>
+  </dialog>
+
   <footer>
     Data from Blizzard's Game Data API, scanned about hourly. Names, tooltips and suffix names for items missing from Blizzard's item data: <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>. Per-house sales for tracked items until then: <a href="https://www.wowauctions.net/">Prices: WoWAuctions.net</a>. Market value = recent sale prices blended with the cheapest 15% of listed units, weighted by how much sold (hover ⓘ next to Price). Forever's auction endpoints are undocumented and may change.
-    Keys: <kbd>/</kbd> search · <kbd>F1</kbd>–<kbd>F6</kbd> views · <kbd>W</kbd> watchlist · <kbd>Esc</kbd> close.
+    Keys: <kbd>/</kbd> search · <kbd>F1</kbd>–<kbd>F7</kbd> views · <kbd>W</kbd> watchlist · <kbd>Esc</kbd> close.
   </footer>
+  <script src="trades.js?v=dev"></script>
   <script src="app.js?v=dev"></script>
 </body>
 </html>
