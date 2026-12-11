@@ -260,6 +260,24 @@ kbd { color: var(--amber); font-family: inherit; }
 .invest-note { margin: 10px 0; }
 .event line { stroke: var(--amber); stroke-dasharray: 3 4; opacity: .6; }
 .event text { fill: var(--amber); font-size: 10px; }
+.pn-event line { stroke: #4dd0e1; stroke-dasharray: 2 3; opacity: .7; }
+.pn-event rect { fill: #4dd0e1; }
+.pn-event text { fill: #4dd0e1; font-size: 10px; }
+.pn-event { cursor: help; }
+.pn-call { display: inline-block; padding: 0 5px; border: 1px solid currentColor; font-size: 11px; white-space: nowrap; }
+.pn-call.up { color: var(--good); } .pn-call.down { color: #ff7a6b; } .pn-call.none { color: var(--text-secondary); }
+.pn-score { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
+.pn-score.hit { color: var(--good); } .pn-score.miss { color: #ff7a6b; } .pn-score.flat { color: var(--text-secondary); }
+.pn-item { padding: 2px 0; }
+.pn-item + .pn-item { border-top: 1px dotted var(--grid); }
+.pn-why { font-size: 11px; }
+#pn-table td { vertical-align: top; white-space: normal; }
+#pn-table td:nth-child(3) { min-width: 220px; max-width: 380px; }
+#pn-table td:nth-child(4) { min-width: 360px; }
+#pn-table td.nowrap { white-space: nowrap; }
+.pn-list { list-style: none; margin: 0; padding: 8px 12px; display: grid; gap: 8px; }
+.pn-meta { margin-top: 3px; font-size: 12px; }
+.nowrap { white-space: nowrap; }
 
 /* ---------- research filters ---------- */
 .filters { border-bottom: 1px solid var(--border); background: #070604; }
@@ -775,3 +793,10 @@ dialog#alert-dlg { width: min(680px, 96vw); max-height: 92vh; overflow-y: auto; 
   .al-now { white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) { .al-bell.ring { animation: none; } }
+/* Patch notes on phones: each note stacks (date, change, items) instead of a wide table. */
+@media (max-width: 700px) {
+  #pn-table thead { display: none; }
+  #pn-table tr { display: block; padding: 6px 0; border-bottom: 1px solid var(--grid); }
+  #pn-table td { display: block; min-width: 0 !important; max-width: none !important; border: 0; padding: 2px 10px; }
+  #pn-table td.hide-sm { display: none; }
+}

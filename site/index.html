@@ -34,6 +34,7 @@
     <button class="fk" role="tab" data-view="invest" aria-selected="false"><b>F5</b>Invest</button>
     <button class="fk" role="tab" data-view="sectors" aria-selected="false"><b>F6</b>Sectors</button>
     <button class="fk" role="tab" data-view="trades" aria-selected="false"><b>F7</b>Trades</button>
+    <button class="fk" role="tab" data-view="patch" aria-selected="false"><b>F8</b>Patch notes</button>
     <span class="spacer"></span>
     <label class="realm" title="Region and ruleset the prices come from">Market <select id="realm"><option>US · Normal</option></select></label>
     <details class="house-pick" id="house-pick"><summary title="Auction houses shown on every tab">Houses <b id="house-sum">All</b></summary><div class="house-menu" id="house-menu" role="group" aria-label="Houses shown"></div></details>
@@ -253,6 +254,22 @@
         </div>
         <p class="note">Tiles are item categories sized by market value of listings (market value × units listed), or by gold traded a day (units sold a day × market value); colour is the 24h change, weighted by market value. Click a category on the map to see its subcategories, a subcategory to see its items, and an item to open it. The list starts with the categories: click one to open its subcategories, a subcategory to open its items, and an item to open its window. Category rows add up their items (the change is weighted by market value, sell-through by units sold); hover a row to outline it on the map, click a header to sort. Sold a day and sell-through are 7-day averages from hourly scans. Large groups show their 40 biggest items, the rest as "Other".</p>
         <div class="sec-tip" id="sec-tip" role="tooltip"></div>
+      </section>
+      <section id="view-patch" class="view panel" hidden>
+        <h2 class="panel-head">Patch notes · items Blizzard changed <span id="pn-asof"></span></h2>
+        <div class="invest-strip" id="pn-strip"></div>
+        <div class="controls">
+          <label><input type="checkbox" id="pn-items" checked> Only changes that name auction house items</label>
+          <label>Search <input id="pn-q" type="search" placeholder="Item or text"></label>
+        </div>
+        <p class="note">Every WoW: Forever hotfix and patch note from Blizzard, checked hourly. Item names are matched against everything listed on these auction houses. Each item gets a guess (▲ up, ▼ down) from simple rules: harder to get or needed in more recipes means up, easier to get or weaker means down. The guess is then scored against what the market value actually did over the next 3 days. Early on, these guesses are roughly a coin flip, so treat them as a prompt to look, not a signal to trade. Not financial advice.</p>
+        <div class="scroll">
+          <table class="grid" id="pn-table">
+            <thead><tr><th>Date</th><th class="hide-sm">Section</th><th>Change</th><th>Items · guess · price over the next 3 days</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="note" id="pn-sources"></p>
       </section>
       <section id="view-trades" class="view panel" hidden>
         <h2 class="panel-head">Trades · profit tracker <span id="trades-asof"></span></h2>

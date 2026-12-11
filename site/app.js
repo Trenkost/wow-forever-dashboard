@@ -78,6 +78,12 @@ function applyCore(d) {
 function loadLate() {
   // Market-wide heatmap loads on its own so it never delays the prices.
   getJSON("data/heatmap.json").then(hm => { state.heat = hm; renderMarketHeat(); }).catch(() => renderMarketHeat());
+  // Blizzard hotfix and patch notes matched to items (collector/patchnotes.py): the F8 tab, the item
+  // window's notes and the hotfix markers on its chart.
+  getJSON("data/patchnotes.json").then(pn => {
+    state.patch = pn; state.pnIdx = null; renderPatch();
+    if (state.detailId != null) { renderPatchPanel(state.detailId); state.redrawDetail?.(); }
+  }).catch(() => { state.patch = state.patch || { missing: true }; renderPatch(); });
   // How long faction gaps last (collector/gap_history.py): a few MB, so it loads after the tables.
   getJSON("data/gap_history.json").then(gh => {
     state.gapHist = gh; renderGaps();
@@ -106,6 +112,80 @@ async function load() {
   state.loaded = true;
   alCheck();
   live.start();
+}
+
+// ---------- patch notes (F8) ----------
+// patchnotes.json: notes [{d, cat, sub, text, src, items: [{id, name, role, dir, why, conf, move, score}]}],
+// newest first. dir is the collector's rule-based guess (1 up, -1 down, 0 none); move is what the
+// market value actually did, the 3 days after the note against the 3 days before (all houses averaged).
+function pnIndex() {
+  if (state.pnIdx) return state.pnIdx;
+  const idx = {};
+  for (const n of state.patch?.notes || []) for (const h of n.items || []) (idx[h.id] ||= []).push({ n, h });
+  return (state.pnIdx = idx);
+}
+const pnFor = id => pnIndex()[baseOf(id)] || [];
+function pnCall(h) {
+  const k = h.dir > 0 ? "up" : h.dir < 0 ? "down" : "none";
+  const txt = { up: "▲ Up", down: "▼ Down", none: "– No call" }[k];
+  return `<span class="pn-call ${k}" title="${esc(h.why)} (${esc(h.conf)} confidence)">${txt}</span>`;
+}
+function pnMove(h, d) {
+  if (h.move == null) return Date.now() / 1000 - Date.parse(d + "T00:00:00Z") / 1000 > 5 * 86400
+    ? `<span class="dim" title="Not enough price history on both sides of the note">no price data</span>`
+    : `<span class="dim" title="Scored once 1 to 3 days of prices after the note are in">waiting</span>`;
+  const pct = Math.round(h.move * 100);
+  const cls = Math.abs(h.move) < (state.patch?.minMove ?? 0.05) ? "" : h.move > 0 ? "up" : "down";
+  const badge = h.score ? ` <span class="pn-score ${h.score}">${{ hit: "right", miss: "wrong", flat: "flat" }[h.score]}</span>` : "";
+  return `<span class="chg ${cls}">${pct > 0 ? "+" : ""}${pct}%</span>${badge}`;
+}
+const pnDate = d => new Date(d + "T12:00:00Z").toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+function pnItemLine(h, d, link = true) {
+  const r = state.rowsAll?.find(x => x.id === h.id);
+  const name = esc(h.name) + (h.role === "material" ? ` <span class="dim">(reagent)</span>` : h.role === "recipe" ? ` <span class="dim">(recipe)</span>` : "");
+  const label = link ? `<a href="#" data-open="${h.id}" class="q-${esc(r?.quality || "COMMON")}">${name}</a>` : name;
+  return `<div class="pn-item">${label} ${pnCall(h)} <span class="pn-why dim">${esc(h.why)}</span> <span class="pn-move">${pnMove(h, d)}</span></div>`;
+}
+function renderPatch() {
+  const tb = document.querySelector("#pn-table tbody");
+  if (!tb) return;
+  const pn = state.patch;
+  if (!pn || pn.missing) {
+    tb.innerHTML = `<tr><td colspan="4" class="note">${pn?.missing ? "No patch notes yet: they are fetched by the hourly update." : "Loading…"}</td></tr>`;
+    return;
+  }
+  const onlyItems = document.getElementById("pn-items").checked;
+  const q = document.getElementById("pn-q").value.trim().toLowerCase();
+  const notes = (pn.notes || []).filter(n => (!onlyItems || n.items.length)
+    && (!q || n.text.toLowerCase().includes(q) || n.items.some(h => h.name.toLowerCase().includes(q))));
+  const sc = pn.score || {}, scored = (sc.hit || 0) + (sc.miss || 0) + (sc.flat || 0);
+  const withItems = (pn.notes || []).filter(n => n.items.length).length;
+  document.getElementById("pn-strip").innerHTML =
+    `<span><b>${withItems}</b> changes name auction house items</span>` +
+    `<span title="Each guess is checked against the market value 3 days after the note vs 3 days before. Flat: moved less than ${Math.round((pn.minMove ?? 0.05) * 100)}%">Guesses so far: <span class="pn-score hit">right</span> ${sc.hit || 0} · <span class="pn-score miss">wrong</span> ${sc.miss || 0} · <span class="pn-score flat">flat</span> ${sc.flat || 0}${scored ? ` <span class="dim">(${Math.round(100 * (sc.hit || 0) / scored)}% right)</span>` : ""}</span>` +
+    `<span class="dim">LATEST: ${pn.notes?.[0] ? esc(pnDate(pn.notes[0].d)) : "–"}</span>`;
+  document.getElementById("pn-asof").textContent = pn.updatedAt ? `checked ${new Date(pn.updatedAt * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "";
+  tb.innerHTML = notes.slice(0, 400).map(n => `<tr class="pn-row">
+      <td class="nowrap">${esc(pnDate(n.d))}</td>
+      <td class="hide-sm dim">${esc(n.cat)}${n.sub ? ` · ${esc(n.sub)}` : ""}</td>
+      <td>${esc(n.text)}</td>
+      <td>${n.items.map(h => pnItemLine(h, n.d)).join("") || `<span class="dim">–</span>`}</td>
+    </tr>`).join("") || `<tr><td colspan="4" class="note">Nothing matches.</td></tr>`;
+  document.getElementById("pn-sources").innerHTML = "Source: " + (pn.sources || []).map(s =>
+    `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join(" · ");
+}
+document.getElementById("pn-items")?.addEventListener("change", renderPatch);
+document.getElementById("pn-q")?.addEventListener("input", renderPatch);
+// The item window's "Blizzard changes" panel; empty when no note names the item.
+function renderPatchPanel(id) {
+  const el = document.getElementById("pn-detail");
+  if (!el) return;
+  const list = pnFor(id);
+  el.hidden = !list.length;
+  el.innerHTML = list.length ? `<h3 class="panel-head">Blizzard changes to this item <span>hotfixes and patch notes · ◆ on the chart</span></h3>
+    <ul class="pn-list">${list.map(({ n, h }) => `<li><span class="nowrap"><b>${esc(pnDate(n.d))}</b></span> ${esc(n.text)}
+      <div class="pn-meta">${pnCall(h)} <span class="dim">${esc(h.why)}</span> · price 3 days after: ${pnMove(h, n.d)}</div></li>`).join("")}</ul>
+    <p class="note">Guesses come from simple rules (more supply, less demand and so on) and are often wrong; the score on F8 shows how often. Not financial advice.</p>` : "";
 }
 
 // ---------- random-suffix variants ----------
@@ -1609,6 +1689,7 @@ async function openDetail(id, { keep = false } = {}) {
         ${flipCalc(r)}
       </section>
     </div>
+    <section class="panel detail-wide" id="pn-detail" hidden></section>
     <section class="panel detail-wide">
       <h3 class="panel-head" title="Runs of hourly scans when each route made a profit at the F3 Sell at price, after the cut">How long faction gaps last <span>per route · hourly scans</span></h3>
       <div id="gap-hist"><p class="note">Loading…</p></div>
@@ -1644,6 +1725,7 @@ async function openDetail(id, { keep = false } = {}) {
   if (!dlg.open) dlg.showModal();  // switching from a base item to one of its suffixes reuses the open window
   body.scrollTop = 0; dlg.scrollTop = kept ? kept.top : 0;
   renderTooltip(id, wiki);
+  renderPatchPanel(id);
   renderGapHist(id);
   // Opening another item while this one's history loads must not wire this item's chart to that window.
   const token = state.detailToken = (state.detailToken || 0) + 1;
@@ -2028,6 +2110,20 @@ function drawChart(hist, range) {
     const t = Date.parse(ev.date + "T00:00:00Z") / 1000;
     if (t < t0 || t > t1) continue;
     svg += `<g class="event"><line x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${bottom}"/><text x="${x(t) + 4}" y="${m.t + 10}">${esc(ev.name)}</text></g>`;
+  }
+  // Blizzard hotfixes and patch notes naming this item (F8), one marker per day, labelled at the
+  // bottom of the price pane so they don't collide with the content dates above. Hover for the text.
+  const pnDays = {};
+  for (const { n, h } of pnFor(state.detailId)) (pnDays[n.d] ||= []).push({ n, h });
+  for (const [d, list] of Object.entries(pnDays)) {
+    const t = Date.parse(d + "T12:00:00Z") / 1000;
+    if (t < t0 || t > t1) continue;
+    const dirs = new Set(list.map(e => e.h.dir));
+    const arrow = dirs.size === 1 ? { 1: " ▲", "-1": " ▼", 0: "" }[[...dirs][0]] : "";
+    const tip = list.map(e => `${d}: ${e.n.text} (guess: ${e.h.dir > 0 ? "up" : e.h.dir < 0 ? "down" : "no call"}, ${e.h.why})`).join("\n");
+    svg += `<g class="pn-event"><title>${esc(tip)}</title><line x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${bottom}"/>` +
+      `<rect x="${x(t) - 4}" y="${pB - 4}" width="8" height="8" transform="rotate(45 ${x(t)} ${pB})"/>` +
+      `<text x="${x(t) + 7}" y="${pB - 8}">Hotfix${list.length > 1 ? ` ×${list.length}` : ""}${arrow}</text></g>`;
   }
   const ends = [];
   for (const s of series) {
@@ -2735,10 +2831,11 @@ function showView(btn) {
   if (btn.dataset.view === "flips") renderSpreads();
   if (btn.dataset.view === "sectors") renderSectors();
   if (btn.dataset.view === "trades") renderTrades();
+  if (btn.dataset.view === "patch") renderPatch();
 }
 tabButtons.forEach(b => b.onclick = () => showView(b));
 document.addEventListener("keydown", e => {
-  // F1–F7 by tab name; W folds or opens the watchlist sidebar, P the portfolio.
+  // F1–F8 by tab name; W folds or opens the watchlist sidebar, P the portfolio.
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if ((e.key === "w" || e.key === "W") && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.getElementById("detail").open) {
     e.preventDefault(); document.getElementById("watch-toggle").click(); return;
@@ -2747,7 +2844,7 @@ document.addEventListener("keydown", e => {
     && !document.getElementById("port-side").hidden) {
     e.preventDefault(); document.getElementById("port-toggle").click(); return;
   }
-  const view = { F1: "prices", F2: "flips", F3: "gaps", F4: "craft", F5: "invest", F6: "sectors", F7: "trades" }[e.key];
+  const view = { F1: "prices", F2: "flips", F3: "gaps", F4: "craft", F5: "invest", F6: "sectors", F7: "trades", F8: "patch" }[e.key];
   const tab = view && [...tabButtons].find(b => b.dataset.view === view);
   if (tab && !document.getElementById("detail").open) { e.preventDefault(); showView(tab); return; }
   if (e.key === "/" && !typing && !document.getElementById("detail").open) {
