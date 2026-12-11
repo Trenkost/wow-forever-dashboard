@@ -156,6 +156,7 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
     hot_notes = [n for n in (patch or {}).get("notes") or [] if n.get("d", "") >= day0 and n.get("items")][:6]
     hot_ids = {str(it["id"]) for n in hot_notes for it in n["items"][:4]}
     hot_px: dict[int, list] = {}       # hotfix items, every house: [house, market at start, at end, sold a day]
+    now_px: dict[int, dict] = {}       # liquid items at the end: {item: {house: (lowest, market, sold a day)}}
 
     for shard in history.values():
         for key, entry in shard.items():
@@ -173,6 +174,8 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
                 a = point_at(pts, start)
                 y = point_at(pts, end - 24, 1)
                 sold, thr = liq_cell(liq, key, lidx.get(h, 99))
+                if sold >= LIQ_SOLD and b[1] > 0 and b[2] >= MOVER_MIN:
+                    now_px.setdefault(int(key), {})[h] = (b[1], b[2], sold)
                 if key in hot_ids and a and a[2] > 0 and b[2] > 0:
                     hot_px.setdefault(int(key), []).append([h, a[2], b[2], sold])
                 ph = per_house[h]
@@ -288,6 +291,7 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
           "hotfix": hot}
     say = say or Phraser(f"{start}-{end}", end)
     ed["headline"], ed["summary"] = write_up(ed, items, hname, say)
+    ed["cross"] = cross_house(now_px, houses)
     ed["house_stories"] = {str(h): house_stories(ed, h, items, hname, say) for h in hids}
     # Each story's price chart: [[hour, lowest buyout, market value], ...] over the CHART_HOURS to the end.
     for st in ed["stories"] + [st for v in ed["house_stories"].values() for st in v]:
@@ -480,9 +484,43 @@ def write_up(ed: dict, items: dict, hname: dict, say: Phraser) -> tuple[str, lis
     return say("quiet"), lines
 
 
+NEUTRAL = "Blackwater"
+CUT = {"Blackwater": 0.15}          # the rest: 5%
+GAP_MIN = 0.10                       # profit after the sell house's cut, for a cross-house story
+
+
+def cross_house(now_px: dict, houses: list[tuple[int, str]]) -> dict:
+    """Blackwater against each faction house, from liquid items listed in both at the window's end:
+    {"premium": {house: Blackwater's market value vs that house, gold-weighted}, "gaps": [[item, buy
+    house, sell house, buy at (lowest), sell at (market), profit after the cut], ...] best first}."""
+    hname = dict(houses)
+    bw = next((h for h, n in houses if n == NEUTRAL), None)
+    if bw is None:
+        return {}
+    prem, gaps = {}, []
+    for f in [h for h, _ in houses if h != bw]:
+        w = wr = 0.0
+        for iid, per in now_px.items():
+            if bw not in per or f not in per:
+                continue
+            (bl, bm, bs), (fl, fm, fs) = per[bw], per[f]
+            wt = min(bs, fs) * fm
+            w += wt
+            wr += wt * _ratio(fm, bm)
+            for buy, sell, (lo, _, _), (_, mk, sold) in ((f, bw, per[f], per[bw]), (bw, f, per[bw], per[f])):
+                net = mk * (1 - CUT.get(hname[sell], 0.05))
+                if net / lo - 1 >= GAP_MIN and mk / lo <= CLIP:
+                    gaps.append([iid, buy, sell, lo, mk, round(net / lo - 1, 4), round(sold)])
+        if w:
+            prem[str(f)] = round(wr / w - 1, 4)
+    gaps.sort(key=lambda g: -g[5] * min(g[6], 500))   # profit, weighted towards what sells
+    return {"premium": prem, "gaps": gaps[:6]}
+
+
 def house_stories(ed: dict, h: int, items: dict, hname: dict, say: Phraser, n: int = 5) -> list:
-    """Up to n stories for one house, strongest first, like ed["stories"]: its biggest movers both
-    ways, its largest supply shift and its new dips."""
+    """Up to n stories for one house, strongest first, like ed["stories"], all about that house: its
+    biggest movers both ways, its largest supply shift and its new dips. Blackwater, the neutral house
+    the other two trade through, also gets its best routes to and from Horde and Alliance."""
     nm = lambda i: (items.get(str(i)) or [f"Item {i}"])[0]
     m = ed["movers"].get(str(h)) or {"up": [], "down": []}
     out = []   # (score, kind, headline, item)
@@ -504,7 +542,16 @@ def house_stories(ed: dict, h: int, items: dict, hname: dict, say: Phraser, n: i
         if i not in seen:
             seen.add(i)
             res.append([k, t, i, h])
-    return res[:n]
+    if hname[h] != NEUTRAL:
+        return res[:n]
+    cross = []
+    for g in (ed.get("cross") or {}).get("gaps") or []:
+        if g[0] in seen or len(cross) >= 2:
+            continue
+        seen.add(g[0])
+        cross.append(["gap", say("gap", f"{g[0]}:{g[1]}", n=nm(g[0]), a=hname[g[1]], b=hname[g[2]], p=_pct(g[5], False)),
+                      g[0], g[2]])
+    return res[:n - len(cross)] + cross
 
 
 PATCH_KEEP = 30                 # patch-note articles kept (newest notes that name items)

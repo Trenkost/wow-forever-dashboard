@@ -16,6 +16,18 @@ def series(start, end, low, mkt, units, low2=None, mkt2=None, units2=None):
     return pts + [[end, low2 or low, mkt2 or mkt, units2 or units]]
 
 
+class Cross(unittest.TestCase):
+    def test_blackwater_premium_and_routes(self):
+        houses = [(114, "Horde"), (117, "Blackwater")]
+        px = {1: {114: (900, 1000, 100), 117: (1150, 1200, 50)},   # Blackwater 20% dearer; 1200 x 0.85 / 900 = +13%
+              2: {114: (1000, 1000, 100)}}                          # Horde only: no comparison
+        c = bulletin.cross_house(px, houses)
+        self.assertEqual(c["premium"], {"114": 0.2})
+        self.assertEqual(c["gaps"][0][:3], [1, 114, 117])
+        self.assertAlmostEqual(c["gaps"][0][5], 0.1333, places=3)
+        self.assertEqual(bulletin.cross_house(px, [(114, "Horde"), (111, "Alliance")]), {})
+
+
 class Clock(unittest.TestCase):
     def test_central_offset_follows_us_dst(self):
         self.assertEqual(bulletin.central_offset(H(2026, 12, 11, 12) * 3600), -6)

@@ -260,3 +260,18 @@ T.update({
         "flavor": ["Three dawns on, prices moved {p}; the seers were {s}.", "After three days the ledger shows {p}: {s}."],
     },
 })
+
+# Blackwater routes: buy in {a}, sell in {b} for {p} after the cut; {n} the item
+T.update({
+    "gap": {
+        "wire": ["{n}: buy in {a}, sell in {b} for {p} after the cut", "{p} route for {n} from {a} to {b}",
+                 "{n} {p} dearer in {b} than {a}, after the cut", "Gap: {n}, {a} to {b}, {p}"],
+        "desk": ["Arbitrage: {n} from {a} into {b} clears {p} after the cut", "{a}–{b} spread on {n} opens to {p}",
+                 "{n} mispriced across houses: {p} from {a} to {b}", "Cross-house trade: {n}, {a} to {b}, {p} net"],
+        "color": ["Easy money? {n} {a} to {b} nets {p}", "{n} cheap in {a}, rich in {b}: {p} after the cut",
+                  "Run {n} from {a} to {b} for {p}", "{p} on the table: {n}, {a} to {b}"],
+        "flavor": ["Smugglers' route: {n} from {a} to {b}, {p} after the goblins' cut",
+                   "Caravans wanted: {n}, {a} to {b}, {p} profit", "The Blackwater crossing pays {p} on {n} from {a}",
+                   "{n} fetches {p} more in {b} than {a}, cut paid"],
+    },
+})
