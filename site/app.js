@@ -1746,21 +1746,40 @@ function drawChart(hist, range) {
     const tAt = t0 + (px - m.l) / (W - m.l - m.r) * (t1 - t0);
     const t = times.reduce((a, b) => Math.abs(b - tAt) < Math.abs(a - tAt) ? b : a);
     xh.setAttribute("x1", x(t)); xh.setAttribute("x2", x(t)); xh.setAttribute("opacity", .5);
+    // Compact tag: house colour, market value / lowest buyout (and RSI when that pane is on).
+    // It sits beside the cursor on the side with more room, at the height farthest from the lines.
     let rows = "", dotSvg = "";
+    const lineYs = [];
     for (const s of series) {
       const p = s.pts.find(q => q.t === t);
       const c = HOUSE_STYLE[s.house.name]?.color;
-      if (p) dotSvg += `<circle cx="${x(t)}" cy="${y(p.mkt)}" r="4" fill="${c}" stroke="var(--surface-1)" stroke-width="2"/>`;
+      if (!p) continue;
+      dotSvg += `<circle cx="${x(t)}" cy="${y(p.mkt)}" r="4" fill="${c}" stroke="var(--surface-1)" stroke-width="2"/>`;
+      lineYs.push(y(p.mkt));
+      if (p.min && panes.low) lineYs.push(y(p.min));
       const rv = rsiBy.get(s.house.id)?.get(t);
-      rows += `<div class="row"><span><i style="background:${c}"></i> ${esc(s.house.name)}</span><span>${p ? moneyText(p.mkt) + (p.min ? ` · low ${moneyText(p.min)}` : "") + ` · ${p.qty.toLocaleString()} units` + (rv != null ? ` · RSI ${Math.round(rv)}${depth.get(s.house.id) !== "real" ? "*" : ""}` : "") : "no data"}</span></div>`;
+      rows += `<div class="row" title="${esc(s.house.name)}"><i style="background:${c}"></i><span>${moneyText(p.mkt)}</span>${p.min ? `<span class="dim">/ ${moneyText(p.min)}</span>` : ""}${rv != null ? `<span class="dim">RSI ${Math.round(rv)}${depth.get(s.house.id) !== "real" ? "*" : ""}</span>` : ""}</div>`;
     }
     dots.innerHTML = dotSvg;
-    if (rows.includes("*</span>")) rows += `<div class="dim" style="margin-top:3px">* RSI low confidence: thin market or no sales data</div>`;
-    tip.innerHTML = `<div style="margin-bottom:3px;color:var(--text-secondary)">${new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: t1 - t0 > 20 * 86400 ? undefined : "numeric" })}</div>${rows}`;
+    tip.innerHTML = `<div class="tip-when">${new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: t1 - t0 > 20 * 86400 ? undefined : "numeric" })} <span class="dim">· value / low</span></div>${rows || `<div class="dim">no data</div>`}${rows.includes("*</span>") ? `<div class="tip-when">* RSI on thin data</div>` : ""}`;
     tip.hidden = false;
-    const left = x(t) * box.width / W;
-    tip.style.left = `${Math.min(left + 12, box.width - tip.offsetWidth - 4)}px`;
-    tip.style.top = `8px`;
+    const k = box.width / W, cx = x(t) * k, tw = tip.offsetWidth, th = tip.offsetHeight;
+    const left = Math.max(4, Math.min(cx > box.width / 2 ? cx - tw - 12 : cx + 12, box.width - tw - 4));
+    // Lines under the tag's width, not just at the cursor.
+    for (const s of series) for (const p of s.pts) {
+      const px = x(p.t) * k;
+      if (px < left - 4 || px > left + tw + 4) continue;
+      lineYs.push(y(p.mkt));
+      if (p.min && panes.low) lineYs.push(y(p.min));
+    }
+    // Height: in the bigger empty band of the price pane, above or below the lines under the tag.
+    const top0 = m.t * k, bot0 = pB * k;
+    const lo = lineYs.length ? Math.min(...lineYs) * k : bot0, hi = lineYs.length ? Math.max(...lineYs) * k : top0;
+    const above = lo - top0, below = bot0 - hi;
+    const bestTop = above >= below ? Math.max(top0, Math.min(lo - th - 6, top0 + (above - th) / 2))
+      : Math.min(bot0 - th, Math.max(hi + 6, hi + (below - th) / 2));
+    tip.style.left = `${left}px`;
+    tip.style.top = `${Math.max(0, bestTop)}px`;
   });
   svgEl.querySelector("#hit").addEventListener("mouseleave", () => { tip.hidden = true; xh.setAttribute("opacity", 0); dots.innerHTML = ""; });
   // Drag to zoom: press, drag across a stretch of time (a band shows it), let go to zoom to it.

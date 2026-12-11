@@ -210,11 +210,12 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); cursor: pointer; }  /* click o
 .chart-wrap .axis text { fill: var(--text-secondary); font-size: 10.5px; font-family: inherit; }
 .chart-wrap .gridline { stroke: #2a2410; }
 .tip {
-  position: absolute; pointer-events: none; background: var(--surface-2); border: 1px solid #5a4a1a;
-  padding: 6px 8px; font-size: 11px; white-space: nowrap; z-index: 1;
+  position: absolute; pointer-events: none; background: rgba(10, 8, 4, .88); border: 1px solid #3a3220;
+  padding: 3px 6px; font-size: 11px; line-height: 1.4; white-space: nowrap; z-index: 1;
 }
-.tip .row { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
-.tip i { display: inline-block; width: 8px; height: 8px; }
+.tip .tip-when { color: var(--text-secondary); font-size: 10px; }
+.tip .row { display: flex; gap: 6px; align-items: center; }
+.tip i { display: inline-block; width: 7px; height: 7px; }
 details.table-view { padding: 0 8px 8px; font-size: 12px; }
 details.table-view summary { cursor: pointer; color: var(--amber); text-transform: uppercase; }
 details.table-view .scroll { max-height: 320px; overflow: auto; margin-top: 6px; }
