@@ -105,14 +105,15 @@ function variantRows(tIdx) {
   // variants.json may list houses in its own order: map them onto latest.json's.
   const vIdx = state.allHouses.map(h => (v.houses || []).indexOf(h.id));
   const byBase = {};
-  for (const key of Object.keys(v.items)) (byBase[baseOf(key)] ||= []).push(key);
+  // "recent": variants seen in the last few days but not listed now. They stay searchable, unlisted.
+  for (const key of [...Object.keys(v.items), ...(v.recent || [])]) (byBase[baseOf(key)] ||= []).push(key);
   const rows = [];
   for (const [base, keys] of Object.entries(byBase)) {
     const info = state.items[base];
     const counts = {};
     keys.forEach(k => { const n = suffixOf(k); if (n) counts[n] = (counts[n] || 0) + 1; });
     for (const key of keys) {
-      const per = vIdx.map(i => i >= 0 ? v.items[key][i] : null);
+      const per = vIdx.map(i => i >= 0 && v.items[key] ? v.items[key][i] : null);
       const t = v.trends?.[key];
       const chg = state.allHouses.map((h, i) => (t && tIdx[i] >= 0 && vIdx[i] >= 0 && t[0][vIdx[i]] != null) ? t[0][vIdx[i]] / 10 : null);
       const sfx = suffixOf(key), dup = counts[sfx] > 1 ? ` · #${bonusOf(key)}` : "";
@@ -614,9 +615,8 @@ function sortRows(rows, sort) {
 }
 function filteredRows() {
   const q = document.getElementById("search").value.trim().toLowerCase();
-  const tests = filterTests();
-  return state.rows.filter(r =>
-    (!q || r.name.toLowerCase().includes(q) || String(r.id) === q) && tests.every(t => t(r)));
+  const tests = filterTests(), words = q.split(/[\s'()-]+/).filter(Boolean);
+  return state.rows.filter(r => (!q || acRank(r, q, words) >= 0) && tests.every(t => t(r)));
 }
 
 // ---------- research filters ----------
@@ -2411,33 +2411,63 @@ document.addEventListener("keydown", e => {
 document.getElementById("search").addEventListener("input", () => { state.shown = 100; renderPrices(); });
 
 // ---------- search dropdown ----------
-// Up to 10 matches as you type: names starting with the text first, then by units listed.
+// Up to AC_MAX matches as you type: items listed in the chosen houses first, then items listed only in
+// other houses, then suffixes seen lately but not listed now. Within each, every word typed must match
+// the start of a word in the name (so "rod fiery" finds "Aboriginal Rod of Fiery Wrath"), names starting
+// with the text come first, then by units listed. A last line counts the matches that did not fit.
 // Arrow keys move, Enter opens the item window, Esc closes the list. Typing still filters the table.
 const acInput = document.getElementById("search"), acList = document.getElementById("search-list");
-let acItems = [], acActive = -1;
+const AC_MAX = 12;
+let acItems = [], acActive = -1, acMore = 0;
+function acRank(r, q, words) {
+  const n = r.name.toLowerCase(), id = String(r.id);
+  if (id === q) return 0;
+  if (n.startsWith(q)) return 1;
+  const nw = n.split(/[\s'()-]+/);
+  if (words.every(w => nw.some(x => x.startsWith(w)))) return 2;
+  return n.includes(q) || id.startsWith(q) ? 3 : -1;
+}
 function acMatches(q) {
   q = q.trim().toLowerCase();
+  acMore = 0;
   if (!q) return [];
-  const scored = [];
-  for (const r of state.rows) {
-    const n = r.name.toLowerCase(), id = String(r.id);
-    const rank = id === q ? 0 : n.startsWith(q) ? 1 : n.split(/[\s'-]+/).some(w => w.startsWith(q)) ? 2 : n.includes(q) || id.startsWith(q) ? 3 : -1;
-    if (rank >= 0) scored.push([rank, r]);
+  const words = q.split(/[\s'()-]+/).filter(Boolean), scored = [];
+  for (const raw of state.rowsAll) {
+    if (raw.combined) continue;
+    const rank = acRank(raw, q, words);
+    if (rank < 0) continue;
+    const r = maskRow(raw), here = r.per.some(Boolean), anywhere = raw.per.some(Boolean);
+    scored.push([here ? 0 : anywhere ? 1 : 2, rank, { ...r, elsewhere: !here && anywhere ? raw : null, unlisted: !anywhere }]);
   }
-  return scored.sort((a, b) => a[0] - b[0] || b[1].units - a[1].units).slice(0, 10).map(x => x[1]);
+  scored.sort((a, b) => a[0] - b[0] || a[1] - b[1] || b[2].units - a[2].units);
+  acMore = Math.max(0, scored.length - AC_MAX);
+  return scored.slice(0, AC_MAX).map(x => x[2]);
+}
+// Under the name: why a line is not in the table (listed only in houses you did not pick, or not listed now).
+function acWhere(r) {
+  if (r.unlisted) return `<small class="ac-where" title="Seen in the last few days. Its window keeps the history.">None listed now</small>`;
+  if (!r.elsewhere) return "";
+  const hs = state.allHouses.filter((h, k) => r.elsewhere.per[k]).map(h => h.name).join(" + ");
+  return `<small class="ac-where" title="Not listed in the houses you picked">Listed only in ${esc(hs)}</small>`;
+}
+// Price cell of a dropdown line: the lowest market value in the chosen houses, else where it is listed.
+function acPrice(r) {
+  const src = r.elsewhere || r;
+  const listed = src.per.map((p, k) => p ? [p[1], state.allHouses[k]] : null).filter(Boolean).sort((a, b) => a[0] - b[0]);
+  if (!listed.length) return "–";
+  return `<span class="dim">mkt</span> ${money(listed[0][0])} <span class="dim">${esc(listed[0][1].name[0])}</span>`;
 }
 function acRender() {
   acItems = acMatches(acInput.value);
   acActive = acItems.length ? 0 : -1;
   if (!acItems.length) return acClose(acInput.value.trim() ? `<li class="ac-empty" role="presentation">No items match.</li>` : "");
   acList.innerHTML = acItems.map((r, i) => {
-    const listed = r.per.map((p, k) => p ? [p[1], state.allHouses[k]] : null).filter(Boolean).sort((a, b) => a[0] - b[0]);
     const icon = r.icon ? `<img src="${esc(r.icon)}" alt="" loading="lazy">` : `<span class="noicon"></span>`;
     return `<li id="ac-${i}" role="option" data-ac="${r.id}" aria-selected="${i === acActive}">
-      ${icon}<span class="ac-name q-${esc(r.quality)}">${esc(r.name)}</span><span class="dim">${isVariant(r.id) ? (r.bonus ? `${r.base}·${r.bonus}` : r.base) : r.id}</span>
-      <span class="ac-price" title="Lowest market value across houses (not the cheapest listing)">${listed.length ? `<span class="dim">mkt</span> ${money(listed[0][0])} <span class="dim">${esc(listed[0][1].name[0])}</span>` : "–"}</span>
-      <span class="dim ac-qty">${r.units.toLocaleString()}</span></li>`;
-  }).join("");
+      ${icon}<span class="ac-name q-${esc(r.quality)}" title="${esc(r.name)}">${esc(r.name)}${acWhere(r)}</span><span class="dim">${isVariant(r.id) ? (r.bonus ? `${r.base}·${r.bonus}` : r.base) : r.id}</span>
+      <span class="ac-price" title="Lowest market value across houses (not the cheapest listing)">${acPrice(r)}</span>
+      <span class="dim ac-qty">${(r.elsewhere || r).units.toLocaleString()}</span></li>`;
+  }).join("") + (acMore ? `<li class="ac-empty" role="presentation">${acMore.toLocaleString()} more ${acMore === 1 ? "match" : "matches"}. Type more of the name, or see them all in the table.</li>` : "");
   acList.hidden = false;
   acInput.setAttribute("aria-expanded", "true");
   acInput.setAttribute("aria-activedescendant", "ac-0");
