@@ -1239,7 +1239,7 @@ async function openDetail(id) {
         <h3 class="panel-head" title="${esc(MV_NOTE)} Daily points (All range) average that day's hourly values.">Market value and lowest buyout by house <span>hover for values · ⓘ</span></h3>
         <div class="chart-controls">
           <div class="legend" role="group" aria-label="Show houses">${state.houses.map(h => `<button class="toggle" data-series="${h.id}" aria-pressed="${!state.chartHidden.has(String(h.id))}" title="${esc(houseTitle(h))}"><i style="border-color:${HOUSE_STYLE[h.name]?.color}"></i>${esc(h.name)}</button>`).join("")}${classicRef(id).length ? `<button class="toggle" data-series="classic" aria-pressed="${!state.chartHidden.has("classic")}"><i class="classic-key"></i>Classic</button>` : ""}</div>
-          <div class="seg" role="group" aria-label="Range">${["1d", "7d", "14d", "All"].map((k, i) => `<button class="fk" data-range="${k}" aria-pressed="${i === 1}">${k}</button>`).join("")}</div>
+          <div class="seg" role="group" aria-label="Range">${["1d", "7d", "14d", "All"].map((k, i) => `<button class="fk" data-range="${k}" aria-pressed="${k === chartRangePref()}">${k}</button>`).join("")}</div>
         </div>
         <div class="line-key" aria-label="Line key"><span><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke-width="2" stroke-dasharray="7 5"/></svg>Market value</span><span><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke-width="1.75"/></svg>Lowest buyout</span><span><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke-width="1.5" stroke-dasharray="1 4" stroke-linecap="round"/></svg>Highest bid</span><span class="dim">Colour = house</span></div>
         <div class="chart-controls pane-controls">
@@ -1294,11 +1294,13 @@ async function openDetail(id) {
   initItemHeat(hist, r);
   // range: "1d" | "7d" | "14d" | "All", or { t0, t1 } after a drag to zoom. Double-click or Reset zoom
   // goes back to the last range button; a range button clears the zoom.
-  let range = "7d", preset = "7d";
+  // The last range button picked is remembered (localStorage "chartRange"), so every item opens on it.
+  let range = chartRangePref(), preset = range;
   const draw = () => drawChart(hist, range);
   const press = k => body.querySelectorAll("[data-range]").forEach(x => x.setAttribute("aria-pressed", x.dataset.range === k));
   body.querySelectorAll("[data-range]").forEach(b => b.onclick = () => {
     range = preset = b.dataset.range;
+    try { localStorage.setItem("chartRange", range); } catch (e) {}
     press(range);
     draw();
   });
@@ -1541,6 +1543,13 @@ function flipCalc(r) {
   const sameRoute = horde && horde.b === any.b && horde.s === any.s;
   return block(any, "Best route") + (horde && !sameRoute ? block(horde, "Horde ↔ Blackwater") : "") +
     `<p class="note">Horde and Alliance can't trade directly, so routes only run through Blackwater. The best route is the one with the most expected profit a day. Deposits aren't counted.</p>`;
+}
+
+const CHART_RANGES = ["1d", "7d", "14d", "All"];
+function chartRangePref() {
+  let k = null;
+  try { k = localStorage.getItem("chartRange"); } catch (e) {}
+  return CHART_RANGES.includes(k) ? k : "7d";
 }
 
 function seriesFor(hist, range) {
