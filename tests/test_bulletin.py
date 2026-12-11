@@ -61,6 +61,13 @@ class Edition(unittest.TestCase):
         horde = self.ed["houses"][0]
         self.assertLess(horde["listed"][1], 10_000_000)                 # gold listed ignores items that never sell
 
+    def test_hotfix_items_get_a_move_even_when_thinly_traded(self):
+        hist = {0: {"2": {"114": {"h": series(990, 1007, 2000, 2000, 2, 2000, 2400, 2)}}}}
+        liq = {"houses": [114, 111], "items": {"2": [[0.5, 1.0, "own"], None]}}
+        patch = {"notes": [{"d": "1970-02-11", "text": "Arcane Crystal changed.", "items": [{"id": 2, "dir": -1, "move": None}]}]}
+        ed = bulletin.build_edition(hist, ITEMS, HOUSES, liq, {}, None, patch, 1000, 1007)
+        self.assertEqual(ed["hotfix"][0]["items"][0][:5], [2, -1, 0.2, 114, 0.5])
+
     def test_tokens_link_items(self):
         self.assertTrue(any("[[1|Black Lotus]]" in s for s in self.ed["summary"]))
 

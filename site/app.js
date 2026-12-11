@@ -212,6 +212,20 @@ function nwGold(c) {
   const g = c / 10000;
   return Math.abs(g) >= 10000 ? `${(g / 1000).toFixed(0)}k<span class="gold">g</span>` : Math.abs(g) >= 100 ? gold(c) : money(c);
 }
+// One hotfix item in an edition: the guess, its move in this window (and where), and the 3-day score
+// or when it will be scored. Older editions carry only [id, guess, change].
+function nwHotItem(i, d) {
+  const [id, dir, chg, hid, sold, move, score] = i;
+  const guess = `<span class="dim">guess</span> ${dir > 0 ? "▲ up" : dir < 0 ? "▼ down" : "– none"}`;
+  const where = hid != null && nwHouse(hid) ? ` in ${esc(nwHouse(hid).name)}` : "";
+  const thin = sold != null && sold < 5 ? ` <span class="dim" title="Few sales, so one listing can move this">(${sold < 1 ? "under 1" : Math.round(sold)} sold a day)</span>` : "";
+  const win = chg == null ? `<span class="dim">not listed at both ends of this window</span>`
+    : `<span class="dim">this window${where}</span> ${nwPct(chg)}${thin}`;
+  const due = new Date(Date.parse(d + "T12:00:00Z") + 4 * 86400000);
+  const sc = move != null ? ` · <span class="dim">3-day check</span> ${nwPct(move)} <span class="pn-score ${esc(score || "")}">${{ hit: "right", miss: "wrong", flat: "flat" }[score] || "–"}</span>`
+    : i.length > 3 ? ` · <span class="dim">scored ${due < new Date() ? "once 3 days of prices are in" : `around ${esc(due.toLocaleDateString(undefined, { month: "short", day: "numeric" }))}`}</span>` : "";
+  return `${nwItem(id)} ${guess} · ${win}${sc}`;
+}
 function nwEditionLabel(e) { return e.id === "rolling" ? "Last 6 hours · updated hourly" : e.title; }
 function renderNews() {
   const body = document.getElementById("nw-body"), pick = document.getElementById("nw-pick");
@@ -262,8 +276,7 @@ function renderNews() {
   const d = ed.dips || {};
   const secName = s => esc(s.sub && s.sub !== s.cls ? `${s.sub} (${s.cls})` : s.sub || s.cls);
   const secList = (list, empty) => list?.length ? `<ul class="nw-list">${list.map(s => `<li>${secName(s)} ${nwPct(s.chg)} <span class="dim">${s.n} items</span></li>`).join("")}</ul>` : `<p class="note">${empty}</p>`;
-  const hot = (ed.hotfix || []).map(n => `<li><b>${esc(pnDate(n.d))}</b> ${esc(n.text)}<div class="pn-meta">${n.items.map(i =>
-    `${nwItem(i[0])} <span class="dim">guess</span> ${i[1] > 0 ? "▲" : i[1] < 0 ? "▼" : "–"} <span class="dim">this window</span> ${i[2] == null ? "<span class=dim>too thin</span>" : nwPct(i[2])}`).join(" · ")}</div></li>`).join("");
+  const hot = (ed.hotfix || []).map(n => `<li><b>${esc(pnDate(n.d))}</b> ${esc(n.text)}<div class="pn-meta">${n.items.map(i => nwHotItem(i, n.d)).join(" · ")}</div></li>`).join("");
   body.innerHTML = `<div class="nw-head">
       <div class="nw-when dim">${esc(nwEditionLabel(ed))} · ${esc(local(ed.start))} to ${esc(local(ed.end))} your time</div>
       <div class="nw-headline">${nwText(ed.headline)}</div>

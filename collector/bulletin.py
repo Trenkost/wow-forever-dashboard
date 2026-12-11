@@ -152,6 +152,10 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
     swings, supply = [], []
     item_moves: dict[int, list] = {}   # for hotfix tie-ins: [sum w*ratio, sum w]
     start_low: dict[tuple, int] = {}   # (item, house) -> lowest buyout at the start, for "new dip"
+    day0 = time.strftime("%Y-%m-%d", time.gmtime((start - 72) * 3600))
+    hot_notes = [n for n in (patch or {}).get("notes") or [] if n.get("d", "") >= day0 and n.get("items")][:6]
+    hot_ids = {str(it["id"]) for n in hot_notes for it in n["items"][:4]}
+    hot_px: dict[int, list] = {}       # hotfix items, every house: [house, market at start, at end, sold a day]
 
     for shard in history.values():
         for key, entry in shard.items():
@@ -169,6 +173,8 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
                 a = point_at(pts, start)
                 y = point_at(pts, end - 24, 1)
                 sold, thr = liq_cell(liq, key, lidx.get(h, 99))
+                if key in hot_ids and a and a[2] > 0 and b[2] > 0:
+                    hot_px.setdefault(int(key), []).append([h, a[2], b[2], sold])
                 ph = per_house[h]
                 ph["u1"] += b[3]
                 if a:
@@ -262,18 +268,19 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
     dip_new.sort(key=lambda r: r[4])
     dip_open.sort(key=lambda r: r[4])
 
+    # Hotfix tie-ins: [id, guess, window change, house, sold a day, 3-day move, score]. The window change
+    # is the liquid-items blend where the item is liquid, else its market value in the house where it
+    # sells most (any house it was listed in at both ends); None only when no house listed it both times.
     hot = []
-    day0 = time.strftime("%Y-%m-%d", time.gmtime((start - 72) * 3600))
-    for n in (patch or {}).get("notes") or []:
-        if n.get("d", "") < day0 or not n.get("items"):
-            continue
+    for n in hot_notes:
         its = []
         for it in n["items"][:4]:
             im = item_moves.get(it["id"])
-            its.append([it["id"], it.get("dir", 0), round(im[0] / im[1] - 1, 4) if im and im[1] else None])
+            px = max(hot_px.get(it["id"]) or [], key=lambda r: r[3], default=None)
+            chg = round(im[0] / im[1] - 1, 4) if im and im[1] else round(px[2] / px[1] - 1, 4) if px else None
+            its.append([it["id"], it.get("dir", 0), chg, px[0] if px else None, round(px[3], 1) if px else None,
+                        it.get("move"), it.get("score")])
         hot.append({"d": n["d"], "text": n["text"], "items": its})
-        if len(hot) >= 6:
-            break
 
     ed = {"start": start, "end": end, "houses": house_out, "sectors": {"up": sec_up, "down": sec_dn},
           "movers": mv_out, "swings": swings[:8], "supply": supply[:8],
