@@ -1152,6 +1152,17 @@ def main() -> int:
             write_json(out / "spreads.json", spreads.build(spreads_by_house, house_ids, hour))
         except Exception as e:
             print(f"Spreads failed: {e}", file=sys.stderr)
+    if ladders_by_house:
+        try:  # the cheap end of each house's listings, for "how many to buy" on Faction gaps (gaps.py)
+            import gaps
+            names = {h: n for h, n in houses}
+            lad = {h: {**ladders_by_house.get(h, {}), **vladders.get(h, {})} for h in ladders_by_house}
+            st = {h: {**(stats_by_house.get(h) or {}), **(vstats_by_house.get(h) or {})} for h in ladders_by_house}
+            g = gaps.build(lad, st, names, {h: CUTS.get(n, 0.05) for h, n in houses}, house_ids, hour)
+            write_json(out / "gaps.json", g)
+            print(f"Faction gap listings: {len(g['items'])} items with listings that could sell at a profit elsewhere.")
+        except Exception as e:
+            print(f"Faction gap listings failed: {e}", file=sys.stderr)
     # Suffix variants: latest stats and trends per "<item>:<bonus>", plus suffix names.
     prev_v = state["variants"] if state["variants"].get("houses") == house_ids else {}
     vlatest = (prev_v.get("items") or {}) if not vstats_by_house else {}

@@ -29,7 +29,7 @@ async function getJSON(path) {
 async function load() {
   const status = document.getElementById("status");
   try {
-    const [meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads] = await Promise.all([
+    const [meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads, gapLad] = await Promise.all([
       getJSON("data/meta.json"), getJSON("data/latest.json"), getJSON("data/items.json"),
       getJSON("data/trends.json").catch(() => null), // optional: written by newer collector runs
       getJSON("data/invest.json").catch(() => null),  // optional: investment signals
@@ -38,8 +38,10 @@ async function load() {
       getJSON("data/variants.json").catch(() => null),  // optional: random-suffix variants ("of the Bear")
       getJSON("data/liquidity.json").catch(() => null),  // optional: sold per day and sell-through per house
       getJSON("data/spreads.json").catch(() => null),  // optional: same-house undercuts and gear bids
+      getJSON("data/gaps.json").catch(() => null),  // optional: cheap listings per house, for "how many to buy"
     ]);
     state.spreads = spreads;
+    state.gapLad = gapLad;
     state.variants = variants;
     state.liq = liquidity;
     state.meta = meta; state.latest = latest; state.items = items; state.trends = trends; state.invest = invest; state.market = market;
@@ -857,6 +859,29 @@ function illiquidWhy(g) {
   if (g.soldDay == null) return `No sales data for ${g.s.name} yet, so there's no telling how fast it sells.`;
   return `Sells ${num1(g.soldDay).replace(/<[^>]+>/g, "")} a day in ${g.s.name} with ${g.through == null ? "unknown" : Math.round(g.through * 100) + "%"} sell-through. Illiquid below ${L?.min_sold_day ?? 100} a day or ${Math.round((L?.min_through ?? 0.5) * 100)}% sell-through.`;
 }
+// How many to buy in the source house: its listings from the cheapest up while each still makes a
+// profit at the sell house's market value after its cut. Capped by what the sell house can take:
+// no more than it has listed right now (more would double its supply), and no more than 3 days
+// of its sales when we know them. g.qty units for g.cost, making g.total; g.profitable before the cap.
+const ABSORB_DAYS = 3;
+function buyPlan(g) {
+  const lad = state.gapLad?.items?.[g.r.id]?.[g.b.id];
+  if (!lad) return g;
+  const listedThere = g.r.per[g.s.idx]?.[3] || 0;
+  let cap = listedThere, capWhy = `${g.s.name} has ${listedThere.toLocaleString()} listed`;
+  if (g.soldDay != null && Math.ceil(g.soldDay * ABSORB_DAYS) < cap) {
+    cap = Math.max(1, Math.ceil(g.soldDay * ABSORB_DAYS));
+    capWhy = `${g.s.name} sells about ${Math.round(g.soldDay).toLocaleString()} a day: ${ABSORB_DAYS} days' worth`;
+  }
+  let profitable = 0, qty = 0, cost = 0, total = 0;
+  for (const [p, u] of lad) {
+    if (p >= g.sell) break;
+    profitable += u;
+    const take = Math.min(u, cap - qty);
+    if (take > 0) { qty += take; cost += take * p; total += take * (g.sell - p); }
+  }
+  return Object.assign(g, { qty, cost, total, profitable, capWhy });
+}
 function computeGaps(route, minQty, buyId = "any", sellId = "any") {
   const houses = routeHouses(route);
   const out = [];
@@ -869,7 +894,7 @@ function computeGaps(route, minQty, buyId = "any", sellId = "any") {
       if (!pb || !ps || ps[3] < minQty) continue;
       const buy = pb[0], sell = ps[1] * (1 - s.cut), profit = sell - buy;
       if (profit <= 0) continue;
-      const g = scoreRoute({ r, b, s, buy, sell, profit, margin: profit / buy });
+      const g = buyPlan(scoreRoute({ r, b, s, buy, sell, profit, margin: profit / buy }));
       // Best route for the item: most expected profit a day, then most profit per unit.
       if (!best || g.perDay > best.perDay || (g.perDay === best.perDay && g.profit > best.profit)) best = g;
     }
@@ -892,6 +917,13 @@ function fillGapDir() {
     sel.value = [...sel.options].some(o => o.value === keep) ? keep : "any";
   }
 }
+function buyCells(g) {
+  if (g.qty == null) return `<td class="num dim">–</td><td class="num dim hide-sm">–</td><td class="num dim">–</td>`;
+  const why = `${g.profitable.toLocaleString()} listed in ${g.b.name} under the ${money(g.sell).replace(/<[^>]+>/g, "")} you'd get each in ${g.s.name}. ` +
+    (g.qty < g.profitable ? `Capped at ${g.qty.toLocaleString()}: ${g.capWhy}.` : `All of them: ${g.capWhy}.`);
+  return `<td class="num" title="${esc(why)}">${g.qty.toLocaleString()}${g.qty < g.profitable ? ` <span class="dim">of ${g.profitable.toLocaleString()}</span>` : ""}</td>
+    <td class="num hide-sm">${money(g.cost)}</td><td class="num good">${money(Math.round(g.total))}</td>`;
+}
 function renderGaps() {
   const route = document.getElementById("gap-route").value;
   const minQty = +document.getElementById("gap-qty").value || 1;
@@ -900,15 +932,15 @@ function renderGaps() {
   localStorage.setItem("gapDir", JSON.stringify({ buy, sell }));
   const sortBy = document.getElementById("gap-sort").value, hideThin = document.getElementById("gap-liquid").checked;
   localStorage.setItem("gapSort", sortBy);
-  const SORTS = { day: (x, y) => y.perDay - x.perDay || y.profit - x.profit, each: (x, y) => y.profit - x.profit, margin: (x, y) => y.margin - x.margin };
+  const SORTS = { day: (x, y) => y.perDay - x.perDay || y.profit - x.profit, total: (x, y) => (y.total ?? 0) - (x.total ?? 0) || y.perDay - x.perDay, each: (x, y) => y.profit - x.profit, margin: (x, y) => y.margin - x.margin };
   const out = computeGaps(route, minQty, buy, sell).filter(g => !hideThin || !g.illiquid).sort(SORTS[sortBy] || SORTS.day);
   document.querySelector("#gap-table tbody").innerHTML = out.slice(0, 200).map(g => `
     <tr data-id="${g.r.id}"${g.illiquid ? ` class="illiquid"` : ""}><td>${itemCell(g.r)}</td>
       <td>${swatch(g.b)}${esc(g.b.name)}</td><td class="num">${money(g.buy)}</td>
-      <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="num">${money(g.sell)}</td>
+      <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="num">${money(g.sell)}</td>${buyCells(g)}
       <td class="num ${g.perDay > 0 ? "good" : "dim"}" title="${esc(`${money(g.profit).replace(/<[^>]+>/g, "")} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day × ${g.through == null ? "?" : Math.round(g.through * 100) + "%"} sell-through`)}">${g.perDay > 0 ? money(Math.round(g.perDay)) : "–"}${illiquidTag(g)}</td>
       <td class="num">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g)}</tr>`).join("") ||
-    `<tr><td colspan="10" class="dim">${routeHouses(route).length < 2 || !routeHouses(route).some(h => h.name === "Blackwater") ? "Every route goes through Blackwater: turn Blackwater on in Houses above, with Horde or Alliance." : "No profitable gaps right now with these filters."}</td></tr>`;
+    `<tr><td colspan="13" class="dim">${routeHouses(route).length < 2 || !routeHouses(route).some(h => h.name === "Blackwater") ? "Every route goes through Blackwater: turn Blackwater on in Houses above, with Horde or Alliance." : "No profitable gaps right now with these filters."}</td></tr>`;
   // Side panel: most expected profit a day on the Horde route, liquid routes first.
   const side = computeGaps("horde", 5).sort((x, y) => x.illiquid - y.illiquid || y.perDay - x.perDay).slice(0, 8);
   document.getElementById("side-gaps").innerHTML = side.map(g =>
