@@ -11,8 +11,8 @@ const state = {
   sort: { key: "units", dir: -1 }, metric: 1, shown: 100,
   shards: {}, watch: new Set(JSON.parse(localStorage.getItem("watch") || "[]")),
   chartHidden: new Set(JSON.parse(localStorage.getItem("chartHidden") || "[]")), // house ids (as strings) and "classic"
-  // Houses each tab (F1-F6) shows, by view name: house ids. Missing = all houses of the region and ruleset.
-  // Houses shown everywhere (the Houses menu at the top right). Older saves kept a list per tab: F1's wins.
+  // Houses each tab (F2-F7) shows, by view name: house ids. Missing = all houses of the region and ruleset.
+  // Houses shown everywhere (the Houses menu at the top right). Older saves kept a list per tab: F2's wins.
   houseSel: (() => { try { return JSON.parse(localStorage.getItem("houses") || "null") ?? JSON.parse(localStorage.getItem("tabHouses") || "{}").prices ?? null; } catch { return null; } })(),
   view: "news", allHouses: [], rowsAll: [],
   // Extra panes under the item price chart: listing volume (on by default) and RSI (off by default).
@@ -78,13 +78,13 @@ function applyCore(d) {
 function loadLate() {
   // Market-wide heatmap loads on its own so it never delays the prices.
   getJSON("data/heatmap.json").then(hm => { state.heat = hm; renderMarketHeat(); }).catch(() => renderMarketHeat());
-  // Blizzard hotfix and patch notes matched to items (collector/patchnotes.py): the F8 tab, the item
+  // Blizzard hotfix and patch notes matched to items (collector/patchnotes.py): the News tab's Patch notes section, the item
   // window's notes and the hotfix markers on its chart.
   getJSON("data/patchnotes.json").then(pn => {
     state.patch = pn; state.pnIdx = null; renderPatch();
     if (state.detailId != null) { renderPatchPanel(state.detailId); state.redrawDetail?.(); }
   }).catch(() => { state.patch = state.patch || { missing: true }; renderPatch(); });
-  // Market bulletin (collector/bulletin.py): the F9 News tab.
+  // Market bulletin (collector/bulletin.py): the F1 News tab.
   getJSON("data/bulletin.json").then(b => { state.news = b; renderNews(); })
     .catch(() => { state.news = state.news || { missing: true }; renderNews(); });
   // How long faction gaps last (collector/gap_history.py): a few MB, so it loads after the tables.
@@ -117,7 +117,7 @@ async function load() {
   live.start();
 }
 
-// ---------- patch notes (F8) ----------
+// ---------- patch notes (News › Patch notes) ----------
 // patchnotes.json: notes [{d, cat, sub, text, src, items: [{id, name, role, dir, why, conf, move, score}]}],
 // newest first. dir is the collector's rule-based guess (1 up, -1 down, 0 none); move is what the
 // market value actually did, the 3 days after the note against the 3 days before (all houses averaged).
@@ -188,10 +188,10 @@ function renderPatchPanel(id) {
   el.innerHTML = list.length ? `<h3 class="panel-head">Blizzard changes to this item <span>hotfixes and patch notes · ◆ on the chart</span></h3>
     <ul class="pn-list">${list.map(({ n, h }) => `<li><span class="nowrap"><b>${esc(pnDate(n.d))}</b></span> ${esc(n.text)}
       <div class="pn-meta">${pnCall(h)} <span class="dim">${esc(h.why)}</span> · price 3 days after: ${pnMove(h, n.d)}</div></li>`).join("")}</ul>
-    <p class="note">Guesses come from simple rules (more supply, less demand and so on) and are often wrong; the score on F8 shows how often. Not financial advice.</p>` : "";
+    <p class="note">Guesses come from simple rules (more supply, less demand and so on) and are often wrong; the score in News › Patch notes shows how often. Not financial advice.</p>` : "";
 }
 
-// ---------- market bulletin (F9) ----------
+// ---------- market bulletin (F1) ----------
 // bulletin.json (collector/bulletin.py): {rolling, editions: [newest first], schedule}. Each edition has
 // start/end (UTC hour numbers), headline, summary sentences with [[id|name]] item tokens, houses
 // [{id, name, mkt, low, n, listed: [start, end, yesterday], units: [start, end], traded: [gold, hours,
@@ -294,14 +294,14 @@ function nwNext(nb) {
 document.getElementById("nw-pick")?.addEventListener("change", e => { state.newsSel = e.target.value; renderNews(); });
 
 // ---------- briefing splash (top of the page) ----------
-// The F9 News tab's front page (the landing view) for the edition picked, in four
+// The F1 News tab's front page (the landing view) for the edition picked, in four
 // sections: Top (the lead story with its price chart, the latest stories, and a column per house)
 // and one per house (that house's lead story, its other stories, and its numbers). Charts: each
 // story's item over 48 hours (market value solid, lowest buyout dashed) and a market index per house
 // (bulletin.json "index": gold-weighted market value of liquid items over the last 24 hours).
 const SPLASH_KINDS = { rise: "Movers", fall: "Movers", supply: "Supply", dips: "Bargains", sector: "Sectors", hotfix: "Hotfixes" };
 // A line chart of [[x, y], ...] series as SVG. series: [{pts, cls, area}]; w/h in px.
-function splashChart(series, w, h, { pad = 2, axis = false } = {}) {
+function splashChart(series, w, h, { pad = 2, axis = false, mark = null } = {}) {
   const all = series.flatMap(s => s.pts).filter(p => p[1] != null);
   if (all.length < 2) return `<svg class="sp-chart empty" viewBox="0 0 ${w} ${h}" width="100%" height="${h}"></svg>`;
   const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
@@ -316,8 +316,9 @@ function splashChart(series, w, h, { pad = 2, axis = false } = {}) {
     const area = s.area ? `<path class="sp-area ${s.cls}" d="${d}L${X(pts.at(-1)[0]).toFixed(1)},${base}L${X(pts[0][0]).toFixed(1)},${base}Z"/>` : "";
     return `${area}<path class="sp-line ${s.cls}" d="${d}"/>`;
   }).join("");
+  const mk = mark != null && mark >= x0 && mark <= x1 ? `<line class="sp-mark" x1="${X(mark).toFixed(1)}" x2="${X(mark).toFixed(1)}" y1="${pad}" y2="${base}"/>${axis ? `<text class="sp-ax sp-mark-t" x="${(X(mark) + 4).toFixed(1)}" y="${pad + 9}">◆ note</text>` : ""}` : "";
   const ax = axis ? `<text class="sp-ax" x="${pad}" y="${h - 1}">${esc(new Date(x0 * 3600000).toLocaleString(undefined, { weekday: "short", hour: "numeric" }))}</text><text class="sp-ax" x="${w - pad}" y="${h - 1}" text-anchor="end">now</text>` : "";
-  return `<svg class="sp-chart" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" role="img" aria-label="Price chart">${body}${ax}</svg>`;
+  return `<svg class="sp-chart" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" role="img" aria-label="Price chart">${body}${mk}${ax}</svg>`;
 }
 const splashStoryChart = (st, w, h, opts) => splashChart([
   { pts: (st[4] || []).map(p => [p[0], p[1]]), cls: "low" },
@@ -345,12 +346,38 @@ function splashTickers(nb, ed) {
   }).join("");
 }
 const splashRail = (list, house = true) => list.map(st => `<div class="sp-story">${splashIcon(st[2])}<div>${splashKicker(st, house)}${splashHead(st)}</div><div class="sp-mini">${splashStoryChart(st, 70, 28)}</div></div>`).join("");
+// Phones: the stories beside the lead become a row of swipeable cards (the rail is hidden there).
+const splashCards = list => list.length ? `<div class="sp-carousel" role="list">${list.map(st => `<a href="#" role="listitem" class="sp-card" ${st[2] != null ? `data-open="${st[2]}"` : `data-goto="report"`}>
+    ${splashKicker(st)}<span class="sp-card-hl">${esc(st[1])}</span>${splashIcon(st[2], "sp-card-icon")}</a>`).join("")}</div>` : "";
+const splashAgo = ed => ed?.at ? `<span class="sp-ago">${esc(timeAgo(ed.at))} · ${esc(ed.id === "rolling" ? "last 6 hours" : `${ed.name} edition`)}</span>` : "";
 function splashLead(st, ed, nb, fallback, house = true) {
   const chart = st?.[4]?.length > 1
     ? `${splashStoryChart(st, 560, 140, { axis: true })}<figcaption>${esc(state.items[st[2]]?.[0] || "")}, ${esc(nwHouse(st[3])?.name || "")}: market value (solid) and lowest buyout (dashed), last 48 hours</figcaption>`
     : fallback;
-  return `${st ? splashKicker(st, house) + splashHead(st, "h2") : `<h2 class="sp-hl">${esc(ed.headline)}</h2>`}
+  return `<div class="sp-lead-txt">${splashAgo(ed)}${st ? splashKicker(st, house) + splashHead(st, "h2") : `<h2 class="sp-hl">${esc(ed.headline)}</h2>`}</div>
     <figure class="sp-fig">${chart}</figure>`;
+}
+// News › Patch notes: generated articles for the newest Blizzard notes that name items (bulletin.json
+// "patch", collector/bulletin.py patch_articles), with each item's daily price around the note (◆).
+const pnArtKick = a => `<span class="sp-kicker">${esc(a.cat || "Hotfix")} · ${esc(pnDate(a.d))}</span>`;
+const pnArtChart = (a, w, h, axis) => splashChart([
+  { pts: (a.chart || []).map(p => [p[0], p[1]]), cls: "low" },
+  { pts: (a.chart || []).map(p => [p[0], p[2]]), cls: "mkt", area: true },
+], w, h, { axis, mark: a.mark });
+function splashPatch(nb) {
+  const arts = nb.patch || [];
+  if (!arts.length) return `<p class="note">No Blizzard notes naming auction house items yet.</p>`;
+  const a = arts[0];
+  const itemLine = it => `${nwItem(it[0])} ${it[1] > 0 ? "▲" : it[1] < 0 ? "▼" : "–"}${it[2] != null ? ` <span class="dim">3 days</span> ${nwPct(it[2])}` : ""}`;
+  const cards = arts.slice(1, 7).map(x => ["hotfix", x.headline, x.id, x.house]);
+  return `${splashCards(cards)}<div class="sp-grid">
+      <article class="sp-lead">${pnArtKick(a)}<h2 class="sp-hl"><a href="#" data-open="${a.id}">${esc(a.headline)}</a></h2>
+        <blockquote class="sp-quote">“${esc(a.text)}”</blockquote>
+        <figure class="sp-fig">${pnArtChart(a, 560, 140, true)}<figcaption>${esc(state.items[a.id]?.[0] || "")}, ${esc(nwHouse(a.house)?.name || "")}: daily market value (solid) and lowest buyout (dashed); ◆ the note</figcaption></figure>
+        <p class="sp-body">${a.body.map(esc).join(" ")}</p>
+        <p class="sp-items">${a.items.map(itemLine).join(" · ")}${a.src ? ` · <a href="${esc(a.src)}" target="_blank" rel="noopener">Blizzard source ↗</a>` : ""}</p></article>
+      <aside class="sp-rail"><h4 class="sp-rail-h">More from the patch notes</h4>${arts.slice(1, 7).map(x => `<div class="sp-story">${splashIcon(x.id)}<div>${pnArtKick(x)}<h3 class="sp-hl"><a href="#" data-open="${x.id}">${esc(x.headline)}</a></h3><div class="sp-sub dim">${x.since != null ? `Since the note ${nwPct(x.since)}` : esc(x.text.slice(0, 70))}</div></div><div class="sp-mini">${pnArtChart(x, 70, 28, false)}</div></div>`).join("")}</aside>
+    </div>`;
 }
 function renderSplash(ed) {
   const el = document.getElementById("splash");
@@ -359,16 +386,21 @@ function renderSplash(ed) {
   if (!nb || nb.missing || !ed || !state.items) { el.hidden = true; return; }
   const houses = (ed.houses || []).filter(h => nwShown(h.id));
   let sec = state.splashSec || "top";
-  if (sec !== "top" && !houses.some(h => String(h.id) === sec)) sec = "top";
+  if (sec !== "top" && sec !== "patch" && !houses.some(h => String(h.id) === sec)) sec = "top";
   el.hidden = false;
   el.className = "splash";
   const stories = (ed.stories || []).filter(st => st[3] == null || nwShown(st[3]));
   const tools = `<span class="sp-tools"><a href="#" data-goto="report">Full report ↓</a></span>`;
   const when = `${esc(ed.id === "rolling" ? "Last 6 hours" : `${ed.name} edition`)} · ${new Date(ed.end * 3600000).toLocaleString(undefined, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
-  const nav = `<nav class="sp-nav" aria-label="Briefing sections">${[["top", "Top"], ...houses.map(h => [String(h.id), h.name])].map(([k, n]) =>
-    `<button type="button" data-sp-sec="${k}" aria-pressed="${k === sec}">${k === "top" ? "" : swatch(nwHouse(k))}${esc(n)}</button>`).join("")}</nav>`;
+  const nav = `<nav class="sp-nav" aria-label="Briefing sections">${[["top", "Top"], ...houses.map(h => [String(h.id), h.name]), ["patch", "Patch notes"]].map(([k, n]) =>
+    `<button type="button" data-sp-sec="${k}" aria-pressed="${k === sec}">${k === "top" || k === "patch" ? "" : swatch(nwHouse(k))}${esc(n)}</button>`).join("")}</nav>`;
+  const isPatch = sec === "patch";
+  document.getElementById("nw-patch").hidden = !isPatch;
+  document.querySelectorAll("#nw-report, #nw-body").forEach(x => x.hidden = isPatch);
+  if (isPatch) renderPatch();
   let body;
-  if (sec === "top") {
+  if (isPatch) body = splashPatch(nb);
+  else if (sec === "top") {
     const lead = stories[0];
     const idxFig = `${splashChart(houses.map(h => ({ pts: nb.index?.[h.id] || [], cls: `house h-${h.name.toLowerCase()}` })), 560, 140, { axis: true })}<figcaption>Liquid-items index per house, last 24 hours</figcaption>`;
     const col = h => {
@@ -376,7 +408,7 @@ function renderSplash(ed) {
       return `<section class="sp-col"><button type="button" class="sp-col-h" data-sp-sec="${h.id}">${nwHouseName(h.id)} <span class="sp-col-v">${last != null ? (100 * last).toFixed(2) : "–"} ${nwPct(last != null ? last - 1 : null, 2)}</span> <span class="sp-more">›</span></button>
         ${hs.slice(0, 4).map(st => `<div class="sp-col-st">${splashIcon(st[2], "sp-icon sp-icon-sm")}${splashHead(st)}</div>`).join("") || `<p class="dim">Nothing stood out.</p>`}</section>`;
     };
-    body = `<div class="sp-grid">
+    body = `${splashCards(stories.slice(1, 6))}<div class="sp-grid">
         <article class="sp-lead">${splashLead(lead, ed, nb, idxFig)}<p class="sp-dek">${esc(ed.dek || "")}</p>
           <ul class="sp-bul">${(ed.summary || []).filter(x => x.includes("[[")).slice(0, 4).map(x => `<li>${nwText(x)}</li>`).join("")}</ul></article>
         <aside class="sp-rail"><h4 class="sp-rail-h">Latest</h4>${splashRail(stories.slice(1, 6))}</aside>
@@ -386,7 +418,7 @@ function renderSplash(ed) {
     const h = houses.find(x => String(x.id) === sec), hs = ed.house_stories?.[sec] || [];
     const [l0, l1, ly] = h.listed, [u0, u1] = h.units, [g, n] = h.traded, last = splashIdx(nb, h.id);
     const fig = `${splashHouseChart(nb, h.id, 560, 140, { axis: true })}<figcaption>${esc(h.name)} liquid-items index, last 24 hours</figcaption>`;
-    body = `<div class="sp-grid">
+    body = `${splashCards(hs.slice(1))}<div class="sp-grid">
         <article class="sp-lead">${splashLead(hs[0], ed, nb, fig, false)}
           <dl class="sp-stats">
             <div><dt>Index 24h</dt><dd>${last != null ? (100 * last).toFixed(2) : "–"} ${nwPct(last != null ? last - 1 : null, 2)}</dd></div>
@@ -1459,7 +1491,7 @@ function buyPlan(g) {
 // Sell price on Faction gaps: "low" = the sell house's lowest buyout (what you'd undercut; the default,
 // since market value leans on last week's sale average), or "mkt" = its market value.
 const gapSellAt = () => document.getElementById("gap-sellat")?.value || "low";
-// F3 filters: the Prices filters, on the house you buy from (g.b). Off for the side panel.
+// F4 filters: the Prices filters, on the house you buy from (g.b). Off for the side panel.
 const GAP_FILTER_IDS = ["g-class", "g-sub", "g-quality", "g-pmin", "g-pmax", "g-qmin", "g-qmax", "g-lmin", "g-cmin", "g-cmax", "g-margin",
   "g-mmax", "g-smin", "g-smax", "g-tmin", "g-tmax", "g-emin", "g-emax", "g-dmin", "g-dmax", "g-omin", "g-omax", "g-lasts", "g-days"];
 function gapFilterTests() {
@@ -1664,7 +1696,7 @@ function renderGapHist(id) {
       ${eps ? `<details><summary class="dim">Latest gaps</summary><div class="note">${eps}</div></details>` : ""}</div>`);
   }
   el.innerHTML = `<div class="gh-routes">${blocks.join("") || `<p class="note">No profitable hour or day on any route in the stored history.</p>`}</div>` +
-    `<p class="note">At the F3 Sell at price (${gapSellAt() === "mkt" ? "market value" : "lowest buyout"}), after the cut. Strip: hourly scans, oldest left, green = open. ${state.gapHist.hours && Math.max(...Object.values(state.gapHist.hours)) < 72 ? "Few hourly scans so far, so lengths firm up over the coming days. " : ""}Days with gap also uses daily prices from before our hourly tracking.</p>`;
+    `<p class="note">At the F4 Sell at price (${gapSellAt() === "mkt" ? "market value" : "lowest buyout"}), after the cut. Strip: hourly scans, oldest left, green = open. ${state.gapHist.hours && Math.max(...Object.values(state.gapHist.hours)) < 72 ? "Few hourly scans so far, so lengths firm up over the coming days. " : ""}Days with gap also uses daily prices from before our hourly tracking.</p>`;
 }
 function renderGaps() {
   const route = document.getElementById("gap-route").value;
@@ -1916,7 +1948,7 @@ async function openDetail(id, { keep = false } = {}) {
     </div>
     <section class="panel detail-wide" id="pn-detail" hidden></section>
     <section class="panel detail-wide">
-      <h3 class="panel-head" title="Runs of hourly scans when each route made a profit at the F3 Sell at price, after the cut">How long faction gaps last <span>per route · hourly scans</span></h3>
+      <h3 class="panel-head" title="Runs of hourly scans when each route made a profit at the F4 Sell at price, after the cut">How long faction gaps last <span>per route · hourly scans</span></h3>
       <div id="gap-hist"><p class="note">Loading…</p></div>
     </section>
     ${launchNote(id)}
@@ -2336,7 +2368,7 @@ function drawChart(hist, range) {
     if (t < t0 || t > t1) continue;
     svg += `<g class="event"><line x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${bottom}"/><text x="${x(t) + 4}" y="${m.t + 10}">${esc(ev.name)}</text></g>`;
   }
-  // Blizzard hotfixes and patch notes naming this item (F8), one marker per day, labelled at the
+  // Blizzard hotfixes and patch notes naming this item (News › Patch notes), one marker per day, labelled at the
   // bottom of the price pane so they don't collide with the content dates above. Hover for the text.
   const pnDays = {};
   for (const { n, h } of pnFor(state.detailId)) (pnDays[n.d] ||= []).push({ n, h });
@@ -3047,6 +3079,10 @@ if (window.matchMedia?.("(max-width: 700px)").matches) document.getElementById("
 const tabButtons = document.querySelectorAll('.tabs [role="tab"]');
 function showView(btn) {
   tabButtons.forEach(x => x.setAttribute("aria-selected", x === btn));
+  document.querySelectorAll("#mbar [data-mview]").forEach(x => x.setAttribute("aria-current", x.dataset.mview === btn.dataset.view ||
+    (x.dataset.mview === "more" && ["gaps", "craft", "invest", "sectors"].includes(btn.dataset.view)) ? "page" : "false"));
+  const more = document.getElementById("mbar-more");
+  if (more) more.hidden = true;
   state.view = btn.dataset.view;
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== `view-${btn.dataset.view}`);
   // The side panels (flips, movers, heat, gold traded, watchlist) belong to Prices; other tabs get the full width.
@@ -3056,10 +3092,17 @@ function showView(btn) {
   if (btn.dataset.view === "flips") renderSpreads();
   if (btn.dataset.view === "sectors") renderSectors();
   if (btn.dataset.view === "trades") renderTrades();
-  if (btn.dataset.view === "patch") renderPatch();
   if (btn.dataset.view === "news") renderNews();
 }
 tabButtons.forEach(b => b.onclick = () => showView(b));
+// Phones: a bottom bar in place of the F-key tabs. More opens the rest of the views.
+document.getElementById("mbar")?.addEventListener("click", e => {
+  const b = e.target.closest("[data-mview]");
+  if (!b) return;
+  if (b.dataset.mview === "more") { const m = document.getElementById("mbar-more"); m.hidden = !m.hidden; return; }
+  const tab = [...tabButtons].find(t => t.dataset.view === b.dataset.mview);
+  if (tab) { showView(tab); window.scrollTo({ top: 0 }); }
+});
 document.addEventListener("keydown", e => {
   // F1–F8 by tab name; W folds or opens the watchlist sidebar, P the portfolio.
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
@@ -3070,7 +3113,7 @@ document.addEventListener("keydown", e => {
     && !document.getElementById("port-side").hidden) {
     e.preventDefault(); document.getElementById("port-toggle").click(); return;
   }
-  const view = { F1: "prices", F2: "flips", F3: "gaps", F4: "craft", F5: "invest", F6: "sectors", F7: "trades", F8: "patch", F9: "news" }[e.key];
+  const view = { F1: "news", F2: "prices", F3: "flips", F4: "gaps", F5: "craft", F6: "invest", F7: "sectors", F8: "trades" }[e.key];
   const tab = view && [...tabButtons].find(b => b.dataset.view === view);
   if (tab && !document.getElementById("detail").open) { e.preventDefault(); showView(tab); return; }
   if (e.key === "/" && !typing && !document.getElementById("detail").open) {

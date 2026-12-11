@@ -208,3 +208,55 @@ T = {
                    "News from the Titans' workshop: \"{x}\" ({i}).", "By royal decree: \"{x}\" ({i})."],
     },
 }
+
+# ---------------- patch-note articles (News › Patch notes) ----------------
+# {n} item, {x} the note's text, {p} percent, {h} house, {why} the rule's reason (lower case),
+# {conf} low / medium / high, {d} the note's date
+T.update({
+    "patch_up": {
+        "wire": ["Blizzard buffs {n}", "Hotfix lifts {n}", "{n} improved in latest hotfix", "Patch note: {n} gets better"],
+        "desk": ["Demand catalyst for {n} in latest hotfix", "{n}: hotfix reads bullish", "Upgrade for {n} may lift demand",
+                 "Hotfix improves {n}; watch for a re-rate"],
+        "color": ["{n} gets a glow-up from Blizzard", "Good news, {n} holders", "Blizzard throws {n} a bone",
+                  "{n} just got better. Price next?"],
+        "flavor": ["The Titans smile on {n}", "{n} blessed by the latest decree", "Heralds sing of a stronger {n}",
+                   "Adventurers rejoice: {n} improved"],
+    },
+    "patch_down": {
+        "wire": ["Blizzard nerfs {n}", "Hotfix trims {n}", "{n} weakened in latest hotfix", "Patch note: {n} changed for the worse"],
+        "desk": ["Demand headwind for {n} in latest hotfix", "{n}: hotfix reads bearish", "Downgrade for {n} may cut demand",
+                 "Hotfix weakens {n}; watch for a re-rate lower"],
+        "color": ["{n} takes a hit from Blizzard", "Bad news, {n} holders", "Blizzard swings the nerf bat at {n}",
+                  "{n} just got worse. Price next?"],
+        "flavor": ["Ill winds for {n}", "{n} diminished by the latest decree", "Heralds bring grim news for {n}",
+                   "Merchants sigh: {n} weakened"],
+    },
+    "patch_none": {
+        "wire": ["Hotfix touches {n}", "{n} named in latest hotfix", "Patch note mentions {n}", "Blizzard changes {n}"],
+        "desk": ["{n} in the patch notes; no clear price read", "Hotfix note on {n}: neutral for now",
+                 "{n} change flagged, direction unclear", "Watch list: {n} named by Blizzard"],
+        "color": ["{n} pops up in the patch notes", "Blizzard pokes at {n}", "{n} gets a mention from the devs",
+                  "Heads up on {n}"],
+        "flavor": ["Word from on high concerns {n}", "{n} named in the latest decree", "Heralds speak of {n}",
+                   "A change comes to {n}"],
+    },
+    "patch_call": {
+        "wire": ["Rule-based read: {why}, so {dir} ({conf} confidence).", "Our call: {dir}. Reason: {why} ({conf} confidence)."],
+        "desk": ["The model's read is {dir}: {why}. Confidence is {conf}.", "Expected direction {dir}, on the rule \"{why}\" ({conf} confidence)."],
+        "color": ["Gut call from the rules: {dir}, because {why} ({conf} confidence).", "Our bet: {dir}. Why: {why} ({conf} confidence)."],
+        "flavor": ["The goblin seers foretell {dir}: {why} ({conf} confidence).", "Reading the runes: {dir}, for {why} ({conf} confidence)."],
+    },
+    "patch_since": {
+        "wire": ["Since the note, market value in {h} is {p}.", "{h} market value since the note: {p}."],
+        "desk": ["Price since the note: {p} in {h}.", "{h} has moved {p} on market value since the change."],
+        "color": ["Scoreboard since the note: {p} in {h}.", "In {h}, it's {p} since Blizzard spoke."],
+        "flavor": ["Since the decree, {h} prices are {p}.", "The {h} halls have moved {p} since the news."],
+    },
+    "patch_scored": {
+        "wire": ["Three-day check: {p}, the call was {s}.", "Scored on 3 days before and after: {p}, {s}."],
+        "desk": ["Over the 3 days after versus the 3 before, market value moved {p}: the call scored {s}.",
+                 "Backtest of the call: {p} across the 3-day window, {s}."],
+        "color": ["Verdict after 3 days: {p}, so the call was {s}.", "Three days later: {p}. Call: {s}."],
+        "flavor": ["Three dawns on, prices moved {p}; the seers were {s}.", "After three days the ledger shows {p}: {s}."],
+    },
+})

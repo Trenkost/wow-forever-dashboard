@@ -1270,7 +1270,8 @@ def main() -> int:
         import bulletin
         pn = json.loads((out / "patchnotes.json").read_text()) if (out / "patchnotes.json").exists() else None
         bl = bulletin.update(state.get("bulletin"), hour, now, lambda a, b, say=None: bulletin.build_edition(
-            history, items, houses, liq, meta.get("vhours"), dips, pn, a, b, say), bulletin.index_series(history, houses, liq, hour))
+            history, items, houses, liq, meta.get("vhours"), dips, pn, a, b, say), bulletin.index_series(history, houses, liq, hour),
+            bulletin.patch_articles(pn, history, items, houses, liq, hour) if pn else None)
         write_json(out / "bulletin.json", bl)
         print(f"Bulletin: {len(bl['editions'])} editions; latest: {bl['editions'][0]['id'] if bl['editions'] else '-'}.")
     except Exception as e:

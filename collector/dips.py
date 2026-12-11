@@ -1,4 +1,4 @@
-"""Dips for the F2 Flips tab: an item whose lowest buyout is well under its usual level.
+"""Dips for the F3 Flips tab: an item whose lowest buyout is well under its usual level.
 
 Backtested on Umbral Market's daily prices for all three houses (Nov 10 to Dec 11 2026):
 a lowest buyout 25%+ under its 7-day median, with 50+ units listed, was back up within

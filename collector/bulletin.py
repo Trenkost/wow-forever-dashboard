@@ -500,6 +500,71 @@ def house_stories(ed: dict, h: int, items: dict, hname: dict, say: Phraser, n: i
     return res[:n]
 
 
+PATCH_KEEP = 30                 # patch-note articles kept (newest notes that name items)
+
+
+def _series_daily(entry: dict, first_day: int, end: int) -> list:
+    """[[hour, lowest, market], ...]: one point a day (noon) from first_day, from the daily points and,
+    where we have them, the average of that day's hourly points."""
+    days = {d[0]: [d[1], d[2]] for d in entry.get("d") or [] if d[0] >= first_day}
+    by: dict[int, list] = {}
+    for p in entry.get("h") or []:
+        if p[0] // 24 >= first_day and p[0] <= end:
+            by.setdefault(p[0] // 24, []).append(p)
+    for day, pts in by.items():
+        days[day] = [round(sum(p[1] for p in pts) / len(pts)), round(sum(p[2] for p in pts) / len(pts))]
+    return [[day * 24 + 12, v[0], v[1]] for day, v in sorted(days.items())]
+
+
+def patch_articles(patch: dict | None, history: dict, items: dict, houses: list[tuple[int, str]], liq: dict,
+                   hour: int, keep: int = PATCH_KEEP) -> list:
+    """Short articles for the newest Blizzard notes that name auction house items (patchnotes.json):
+    headline, the note, the rule's call, what the price did, and a daily price chart from a week before
+    the note to now in the house where the item trades most. Worded like the editions (four tones), the
+    tone and phrasings fixed per note so an article reads the same every hour."""
+    hids = [h for h, _ in houses]
+    hname = dict(houses)
+    lidx = {h: i for i, h in enumerate((liq or {}).get("houses") or hids)}
+    out = []
+    for n in (patch or {}).get("notes") or []:
+        if not n.get("items"):
+            continue
+        say = Phraser(f"patch|{n['d']}|{n['text']}", hour)
+        main = n["items"][0]
+        iid = main["id"]
+        h = max(hids, key=lambda x: liq_cell(liq, str(iid), lidx.get(x, 99))[0])
+        entry = (history.get(int(iid) % len(history)) or {}).get(str(iid), {}).get(str(h)) or {}
+        try:
+            nday = calendar.timegm(time.strptime(n["d"], "%Y-%m-%d")) // 86400
+        except ValueError:
+            continue
+        chart = _series_daily(entry, nday - 7, hour)
+        last = (entry.get("h") or [[0, 0, 0]])[-1]
+        before = [p for p in chart if p[0] // 24 <= nday]
+        since = (last[2] / before[-1][2] - 1) if before and before[-1][2] and last[2] and last[0] >= hour - 3 else None
+        d = main.get("dir", 0)
+        why = (main.get("why") or "no clear rule").rstrip(".").replace(": ", ", so ")
+        why = "the " + why[0].lower() + why[1:] if why.lower().startswith("item") else why[0].lower() + why[1:]
+        body = [say("patch_call", why=why,
+                    dir="up" if d > 0 else "down" if d < 0 else "no call", conf=main.get("conf") or "low")]
+        if main.get("move") is not None:
+            body.append(say("patch_scored", p=_pct(main["move"]),
+                            s={"hit": "right", "miss": "wrong", "flat": "flat (under 5%)"}.get(main.get("score"), "unscored")))
+        if since is not None:
+            body.append(say("patch_since", p=_pct(since), h=hname[h]))
+        others = [i["name"] for i in n["items"][1:4]]
+        if others:
+            body.append("Also named: " + ", ".join(others) + ".")
+        out.append({"d": n["d"], "cat": n.get("cat", ""), "text": n["text"], "src": n.get("src", ""), "tone": say.tone,
+                    "headline": say("patch_up" if d > 0 else "patch_down" if d < 0 else "patch_none", n=main["name"]),
+                    "body": body, "id": iid, "house": h, "since": round(since, 4) if since is not None else None,
+                    "items": [[i["id"], i.get("dir", 0), i.get("move"), i.get("score")] for i in n["items"][:6]],
+                    "chart": chart, "mark": nday * 24})
+        if len(out) >= keep:
+            break
+    return out
+
+
 def title_for(name: str, start: int, end: int) -> str:
     a, b = local(start), local(end)
     return f"{name} edition · {_date(b)}, {_clock(a)} to {_clock(b)} {tz_name(end)}"
@@ -540,7 +605,7 @@ def index_series(history: dict, houses: list[tuple[int, str]], liq: dict, end: i
     return {str(h): [[start + k, round(a / b, 5)] for k, (a, b) in enumerate(acc[h]) if b] for h in hids}
 
 
-def update(prev: dict | None, hour: int, now: int, build, index=None) -> dict:
+def update(prev: dict | None, hour: int, now: int, build, index=None, patch=None) -> dict:
     """The new bulletin.json: prev carried forward, the rolling edition rebuilt, and a scheduled
     edition added when one is due. build(start, end) returns an edition's body."""
     editions = list((prev or {}).get("editions") or [])
@@ -558,6 +623,7 @@ def update(prev: dict | None, hour: int, now: int, build, index=None) -> dict:
     rolling.update({"id": "rolling", "name": "Last 6 hours", "title": title_for("Rolling", hour - ROLLING_HOURS, hour)
                     .replace("Rolling edition", "Last 6 hours"), "at": now})
     return {"updatedAt": now, "hour": hour, "tz": "America/Chicago", "index": index or {}, "used": used,
+            "patch": patch if patch is not None else (prev or {}).get("patch") or [],
             "schedule": [{"hour": s, "id": k, "name": n} for s, k, n in SLOTS],
             "rolling": rolling, "editions": editions[:KEEP]}
 
@@ -588,16 +654,17 @@ def main() -> int:
     dp = dips_mod.build(history, [h for h, _ in houses], hour // 24)
     build = lambda s, e, say=None: build_edition(history, items, houses, liq, meta.get("vhours"), dp, patch, s, e, say)
     idx = index_series(history, houses, liq, hour)
+    pa = patch_articles(patch, history, items, houses, liq, hour)
     prev = load("bulletin.json")
     if args.start is not None:
         end = args.end or hour
         ed = build(args.start, end)
         ed.update({"id": f"special-{args.start}-{end}", "name": args.name, "title": title_for(args.name, args.start, end),
                    "at": int(time.time())})
-        out = update(prev, hour, int(time.time()), build, idx)
+        out = update(prev, hour, int(time.time()), build, idx, pa)
         out["editions"] = [ed] + [e for e in out["editions"] if e["id"] != ed["id"]]
     else:
-        out = update(prev, hour, int(time.time()), build, idx)
+        out = update(prev, hour, int(time.time()), build, idx, pa)
     (d / "bulletin.json").write_text(json.dumps(out, separators=(",", ":")))
     print(f"bulletin.json: {len(out['editions'])} editions; rolling headline: {out['rolling']['headline']}")
     return 0

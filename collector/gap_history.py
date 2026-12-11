@@ -1,11 +1,11 @@
 """How long faction gaps last: past runs of hours when a route made a profit, per item and route.
 
-The F3 Faction gaps tab shows gaps open right now. This looks back over the stored history for
+The F4 Faction gaps tab shows gaps open right now. This looks back over the stored history for
 how long each one has been open, how long it usually lasts and how often it comes back, so you can
 skip gaps that close before you can cross over.
 
 A route (buy house -> sell house) is "open" at an hour when the sell house's price after its cut is
-above the buy house's lowest buyout, the same test as F3. "Sell at" has two settings, so both are
+above the buy house's lowest buyout, the same test as F4. "Sell at" has two settings, so both are
 kept: index 0 sells at the sell house's lowest buyout, index 1 at its market value.
 
 Hours count only when both houses were scanned (an hour a house wasn't scanned is skipped, not

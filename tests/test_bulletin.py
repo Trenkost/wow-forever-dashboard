@@ -65,13 +65,32 @@ class Edition(unittest.TestCase):
         self.assertTrue(any("[[1|Black Lotus]]" in s for s in self.ed["summary"]))
 
 
+class Patch(unittest.TestCase):
+    def test_article_per_note_with_items(self):
+        day = 1000 // 24
+        notes = {"notes": [{"d": "1970-02-11", "cat": "Items", "text": "Black Lotus drop rate reduced.", "src": "",
+                            "items": [{"id": 1, "name": "Black Lotus", "dir": 1, "why": "Item got harder to get: less supply",
+                                       "conf": "medium", "move": 0.12, "score": "hit"}]},
+                           {"d": "1970-02-11", "text": "No items here.", "items": []}]}
+        hist = {0: {"1": {"114": {"h": series(990, 1007, 900, 1000, 400, 800, 1200, 300)}}}}
+        liq = {"houses": [114, 111], "items": {"1": [[500, 0.8, "own"], None]}}
+        arts = bulletin.patch_articles(notes, hist, ITEMS, HOUSES, liq, 1007)
+        self.assertEqual(len(arts), 1)
+        a = arts[0]
+        self.assertEqual((a["id"], a["house"]), (1, 114))
+        self.assertIn("Black Lotus", a["headline"])
+        self.assertTrue(any("right" in x or "+12%" in x for x in a["body"]))
+        self.assertEqual(arts, bulletin.patch_articles(notes, hist, ITEMS, HOUSES, liq, 1007))   # stable wording
+
+
 class Phrasing(unittest.TestCase):
     def test_every_kind_has_16_phrasings_and_placeholders_fill(self):
         kw = dict(n="N", h="H", p="5%", t="doubled", c=3, s="S", a="1g", b="2g", g="+1g", t2="[[1|N]]", o="30%", u="3g",
-                  r="2 open", x="text", i="N +1%", m="m", l="l", bits="b", q="5%")
+                  r="2 open", x="text", i="N +1%", m="m", l="l", bits="b", q="5%", why="w", dir="up", conf="low", d="d")
         for kind, tones in bulletin_text.T.items():
             self.assertEqual(set(tones), set(bulletin_text.TONES), kind)
-            self.assertGreaterEqual(sum(len(v) for v in tones.values()), 16, kind)
+            least = 8 if kind in ("patch_call", "patch_since", "patch_scored") else 16   # article body lines
+            self.assertGreaterEqual(sum(len(v) for v in tones.values()), least, kind)
             for lines in tones.values():
                 for line in lines:
                     line.format(**kw)
