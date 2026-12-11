@@ -646,7 +646,8 @@ def sold_per_day(history: dict, coverage: dict, house_ids: list[int], today: int
                     rows = (entry.get(str(hid)) or {}).get("v")
                     if rows:
                         sold = sum(r[1] for r in rows if r[0] > today - days)
-                        if sold and ":" not in str(item_id):
+                        # Under 3 sales seen: too few for a per-day figure (liquidity.MIN_SALES).
+                        if sold >= 3 and ":" not in str(item_id):
                             per[int(item_id)] = sold * 24 / hours
         per.update({i: sd[1] for i, sd in seed.items()})
         out[hid] = per

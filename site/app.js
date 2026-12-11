@@ -579,8 +579,9 @@ function priceHeader(sort = state.sort) {
 const priceTitle = p => `Market value ${moneyText(p[1])} · lowest buyout ${moneyText(p[0])} · median ${moneyText(p[2])}`;
 function priceRow(r) {
   const cells = priceHouses().map(h => {
-    const p = r.per[h.idx], d = soldPerDay(r, h);
-    const vel = d == null ? `<td ${hg(h, 0, "num dim")}>–</td><td ${hg(h, 0, "num dim")}>–</td>`
+    const p = r.per[h.idx], d = soldPerDay(r, h), c = r.base ? null : liqOf(r, h);
+    const few = c?.[2] === "few" ? `<td ${hg(h, 0, "num dim")} title="${esc(FEW_TIP(c[3]))}">few</td>` : null;
+    const vel = d == null ? (few ? few + few : `<td ${hg(h, 0, "num dim")}>–</td><td ${hg(h, 0, "num dim")}>–</td>`)
       : `<td ${hg(h)}>${velText(d / 24)}</td><td ${hg(h)}>${velText(d)}</td>`;
     return (p ? `<td ${hg(h, 1)} title="${esc(priceTitle(p))}">${money(p[state.metric])}${state.metric !== 0 ? `<span class="low-sub">low ${money(p[0])}</span>` : ""}</td><td ${hg(h)}>${chgText(r.chg[h.idx])}</td><td ${hg(h, 0, "num dim")}>${p[3].toLocaleString()}</td>`
              : `<td ${hg(h, 1, "num dim")}>–</td><td ${hg(h)}></td><td ${hg(h, 0, "num dim")}>–</td>`) + vel;
@@ -871,6 +872,11 @@ const routeHouses = route => state.houses.filter(h => route === "all" || h.name 
 //   units per day         = min(share × sell-house sold per day, units listed at the buy house)
 //   expected profit / day = profit per unit after cut × units per day × sell-house sell-through
 //   illiquid              = sell-through under min_through, or the sell house sells under min_sold_day a day
+// Fewer than 3 sales seen in a house: no per-day figure ("too few sales yet"), treated as illiquid
+// and kept out of rankings. liquidity.json marks these [null, null, "few", sales seen].
+const MIN_SALES = 3;
+const FEW_TIP = n => `Only ${n} sale${n === 1 ? "" : "s"} seen here so far. We give a per-day figure from ${MIN_SALES} sales on, since one sale in a few hours of tracking would read as several a day.`;
+const fewCell = (n, cls = "num dim") => `<td class="${cls}" title="${esc(FEW_TIP(n))}">too few</td>`;
 function liqOf(r, h) {
   const L = state.liq;
   if (!L) return null;
@@ -881,20 +887,22 @@ function scoreRoute(g) {
   const L = state.liq, c = liqOf(g.r, g.s), have = g.r.per[g.b.idx]?.[3] || 0;
   g.soldDay = c ? c[0] : null;
   g.through = c ? c[1] : null;
-  g.liqSrc = c ? c[2] : null;
-  g.unitsDay = c ? Math.min((L.share ?? 0.1) * c[0], have) : 0;
+  g.liqSrc = c ? c[2] : null; g.fewN = c?.[2] === "few" ? c[3] : null;
+  g.unitsDay = c && c[0] != null ? Math.min((L.share ?? 0.1) * c[0], have) : 0;
   g.perDay = g.profit * g.unitsDay * (g.through ?? 0);
   g.illiquid = !c || g.through == null || g.through < (L?.min_through ?? 0.5) || c[0] < (L?.min_sold_day ?? 100);
   return g;
 }
 function liqCells(g) {
   const tt = g.liqSrc && g.liqSrc !== "own" ? ` title="From WoWAuctions (this house, last 7 days) until our own tracking has 72 h"` : "";
+  if (g.liqSrc === "few") return fewCell(g.fewN) + `<td class="num dim">–</td>`;
   return `<td class="num"${tt}>${g.soldDay == null ? `<span class="dim">–</span>` : num1(g.soldDay)}</td>
     <td class="num">${g.through == null ? `<span class="dim">–</span>` : Math.round(g.through * 100) + "%"}</td>`;
 }
 const illiquidTag = g => g.illiquid ? ` <span class="call bad" title="${esc(illiquidWhy(g))}">Illiquid</span>` : "";
 function illiquidWhy(g) {
   const L = state.liq;
+  if (g.liqSrc === "few") return `Too few sales yet in ${g.s.name}. ${FEW_TIP(g.fewN)}`;
   if (g.soldDay == null) return `No sales data for ${g.s.name} yet, so there's no telling how fast it sells.`;
   return `Sells ${num1(g.soldDay).replace(/<[^>]+>/g, "")} a day in ${g.s.name} with ${g.through == null ? "unknown" : Math.round(g.through * 100) + "%"} sell-through. Illiquid below ${L?.min_sold_day ?? 100} a day or ${Math.round((L?.min_through ?? 0.5) * 100)}% sell-through.`;
 }
@@ -1109,8 +1117,8 @@ function computeSpreads(houses) {
       const r = rowById.get(id) || rowById.get(base) || investItem(base);
       const c = liqOf({ id: base }, h);
       const g = { r: rowById.get(id) ? r : { ...r, id }, s: h, ...f };
-      g.soldDay = c ? c[0] : null; g.through = c ? c[1] : null; g.liqSrc = c ? c[2] : null;
-      g.unitsDay = c ? Math.min(share * c[0], g.units) : 0;
+      g.soldDay = c ? c[0] : null; g.through = c ? c[1] : null; g.liqSrc = c ? c[2] : null; g.fewN = c?.[2] === "few" ? c[3] : null;
+      g.unitsDay = c && c[0] != null ? Math.min(share * c[0], g.units) : 0;
       g.perDay = g.profit * g.unitsDay * (g.through ?? 0);
       g.margin = g.profit / g.buy;
       // Gear sells one piece at a time, so it only needs a sale a day; stacks need min_sold_day.
@@ -1130,6 +1138,7 @@ function spreadKind(g, short) {
   return `<span class="call good" title="${esc(`${g.units.toLocaleString()} units in ${g.listings} listing${g.listings === 1 ? "" : "s"} at 15%+ under market value`)}">Undercut × ${g.units.toLocaleString()}</span>`;
 }
 function spreadWhy(g) {
+  if (g.liqSrc === "few") return `Too few sales yet in ${g.s.name}. ${FEW_TIP(g.fewN)}`;
   if (g.soldDay == null) return `No sales data for this item in ${g.s.name} yet, so there's no telling how fast it sells.`;
   return `Sells ${num1(g.soldDay).replace(/<[^>]+>/g, "")} a day in ${g.s.name} with ${g.through == null ? "unknown" : Math.round(g.through * 100) + "%"} sell-through. Illiquid below ${g.minDay} a day or ${Math.round((state.liq?.min_through ?? 0.5) * 100)}% sell-through.`;
 }
@@ -1536,7 +1545,7 @@ function flipCalc(r) {
       <div class="line"><span>Sell · ${esc(g.s.name)} ${gapSellAt() === "mkt" ? "market" : "lowest"}</span><span>${money(g.sell / (1 - g.s.cut))}</span></div>
       <div class="line"><span>− ${esc(g.s.name)} cut ${Math.round(g.s.cut * 100)}%</span><span>−${money(g.sell / (1 - g.s.cut) * g.s.cut)}</span></div>
       <div class="line total"><span>Net per unit</span><span class="good">+${money(g.profit)} · ${Math.round(g.margin * 100)}%</span></div>
-      <div class="line"><span>${esc(g.s.name)} sells / day</span><span>${g.soldDay == null ? "no data" : num1(g.soldDay)}</span></div>
+      <div class="line"><span>${esc(g.s.name)} sells / day</span><span${g.liqSrc === "few" ? ` title="${esc(FEW_TIP(g.fewN))}"` : ""}>${g.liqSrc === "few" ? "too few sales yet" : g.soldDay == null ? "no data" : num1(g.soldDay)}</span></div>
       <div class="line"><span>Sell-through</span><span>${g.through == null ? "no data" : Math.round(g.through * 100) + "%"}</span></div>
       <div class="line total" title="Profit per unit × units a day (${Math.round((state.liq?.share ?? 0.1) * 100)}% of the sell house's daily sales, capped by what's listed to buy) × sell-through"><span>Expected / day</span><span class="${g.perDay > 0 ? "good" : "dim"}">${g.perDay > 0 ? "+" + money(Math.round(g.perDay)) : "–"}${illiquidTag(g)}</span></div>
     </div>`;
@@ -2028,7 +2037,7 @@ function velocityStats(e, hid) {
   };
   const cut = t.slice(12, 19), watched = cut.reduce((a, b) => a + b, 0);
   return {
-    hours, soldDay: t[0] * perDay, valueDay: t[1] * perDay, avg: t[0] ? t[1] / t[0] : null, sure: t[2],
+    hours, sales: t[0], few: t[0] < MIN_SALES, soldDay: t[0] * perDay, valueDay: t[1] * perDay, avg: t[0] ? t[1] / t[0] : null, sure: t[2],
     through: gone ? t[0] / gone : null, addedDay: t[5] * perDay, cancelledDay: t[4] * perDay, expiredDay: t[3] * perDay,
     sellTime: median(t.slice(6, 12), HOUR_BUCKETS),
     cutTime: median(cut, [...HOUR_BUCKETS, "rarely"]), cut1h: watched ? cut[0] / watched : null,
@@ -2053,7 +2062,7 @@ function houseVelocity(hist, h) {
 // Same rule as the Investments "Thin" label: under 2 sold a day, or under 30% of leaving listings bought.
 function marketDepth(hist, h) {
   const v = houseVelocity(hist, h);
-  if (!v || v.soldDay == null) return "unknown";
+  if (!v || v.soldDay == null || v.few) return "unknown";
   return v.soldDay < 2 || (v.through != null && v.through < 0.3) ? "thin" : "real";
 }
 function velocityPanel(hist) {
@@ -2061,7 +2070,8 @@ function velocityPanel(hist) {
   if (per.every(x => !x)) return `<p class="note">Velocity starts building two hourly updates after this feature went live. Check back in a few hours.</p>`;
   const SEEDED = new Set(["Sold per day", "Gold traded per day", "Avg sale price", "Sell-through"]);
   const RATES = new Set(["Avg sale price", "Sell-through"]);
-  const cell = (f, label) => per.map(x => `<td class="num">${!x || (x.seed && !SEEDED.has(label)) ? `<span class="dim">–</span>`
+  const PER_DAY = new Set(["Sold per day", "Gold traded per day"]);
+  const cell = (f, label) => per.map(x => !x?.seed && x?.few && PER_DAY.has(label) ? fewCell(x.sales) : `<td class="num">${!x || (x.seed && !SEEDED.has(label)) ? `<span class="dim">–</span>`
     : x.seed && label === "Sold per day" ? `${num1(x.soldDay)}${seedTag(x.seed)}`
     : x.seed && RATES.has(label) && x.rateSrc ? `${f(x)}${seedTag(x.rateSrc)}` : f(x)}</td>`).join("");
   const pctv = v => v == null ? `<span class="dim">–</span>` : `${Math.round(v * 100)}%`;
@@ -2255,7 +2265,7 @@ async function renderCraft() {
     const item = { id: product, name: info?.[0] || rec[0], quality: info?.[1] || "COMMON", icon: info?.[4] || "" };
     const mats = reagents.map(([id, q]) => `${q}× ${esc(name(id))} <span class="dim">${prices[id] != null ? moneyText(prices[id]) : "no price"}</span>`).join(" · ");
     const margin = x[2] != null && x[0] ? x[2] / x[0] : null;
-    const flag = x[6] & 4 ? `<span class="dim" title="No sales data for this house yet; it builds up over the first few hours">no data yet</span>` : "";
+    const flag = x[6] & 4 ? `<span class="dim" title="Fewer than ${MIN_SALES} sales of this item seen in this house so far, so no per-day figure or suggested quantity yet">too few sales yet</span>` : "";
     return `<tr data-id="${product}"><td><div>${itemCell(item)}${makes !== 1 ? ` <span class="dim">×${makes}</span>` : ""}</div><div class="mats">${mats}</div></td>
       <td class="dim hide-sm">${esc(prof)}</td><td class="num">${skillCell}</td><td class="num">${money(x[0])}</td><td class="num">${x[1] == null ? `<span class="dim">not listed</span>` : money(x[1])}</td>
       <td class="num ${x[2] > 0 ? "good" : ""}">${x[2] == null ? "–" : (x[2] < 0 ? "−" + money(-x[2]) : money(x[2]))}</td>

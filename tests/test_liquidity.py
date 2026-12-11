@@ -10,7 +10,9 @@ class Liquidity(unittest.TestCase):
     def test_own_stats_sold_per_day_and_sell_through(self):
         # [day, sold, value, sure, expired, cancelled, ...]
         entry = {"v": [[TODAY, 30, 0, 0, 10, 20, 0], [TODAY - 1, 18, 0, 0, 2, 0, 0], [TODAY - 9, 999, 0, 0, 0, 0, 0]]}
-        self.assertEqual(L.own_stats(entry, 48, TODAY), [24.0, 0.6])  # 48 sold in 48 h; 48 of 80 left by sale
+        self.assertEqual(L.own_stats(entry, 48, TODAY), [24.0, 0.6, "own"])  # 48 sold in 48 h; 48 of 80 left by sale
+        few = {"v": [[TODAY, 2, 0, 0, 5, 1] + [0] * 14]}
+        self.assertEqual(L.own_stats(few, 9, TODAY), [None, None, "few", 2])  # 2 sales: too few for a rate
         self.assertIsNone(L.own_stats(entry, 0, TODAY))
         self.assertIsNone(L.own_stats({}, 48, TODAY))
 

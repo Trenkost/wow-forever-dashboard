@@ -138,6 +138,8 @@ class Consumers(unittest.TestCase):
         h[2589 % collect.SHARDS]["2589"]["114"] = {"v": [[TODAY, 12] + [0] * 18]}
         out = collect.sold_per_day(h, {"114": [[TODAY, 8]]}, [114], TODAY)
         self.assertEqual(out[114], {12360: 10, 2589: 36.0})  # own 12 in 8 h, plus WoWAuctions
+        h[2589 % collect.SHARDS]["2589"]["114"] = {"v": [[TODAY, 2] + [0] * 18]}
+        self.assertNotIn(2589, collect.sold_per_day(h, {"114": [[TODAY, 8]]}, [114], TODAY)[114])  # 2 sales: too few
 
     def test_demand_from_seed(self):
         e = {"sd": [TODAY, 10, 0.7, 0.3, 200, "wa"]}
