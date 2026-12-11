@@ -120,6 +120,7 @@ function trItemCell(id, name) {
 // ---------- render ----------
 function renderTrades() {
   if (!document.getElementById("view-trades") || !state.allHouses?.length) return;
+  nwAutoSnap(); renderNetWorth();
   const { events, held, per } = trLedger();
   const strat = TR.strat;
   const evs = events.filter(e => trInPeriod(e.t) && (!strat || e.strat === strat));
@@ -492,4 +493,144 @@ window.addEventListener("click", e => {
   // (No app.js helpers up here: this runs before app.js loads.)
   // Another tab of this site logged or deleted a trade: pick it up.
   window.addEventListener("storage", e => { if (e.key === TR_KEY) { trLoad(); renderTrades(); } });
+}
+
+// ---------- characters and net worth ----------
+// localStorage "chars": { chars: [{ id, name, house }], hist: [{ t, char, wallet, bids, listed }] (every update,
+// copper), nw: [{ t, wallet, bids, listed, items }] (net worth points for the chart) }. Per browser only.
+const CH_KEY = "chars";
+const CH = { chars: [], hist: [], nw: [], editing: null };
+function chLoad() {
+  try { const o = JSON.parse(localStorage.getItem(CH_KEY) || "{}"); CH.chars = o.chars || []; CH.hist = o.hist || []; CH.nw = o.nw || []; }
+  catch { CH.chars = []; CH.hist = []; CH.nw = []; }
+}
+function chSave() { localStorage.setItem(CH_KEY, JSON.stringify({ v: 1, chars: CH.chars, hist: CH.hist, nw: CH.nw })); }
+chLoad();
+const chLatest = id => CH.hist.filter(h => h.char === id).sort((a, b) => b.t - a.t);
+function chListedNet(c, h) { const hs = trHouse(c.house); return (h?.listed || 0) * (1 - (hs ? hs.cut : 0.05)); }
+// Net worth now: each character's latest update, plus items held from the trade log at today's prices.
+function nwNow() {
+  let wallet = 0, bids = 0, listed = 0;
+  for (const c of CH.chars) { const h = chLatest(c.id)[0]; if (!h) continue; wallet += h.wallet; bids += h.bids; listed += chListedNet(c, h); }
+  const items = trLedger().held.reduce((a, h) => { const v = trValue(h); return a + (v ? h.qty * v.best.mkt : 0); }, 0);
+  return { t: Date.now(), wallet, bids, listed: Math.round(listed), items: Math.round(items) };
+}
+const nwTotal = p => p.wallet + p.bids + p.listed + p.items;
+function nwSnap() { if (!CH.chars.length) return; CH.nw.push(nwNow()); chSave(); }
+// One point every 6 hours at most when the tab is opened, so the chart moves with prices too.
+function nwAutoSnap() { const last = CH.nw[CH.nw.length - 1]; if (CH.chars.length && state.allHouses?.length && (!last || Date.now() - last.t > 6 * 3600e3)) nwSnap(); }
+
+function renderNetWorth() {
+  const now = nwNow(), total = nwTotal(now);
+  const prev = CH.nw.filter(p => p.t < Date.now() - 86400e3).pop();
+  document.getElementById("nw-strip").innerHTML = `
+    <div class="tr-kpi"><span class="dim">Net worth</span><b>${money(total)}</b><span class="dim">${prev ? `${trSigned(total - nwTotal(prev))} vs ${esc(trWhen(prev.t))}` : `${CH.chars.length} character${CH.chars.length === 1 ? "" : "s"}`}</span></div>
+    <div class="tr-kpi"><span class="dim">Wallet gold</span><b>${money(now.wallet)}</b><span class="dim">bags, latest update each</span></div>
+    <div class="tr-kpi"><span class="dim">In bids</span><b>${money(now.bids)}</b><span class="dim">locked in your bids</span></div>
+    <div class="tr-kpi"><span class="dim">Listed + items held</span><b>${money(now.listed + now.items)}</b><span class="dim">listed ${money(now.listed)} · held ${money(now.items)}</span></div>`;
+  document.querySelector("#ch-table tbody").innerHTML = CH.chars.map(c => {
+    const [h, before] = chLatest(c.id), hs = trHouse(c.house);
+    return `<tr data-ch="${esc(c.id)}"><td>${esc(c.name)}</td><td>${hs ? swatch(hs) : ""}${esc(trHouseName(c.house))}</td>
+      <td class="num">${h ? money(h.wallet) : "–"}</td><td class="num">${h?.bids ? money(h.bids) : `<span class="dim">–</span>`}</td>
+      <td class="num">${h?.listed ? money(Math.round(chListedNet(c, h))) : `<span class="dim">–</span>`}</td>
+      <td class="num">${h ? money(Math.round(h.wallet + h.bids + chListedNet(c, h))) : "–"}</td>
+      <td class="num">${h && before ? trSigned(h.wallet - before.wallet) : `<span class="dim">–</span>`}</td>
+      <td class="num dim" data-v="${h?.t || ""}">${h ? esc(trWhen(h.t)) : "–"}</td>
+      <td class="tr-act"><button type="button" class="fk tr-mini" data-ch-edit="${esc(c.id)}" title="Enter today's gold">Update</button></td></tr>`;
+  }).join("") || `<tr><td colspan="9" class="dim">Add your characters to track wallet gold and net worth.</td></tr>`;
+  const pts = CH.nw.slice().sort((a, b) => a.t - b.t);
+  document.getElementById("nw-chart").innerHTML = pts.length >= 2 ? nwChartSvg(pts) :
+    `<p class="note">${CH.chars.length ? "The chart starts once there are two net worth points: each character update, Snapshot now, and a point every 6 hours you open this tab add one." : ""}</p>`;
+  document.getElementById("nw-table").innerHTML = pts.length ? `<table class="grid"><thead><tr><th>When</th><th class="num">Wallet</th><th class="num">Bids</th><th class="num">Listed</th><th class="num">Items held</th><th class="num">Net worth</th></tr></thead><tbody>${
+    pts.slice().reverse().map(p => `<tr><td data-v="${p.t}">${esc(trWhen(p.t))}</td><td class="num">${money(p.wallet)}</td><td class="num">${money(p.bids)}</td><td class="num">${money(p.listed)}</td><td class="num">${money(p.items)}</td><td class="num">${money(nwTotal(p))}</td></tr>`).join("")}</tbody></table>` : "";
+}
+// One line: total net worth over time. Hover for the breakdown at each point.
+function nwChartSvg(pts) {
+  const W = 900, H = 200, L = 70, R = 12, T = 12, B = 24;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t, vals = pts.map(nwTotal);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi === lo) { hi += 10000; lo = Math.max(0, lo - 10000); }
+  const step = niceStep((hi - lo) / 4); lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const x = t => L + (t1 === t0 ? 0 : (t - t0) / (t1 - t0)) * (W - L - R), y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const ticks = []; for (let v = lo; v <= hi + 1; v += step) ticks.push(v);
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(nwTotal(p)).toFixed(1)}`).join("");
+  const span = t1 - t0;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Net worth over time">
+    <g class="axis">${ticks.map(v => `<line class="gridline" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end">${esc(moneyShort(v))}</text>`).join("")}
+      <text x="${L}" y="${H - 6}">${esc(fmtTime(t0 / 1000, span / 1000))}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${esc(fmtTime(t1 / 1000, span / 1000))}</text></g>
+    <path d="${path}" fill="none" stroke="var(--amber)" stroke-width="2" stroke-linejoin="round"/>
+    ${pts.map(p => `<circle cx="${x(p.t).toFixed(1)}" cy="${y(nwTotal(p)).toFixed(1)}" r="3" fill="var(--amber)" stroke="var(--surface-1)" stroke-width="2"/>`).join("")}
+    ${pts.map((p, i) => { const a = i ? (x(pts[i - 1].t) + x(p.t)) / 2 : L, b = i < pts.length - 1 ? (x(p.t) + x(pts[i + 1].t)) / 2 : W - R;
+      return `<rect class="nw-hit" x="${a}" y="${T}" width="${Math.max(1, b - a)}" height="${H - T - B}" fill="transparent"><title>${esc(`${trWhen(p.t)}\nNet worth ${moneyText(nwTotal(p))}\nWallet ${moneyText(p.wallet)} · bids ${moneyText(p.bids)}\nListed ${moneyText(p.listed)} · items held ${moneyText(p.items)}`)}</title></rect>`; }).join("")}
+  </svg>`;
+}
+function openCharForm(id) {
+  const c = CH.chars.find(x => x.id === id), h = c ? chLatest(c.id)[0] : null;
+  CH.editing = c ? c.id : null;
+  document.getElementById("cf-house").innerHTML = state.allHouses.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("");
+  document.getElementById("char-title").textContent = c ? `Update ${c.name}` : "Add a character";
+  document.getElementById("cf-name").value = c?.name || "";
+  document.getElementById("cf-house").value = String(c?.house ?? state.houses[0]?.id ?? state.allHouses[0].id);
+  document.getElementById("cf-wallet").value = h ? moneyText(h.wallet) : "";
+  document.getElementById("cf-bids").value = h?.bids ? moneyText(h.bids) : "";
+  document.getElementById("cf-listed").value = h?.listed ? moneyText(h.listed) : "";
+  document.getElementById("cf-when").value = trToLocal(Date.now());
+  document.getElementById("cf-err").textContent = "";
+  document.getElementById("cf-del").hidden = !c;
+  document.getElementById("char-dlg").showModal();
+  document.getElementById(c ? "cf-wallet" : "cf-name").focus();
+}
+function chSubmit() {
+  const name = document.getElementById("cf-name").value.trim(), err = document.getElementById("cf-err");
+  const wallet = parseMoney(document.getElementById("cf-wallet").value);
+  if (!name) return err.textContent = "Enter the character's name.";
+  if (wallet == null) return err.textContent = "Enter wallet gold, like 1250g 30s or 1250.3 (gold).";
+  const house = +document.getElementById("cf-house").value, t = Date.parse(document.getElementById("cf-when").value) || Date.now();
+  let c = CH.chars.find(x => x.id === CH.editing);
+  if (c) Object.assign(c, { name, house }); else CH.chars.push(c = { id: trNewId(), name, house });
+  CH.hist.push({ t, char: c.id, wallet, bids: parseMoney(document.getElementById("cf-bids").value) || 0, listed: parseMoney(document.getElementById("cf-listed").value) || 0 });
+  CH.nw.push(nwNow());
+  chSave(); renderNetWorth();
+  document.getElementById("char-dlg").close();
+}
+// Everything in one file: trades, characters, gold updates and net worth points. Restore merges by id and time.
+function trBackup() {
+  const blob = new Blob([JSON.stringify({ app: "wf-ah", v: 1, trades: TR.list, chars: CH.chars, hist: CH.hist, nw: CH.nw }, null, 1)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = `wf-ah-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function trRestore(text) {
+  let o; try { o = JSON.parse(text); } catch { return "That isn't a backup file."; }
+  if (o?.app !== "wf-ah") return "That isn't a backup made here.";
+  const merge = (a, b, key) => { const m = new Map(a.map(x => [key(x), x])); for (const x of b || []) m.set(key(x), x); return [...m.values()]; };
+  TR.list = merge(TR.list, o.trades, x => x.id);
+  CH.chars = merge(CH.chars, o.chars, x => x.id);
+  CH.hist = merge(CH.hist, o.hist, x => `${x.char}|${x.t}`);
+  CH.nw = merge(CH.nw, o.nw, x => x.t).sort((a, b) => a.t - b.t);
+  trSave(); chSave(); renderTrades();
+  return `Restored ${(o.trades || []).length} trades and ${(o.chars || []).length} characters.`;
+}
+{
+  const $ = id => document.getElementById(id);
+  $("ch-add").addEventListener("click", () => openCharForm(null));
+  $("nw-snap").addEventListener("click", () => { if (!CH.chars.length) return openCharForm(null); nwSnap(); renderNetWorth(); });
+  $("char-form").addEventListener("submit", e => { e.preventDefault(); chSubmit(); });
+  $("char-dlg").addEventListener("click", e => { if (e.target === $("char-dlg")) $("char-dlg").close(); });
+  $("cf-del").addEventListener("click", () => {
+    const id = CH.editing;
+    if ($("cf-del").dataset.armed !== id) { $("cf-del").dataset.armed = id; $("cf-del").textContent = "Click again to delete"; return; }
+    CH.chars = CH.chars.filter(c => c.id !== id); CH.hist = CH.hist.filter(h => h.char !== id);
+    $("cf-del").dataset.armed = ""; $("cf-del").textContent = "Delete character";
+    chSave(); renderNetWorth(); $("char-dlg").close();
+  });
+  $("char-dlg").addEventListener("close", () => { $("cf-del").dataset.armed = ""; $("cf-del").textContent = "Delete character"; });
+  document.getElementById("ch-table").addEventListener("click", e => {
+    const b = e.target.closest("[data-ch-edit], tr[data-ch]");
+    if (b) openCharForm(b.dataset.chEdit || b.dataset.ch);
+  });
+  $("tr-backup").addEventListener("click", trBackup);
+  $("tr-restore").addEventListener("click", () => $("tr-bfile").click());
+  $("tr-bfile").addEventListener("change", async e => { const f = e.target.files[0]; if (!f) return; $("tr-msg").textContent = trRestore(await f.text()); e.target.value = ""; });
+  window.addEventListener("storage", e => { if (e.key === CH_KEY) { chLoad(); if (state.allHouses?.length) renderNetWorth(); } });
 }

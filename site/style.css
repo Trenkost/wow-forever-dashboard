@@ -629,3 +629,9 @@ dialog#trade-dlg { width: min(640px, 96vw); max-height: 92vh; overflow-y: auto; 
   dialog#trade-dlg { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; }
   .tr-kpi b { font-size: 16px; }
 }
+.nw-chart { padding: 6px 8px 0; }
+.nw-chart svg { width: 100%; height: auto; display: block; }
+.nw-chart .axis text { fill: var(--text-secondary); font-size: 11px; font-family: inherit; }
+.nw-chart .gridline { stroke: #2a2410; }
+.nw-chart .nw-hit:hover { fill: rgba(255, 176, 0, .06); }
+#ch-table tbody tr { cursor: pointer; }
