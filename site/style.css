@@ -579,40 +579,57 @@ label[title], .panel-head[title] { cursor: help; }
 .grid thead th.tsort { cursor: pointer; }
 .grid thead th .sort-mark { white-space: nowrap; }
 
-/* Watchlist sidebar (left): open, or folded to a strip */
-.col-watch { flex: 0 0 330px; min-width: 0; align-self: flex-start; position: sticky; top: 10px; max-height: calc(100vh - 20px);
-  display: flex; flex-direction: column; border: 1px solid var(--border); background: var(--surface-1); }
+/* Left column: Watchlist and Portfolio panels, each open or folded. With every panel folded the column
+   is a 30px strip of vertical tabs; with one open it is 330px wide and a folded panel is a bar. */
+.col-left { flex: 0 0 330px; min-width: 0; align-self: flex-start; position: sticky; top: 10px; max-height: calc(100vh - 20px);
+  display: flex; flex-direction: column; gap: 6px; }
+.col-left.folded { flex-basis: 30px; }
+.col-watch { flex: 0 0 auto; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--border); background: var(--surface-1); }
+.col-watch:not(.closed) { flex: 0 1 auto; }
+.col-watch[hidden] { display: none; }
 .watch-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 8px; border: 0; background: var(--amber); color: #000;
   font: inherit; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; cursor: pointer; text-align: left; }
 .watch-toggle .wt-count { font-weight: 400; }
 .watch-toggle .wt-arrow { margin-left: auto; }
 .watch-toggle .wt-arrow::before { content: "◂"; }
+.col-watch.closed .watch-toggle .wt-arrow::before { content: "▾"; }
 .watch-body { overflow: auto; min-height: 0; }
 #watch-table td, #watch-table th { padding-left: 6px; padding-right: 6px; }
-#watch-table .low-sub { display: block; font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
+#watch-table .low-sub, #port-table .low-sub { display: block; font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
 .col-watch .note { margin: 6px 8px 8px; font-size: 11px; }
-.col-watch.closed { flex-basis: 30px; }
 .col-watch.closed .watch-body { display: none; }
-.col-watch.closed .watch-toggle { flex-direction: column; height: 100%; min-height: 180px; padding: 8px 0; gap: 10px; }
-.col-watch.closed .watch-toggle .wt-label { writing-mode: vertical-rl; transform: rotate(180deg); }
-.col-watch.closed .watch-toggle .wt-arrow { margin: 0; }
-.col-watch.closed .watch-toggle .wt-arrow::before { content: "▸"; }
+.col-left.folded .col-watch.closed .watch-toggle { flex-direction: column; height: 100%; min-height: 150px; padding: 8px 0; gap: 10px; }
+.col-left.folded .col-watch.closed .watch-toggle .wt-label { writing-mode: vertical-rl; transform: rotate(180deg); }
+.col-left.folded .col-watch.closed .watch-toggle .wt-arrow { margin: 0; }
+.col-left.folded .col-watch.closed .watch-toggle .wt-arrow::before { content: "▸"; }
 @media (max-width: 700px) {
-  .col-watch, .col-watch.closed { flex: 1 1 100%; position: static; max-height: none; }
+  .col-left, .col-left.folded { flex: 1 1 100%; position: static; max-height: none; }
   .col-watch .watch-body { max-height: 50vh; }
-  .col-watch.closed .watch-toggle { flex-direction: row; min-height: 36px; padding: 4px 10px; }
-  .col-watch.closed .watch-toggle .wt-label { writing-mode: horizontal-tb; transform: none; }
+  .col-left.folded .col-watch.closed .watch-toggle { flex-direction: row; min-height: 36px; padding: 4px 10px; }
+  .col-left.folded .col-watch.closed .watch-toggle .wt-label { writing-mode: horizontal-tb; transform: none; }
+  .col-left.folded .col-watch.closed .watch-toggle .wt-arrow { margin-left: auto; }
   .watch-toggle { min-height: 36px; }
   .watch-toggle .wt-arrow::before { content: "▴"; }
-  .col-watch.closed .watch-toggle .wt-arrow::before { content: "▾"; }
+  .col-watch.closed .watch-toggle .wt-arrow::before, .col-left.folded .col-watch.closed .watch-toggle .wt-arrow::before { content: "▾"; }
 }
+/* Portfolio: totals, then one row per item held */
+.port-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; padding: 6px 8px; border-bottom: 1px solid var(--border); font-size: 11px; }
+.port-sum > div { display: flex; flex-direction: column; min-width: 0; }
+.port-sum b { font-size: 13px; white-space: nowrap; }
+.port-sum .port-pl { grid-column: span 2; flex-direction: row; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.port-sum .port-pl b { font-size: 15px; }
+#port-table { width: 100%; table-layout: fixed; }
+#port-table td, #port-table th { padding-left: 6px; padding-right: 6px; }
+#port-table th:nth-child(2) { width: 96px; }
+#port-table th:nth-child(3) { width: 100px; }
+#port-table td:nth-child(1) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#port-table .low-sub { overflow: hidden; text-overflow: ellipsis; }
 #watch-table { width: 100%; table-layout: fixed; }
 #watch-table th:nth-child(1) { width: 26px; }
 #watch-table th:nth-child(3) { width: 128px; }
 #watch-table th:nth-child(4) { width: 58px; }
 #watch-table td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #watch-table td:nth-child(1) { padding-left: 4px; padding-right: 0; }
-@media (max-width: 700px) { .col-watch.closed .watch-toggle .wt-arrow { margin-left: auto; } }
 
 /* Drag to zoom on the price chart */
 .chart-wrap #hit { touch-action: pan-y; cursor: crosshair; }

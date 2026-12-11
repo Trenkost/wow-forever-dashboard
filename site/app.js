@@ -959,14 +959,28 @@ function renderWatch() {
   }).join("");
   table.hidden = !rows.length;
 }
-function setWatchOpen(open) {
-  document.getElementById("watch-side").classList.toggle("closed", !open);
-  document.getElementById("watch-toggle").setAttribute("aria-expanded", open);
-  localStorage.setItem("watchOpen", open ? "1" : "0");
+// The left column holds the Watchlist and the Portfolio; each folds on its own (W and P), and the column
+// narrows to a strip of vertical tabs when every panel in it is folded.
+function foldLeft() {
+  const panels = [...document.querySelectorAll("#left-side > .col-watch")].filter(p => !p.hidden);
+  document.getElementById("left-side").classList.toggle("folded", panels.every(p => p.classList.contains("closed")));
 }
+function setSideOpen(side, toggle, key, open) {
+  document.getElementById(side).classList.toggle("closed", !open);
+  document.getElementById(toggle).setAttribute("aria-expanded", open);
+  localStorage.setItem(key, open ? "1" : "0");
+  foldLeft();
+}
+const setWatchOpen = open => setSideOpen("watch-side", "watch-toggle", "watchOpen", open);
+const setPortOpen = open => setSideOpen("port-side", "port-toggle", "portOpen", open);
 document.getElementById("watch-toggle").onclick = () => setWatchOpen(document.getElementById("watch-side").classList.contains("closed"));
-// Phones start folded (it sits above the table there) unless opened before.
-setWatchOpen(localStorage.getItem("watchOpen") ? localStorage.getItem("watchOpen") === "1" : !window.matchMedia?.("(max-width: 700px)").matches);
+document.getElementById("port-toggle").onclick = () => setPortOpen(document.getElementById("port-side").classList.contains("closed"));
+// Phones start folded (they sit above the table there) unless opened before.
+{
+  const phone = !!window.matchMedia?.("(max-width: 700px)").matches;
+  const saved = k => localStorage.getItem(k) ? localStorage.getItem(k) === "1" : !phone;
+  setWatchOpen(saved("watchOpen")); setPortOpen(saved("portOpen"));
+}
 
 // ---------- investment considerations ----------
 const CALLS = {
@@ -2718,10 +2732,14 @@ function showView(btn) {
 }
 tabButtons.forEach(b => b.onclick = () => showView(b));
 document.addEventListener("keydown", e => {
-  // F1–F7 by tab name; W folds or opens the watchlist sidebar.
+  // F1–F7 by tab name; W folds or opens the watchlist sidebar, P the portfolio.
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if ((e.key === "w" || e.key === "W") && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.getElementById("detail").open) {
     e.preventDefault(); document.getElementById("watch-toggle").click(); return;
+  }
+  if ((e.key === "p" || e.key === "P") && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.getElementById("detail").open
+    && !document.getElementById("port-side").hidden) {
+    e.preventDefault(); document.getElementById("port-toggle").click(); return;
   }
   const view = { F1: "prices", F2: "flips", F3: "gaps", F4: "craft", F5: "invest", F6: "sectors", F7: "trades" }[e.key];
   const tab = view && [...tabButtons].find(b => b.dataset.view === view);
