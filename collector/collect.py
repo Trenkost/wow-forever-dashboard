@@ -190,6 +190,29 @@ def item_trend(entry: dict, house_ids: list[int], now_hour: int) -> list | None:
     return [changes, best, spark]
 
 
+def week_changes(entry: dict, house_ids: list[int], now_hour: int) -> list:
+    """Per house, 7-day change in market value in tenths of a percent, or None.
+
+    Latest hourly point (within 3 hours of now) against the point closest to 7 days before it,
+    hourly or daily (daily rollups and the Umbral backfill), within 36 hours of that. Gives the
+    sector map and tables a trend for items that aren't listed every hour.
+    """
+    out = []
+    for hid in house_ids:
+        e = entry.get(str(hid)) or {}
+        hourly = e.get("h") or []
+        change = None
+        if hourly and hourly[-1][0] >= now_hour - 3:
+            last = hourly[-1]
+            target = last[0] - 7 * 24
+            pts = [(p[0], p[2]) for p in hourly] + [(d[0] * 24 + 12, d[2]) for d in e.get("d") or []]
+            past = min(pts, key=lambda p: abs(p[0] - target))
+            if abs(past[0] - target) <= 36 and past[1] > 0:
+                change = int(round((last[2] / past[1] - 1) * 1000))
+        out.append(change)
+    return out
+
+
 # --------------------------------------------------------------------------
 # HTTP
 # --------------------------------------------------------------------------
@@ -686,6 +709,7 @@ def main() -> int:
     ap.add_argument("--region", default=os.environ.get("REGION", "us"))
     ap.add_argument("--ruleset", type=int, default=int(os.environ.get("RULESET", "2")))
     ap.add_argument("--houses", default=os.environ.get("HOUSES", "114:Horde,111:Alliance,117:Blackwater"))
+    ap.add_argument("--max-class-lookups", type=int, default=int(os.environ.get("MAX_CLASS_LOOKUPS", "5000")))
     ap.add_argument("--max-tooltip-lookups", type=int, default=int(os.environ.get("MAX_TOOLTIP_LOOKUPS", "1500")))
     ap.add_argument("--max-item-lookups", type=int, default=int(os.environ.get("MAX_ITEM_LOOKUPS", "3000")))
     ap.add_argument("--no-fallback", action="store_true", help="skip the Umbral Market name fallback")
@@ -944,6 +968,47 @@ def main() -> int:
             still = sum(1 for i in seen if str(i) not in items)
             print(f"Umbral Market fallback: {filled} names and {icons} icons filled; {still} items still unnamed.")
 
+        # Category for items named without one (the Umbral fallback): Blizzard's Forever, then Classic Era, item data,
+        # then Wowhead's Classic XML (classify.py). A failed item is retried after a week; the try time
+        # is kept in items_missing.json as "c<id>" (items[id][5] is the item level).
+        if not args.no_fallback:
+            try:
+                import classify
+
+                def classic_item(i):
+                    # Forever's own data first: Blizzard keeps adding items the first lookup missed
+                    # (Season of Discovery potions, Waylaid Crates), then Classic Era's.
+                    for ns in ("static-forever", "static-classic1x"):
+                        try:
+                            item, _ = api.get(f"/data/wow/item/{i}", ns)
+                            if classify.from_blizzard(item):
+                                return item
+                        except HTTPError as e:
+                            if e.status != 404:
+                                raise
+                    return None
+                cls_todo = [
+                    i for i in sorted(seen)
+                    if str(i) in items and not items[str(i)][2]
+                    and now - missing.get(f"c{i}", 0) > MISSING_RETRY_HOURS * 3600
+                ][: args.max_class_lookups]
+                if cls_todo:
+                    with ThreadPoolExecutor(8) as pool:
+                        got = list(pool.map(lambda i: (i, classify.lookup(i, classic_item, http_get)), cls_todo))
+                    by_src = {"b": 0, "w": 0}
+                    for i, (cs, src) in got:
+                        if cs:
+                            items[str(i)][2], items[str(i)][3] = cs
+                            missing.pop(f"c{i}", None)
+                            by_src[src] += 1
+                        else:
+                            missing[f"c{i}"] = now
+                    left = sum(1 for i in seen if str(i) in items and not items[str(i)][2])
+                    print(f"Item categories: {by_src['b']} from Blizzard item data, {by_src['w']} from Wowhead, "
+                          f"{len(cls_todo) - sum(by_src.values())} not found; {left} listed items still without a category.")
+            except Exception as e:  # an extra: never let it stop the price update
+                print(f"Item category lookup failed: {e}", file=sys.stderr)
+
         # Items Blizzard lacks get a minimal tooltip (levels) from Umbral's item lists.
         if umbral_payloads:
             import tooltips
@@ -1006,6 +1071,7 @@ def main() -> int:
         entry = history[shard_of(item_id)].get(item_id)
         t = item_trend(entry, house_ids, hour) if entry else None
         if t:
+            t.append(week_changes(entry, house_ids, hour))  # [3]: 7-day change per house
             trends[item_id] = t
 
     # Investment considerations: signals from this history plus the research notes.
