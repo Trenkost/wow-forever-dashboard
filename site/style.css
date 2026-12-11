@@ -673,3 +673,42 @@ dialog#trade-dlg { width: min(640px, 96vw); max-height: 92vh; overflow-y: auto; 
 .nw-chart .gridline { stroke: #2a2410; }
 .nw-chart .nw-hit:hover { fill: rgba(255, 176, 0, .06); }
 #ch-table tbody tr { cursor: pointer; }
+
+/* ---------- live updates ----------
+   Header dot: green = live (pings when it checks), grey = paused (tab hidden), amber = offline. */
+.live-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--good); flex: none; position: relative; cursor: help; }
+.live-dot[data-state="paused"] { background: var(--text-secondary); }
+.live-dot[data-state="offline"] { background: var(--amber); }
+.live-dot.lv-ping::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--good); animation: lv-ping 1.4s ease-out; }
+@keyframes lv-ping { from { transform: scale(1); opacity: .9; } to { transform: scale(3.2); opacity: 0; } }
+.houses .fresh > .live-dot + span::before { content: none; }
+
+/* flash: changed price cells flash green or red, then fade back. */
+.lv-flash-up { animation: lv-flash-up 2.6s ease-out; }
+.lv-flash-down { animation: lv-flash-down 2.6s ease-out; }
+@keyframes lv-flash-up { 0%, 15% { background-color: rgba(95, 211, 141, .42); color: #fff; } 100% { background-color: transparent; } }
+@keyframes lv-flash-down { 0%, 15% { background-color: rgba(229, 83, 75, .42); color: #fff; } 100% { background-color: transparent; } }
+
+/* Header snapshot time glows amber after an update. */
+.fresh.lv-glow > span:last-child { animation: lv-glow 3s ease-out; }
+@keyframes lv-glow { 0%, 20% { color: #000; background: var(--amber); box-shadow: 0 0 10px var(--amber); } 100% { background: transparent; box-shadow: none; } }
+
+/* tick: a small mark beside each changed price, kept until the next update. */
+.lv-tick { position: relative; }
+.lv-tick::before { font-size: 10px; margin-right: 4px; vertical-align: 1px; }
+.lv-tick.lv-up::before { content: "▲"; color: var(--good); }
+.lv-tick.lv-down::before { content: "▼"; color: #e5534b; }
+.lv-tick.lv-up { box-shadow: inset 0 -2px 0 rgba(95, 211, 141, .55); }
+.lv-tick.lv-down { box-shadow: inset 0 -2px 0 rgba(229, 83, 75, .55); }
+
+/* banner: a strip under the header for a few seconds. */
+.live-banner { display: flex; gap: 14px; align-items: center; padding: 5px 12px; background: #0e1a10; border-bottom: 1px solid var(--good); color: var(--text-primary); font-size: 12px; letter-spacing: .03em; }
+.live-banner b { color: var(--good); }
+.live-banner .lb-x { margin-left: auto; background: none; border: 0; color: var(--text-secondary); font: inherit; font-size: 15px; cursor: pointer; line-height: 1; }
+.live-banner.lv-in { animation: lv-in .35s ease-out; }
+@keyframes lv-in { from { transform: translateY(-100%); opacity: 0; } to { transform: none; opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .lv-flash-up, .lv-flash-down, .fresh.lv-glow > span:last-child, .live-banner.lv-in, .live-dot.lv-ping::after { animation-duration: .01s; }
+  .lv-flash-up { box-shadow: inset 0 -2px 0 var(--good); } .lv-flash-down { box-shadow: inset 0 -2px 0 #e5534b; }
+}
