@@ -28,6 +28,22 @@ class Cross(unittest.TestCase):
         self.assertEqual(bulletin.cross_house(px, [(114, "Horde"), (111, "Alliance")]), {})
 
 
+class Index(unittest.TestCase):
+    def test_links_through_a_recording_break(self):
+        end = H(2026, 12, 11, 20)
+        hist, liq = {"0": {}}, {"houses": [114], "items": {}}
+        for i in range(30):   # 30 liquid items; at end-10 every price is recorded 40% higher (a collector change)
+            k = str(i + 1)
+            hist["0"][k] = {"114": {"h": [[h, 100, 100 * (1.4 if h >= end - 10 else 1) * (1.01 if h == end else 1), 50] for h in range(end - 30, end + 1)]}}
+            liq["items"][k] = [[100, 0.9, "s"]]
+        idx = bulletin.index_series(hist, [(114, "Horde")], liq, end, 24)["114"]
+        self.assertAlmostEqual(idx[-2][1], 1.0, places=3)    # flat through the break
+        self.assertAlmostEqual(idx[-1][1], 1.01, places=3)   # a real 1% move still shows
+        hist["0"]["1"]["114"]["h"][-1][2] = 300               # one item tripling is not a break
+        idx = bulletin.index_series(hist, [(114, "Horde")], liq, end, 24)["114"]
+        self.assertGreater(idx[-1][1], 1.04)
+
+
 class Clock(unittest.TestCase):
     def test_central_offset_follows_us_dst(self):
         self.assertEqual(bulletin.central_offset(H(2026, 12, 11, 12) * 3600), -6)

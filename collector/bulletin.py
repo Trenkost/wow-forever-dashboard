@@ -40,6 +40,8 @@ KEEP = 42                       # editions kept: 14 days of three a day
 MAX_LATE = 3                    # hours after its slot an edition may still be written
 ROLLING_HOURS = 6
 CHART_HOURS = 48                # price chart behind each story
+BREAK_MOVE = 1.1     # index: an item "jumped" this hour if its market value moved over 10%
+BREAK_SHARE = 0.35   # and an hour is a recording break when this share of the basket jumped the same way
 SLOTS = [(8, "am", "Morning"), (15, "pm", "Afternoon"), (22, "eve", "Evening")]   # local hour, id, name
 
 MOVER_SOLD = 100
@@ -632,6 +634,11 @@ def index_series(history: dict, houses: list[tuple[int, str]], liq: dict, end: i
     lidx = {h: i for i, h in enumerate((liq or {}).get("houses") or hids)}
     start = end - hours
     acc = {h: [[0.0, 0.0] for _ in range(hours + 1)] for h in hids}
+    # Per hour, how many basket items were scanned at both that hour and the one before, and how many
+    # of those moved over 10% up / down. A hour when a third or more of the basket jumps the same way
+    # is a break in how prices were recorded (a collector change), not trading: the index links
+    # through it (it changes level by 0 that hour) instead of showing a fake market-wide jump.
+    moves = {h: [[0, 0, 0] for _ in range(hours + 1)] for h in hids}
     for shard in history.values():
         for key, entry in shard.items():
             if not key.isdigit():
@@ -652,11 +659,29 @@ def index_series(history: dict, houses: list[tuple[int, str]], liq: dict, end: i
                 last = base
                 for k in range(hours + 1):
                     p = by.get(start + k) or last   # carry the last price over an unscanned hour
+                    if k and start + k in by and last[0] == start + k - 1 and last[2] > 0 and p[2] > 0:
+                        mv = moves[h][k]
+                        mv[0] += 1
+                        mv[1] += p[2] > last[2] * BREAK_MOVE
+                        mv[2] += p[2] * BREAK_MOVE < last[2]
                     last = p
                     if p[2] > 0:
                         acc[h][k][0] += w * _ratio(base[2], p[2])
                         acc[h][k][1] += w
-    return {str(h): [[start + k, round(a / b, 5)] for k, (a, b) in enumerate(acc[h]) if b] for h in hids}
+    out = {}
+    for h in hids:
+        pts, adj, prev = [], 1.0, None
+        for k, (a, b) in enumerate(acc[h]):
+            if not b:
+                continue
+            v = a / b
+            n, up, dn = moves[h][k]
+            if prev is not None and n >= 20 and max(up, dn) >= BREAK_SHARE * n:
+                adj *= prev / v
+            prev = v
+            pts.append([start + k, round(v * adj, 5)])
+        out[str(h)] = pts
+    return out
 
 
 def update(prev: dict | None, hour: int, now: int, build, index=None, patch=None) -> dict:

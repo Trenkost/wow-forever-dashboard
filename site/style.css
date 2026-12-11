@@ -900,7 +900,10 @@ figure.sp-fig { margin: 10px 0 4px; }
   .sp-nav { width: 100%; overflow-x: auto; }
 }
 #nw-pick { max-width: 100%; min-width: 0; }
-@media (max-width: 700px) { label:has(> #nw-pick) { display: flex; gap: 8px; align-items: center; max-width: 100%; } #nw-pick { flex: 1; width: 0; } }
+@media (max-width: 700px) {
+  #view-news .controls > label:has(> #nw-pick) { display: flex; gap: 8px; align-items: center; width: 100%; }
+  #nw-pick { flex: 1 1 0; width: 0; min-width: 0; text-overflow: ellipsis; }
+}
 
 /* ---------- phones: bottom bar and the news front page as a mobile news app ---------- */
 .mbar { display: none; }
@@ -909,11 +912,17 @@ figure.sp-fig { margin: 10px 0 4px; }
 @media (max-width: 700px) {
   body { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
   .tabs .fk { display: none; }
-  .tabs { display: flex; flex-wrap: nowrap; gap: 8px; padding: 6px 10px; }
+  /* Phones: nothing may be wider than the screen, or the browser zooms the whole page out. */
+  html { overflow-x: hidden; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 6px 10px; }
   .tabs label.realm { display: none; }
-  .tabs label { flex: 1; min-width: 0; grid-column: auto; }
-  .tabs label select { max-width: none; min-height: 32px; }
-  .tabs .house-pick { flex: none; }
+  .tabs label { flex: 1 1 150px; min-width: 0; grid-column: auto; }
+  .tabs label select { flex: 1 1 0; width: 0; min-width: 0; max-width: none; min-height: 32px; }
+  .tabs .house-pick { flex: 1 1 170px; min-width: 0; }
+  .house-pick summary { overflow: hidden; text-overflow: ellipsis; }
+  .house-pick summary b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  #view-news > .panel-head { flex-wrap: wrap; gap: 0 8px; font-size: 11px; }
+  #view-news > .panel-head span { white-space: nowrap; }
   .mbar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
     background: #000; border-top: 1px solid var(--border); padding: 4px 0 calc(4px + env(safe-area-inset-bottom)); }
   .mbar > button { all: unset; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; font-size: 10px;
