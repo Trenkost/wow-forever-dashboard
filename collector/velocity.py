@@ -9,8 +9,9 @@ last time-left bucket we saw and its price:
 
   SHORT or MEDIUM left       -> expired (it could have run out; never counted as sold)
   commodity, LONG/VERY_LONG  -> sold if priced at or below the cheapest listing of
-                                that item still up (the house fills cheapest first),
-                                otherwise cancelled
+                                that item still up (the house fills cheapest first)
+                                and within 3x the price at the cheapest 15% of units
+                                in the previous snapshot, otherwise cancelled
   gear, LONG/VERY_LONG       -> cancelled if a cheaper listing of the same item just
                                 appeared (a repost); otherwise sold if priced within
                                 3x the item's median, else cancelled
@@ -40,6 +41,8 @@ ROW_LEN = 7 + N_SELL + N_CUT
 KEEP_DAYS = 8
 MAX_GAP_HOURS = 2                        # only diff snapshots at most this far apart
 GEAR_PRICE_CAP = 3                       # gear "sale" must be within 3x the item median
+FLOOR_SHARE = 0.15                       # commodity "sale" must be within 3x the price at the
+                                         # cheapest 15% of units last hour
 
 # listing state: [item, unit_price, qty, bucket, commodity, first_seen_hour, watch]
 # first_seen_hour = -1 when unknown; watch = 1 while a listing that was the cheapest
@@ -78,6 +81,19 @@ def hist_index(hours: int) -> int:
         if hours <= edge:
             return i
     return len(HIST_EDGES)
+
+
+def _unit_floor(rows: list[tuple[int, int]], share: float = FLOOR_SHARE) -> int:
+    """Price of the unit at the cheapest `share` of units listed: a low price one
+    1-copper troll stack can't drag down, unlike the minimum."""
+    rows = sorted(rows)
+    want = max(1, sum(q for _, q in rows) * share)
+    seen = 0
+    for price, qty in rows:
+        seen += qty
+        if seen >= want:
+            return price
+    return rows[-1][0]
 
 
 def _median(values: list[int]) -> int:
@@ -134,8 +150,11 @@ def diff(prev: dict[int, list] | None, cur: dict[int, list], hour: int) -> tuple
 
     # Prices per item in the previous snapshot, for the price sanity check.
     medians: dict[int, list[int]] = {}
+    units: dict[int, list[tuple[int, int]]] = {}
     for aid, old in prev.items():
         medians.setdefault(old[0], []).append(old[1])
+        units.setdefault(old[0], []).append((old[1], old[2]))
+    floors: dict[int, int] = {}  # computed on first use: only items with a vanished commodity need it
 
     for aid, old in prev.items():
         if aid in cur:
@@ -148,7 +167,13 @@ def diff(prev: dict[int, list] | None, cur: dict[int, list], hour: int) -> tuple
             r[3] += qty                                           # expired
             continue
         if comm and item in kept_min:
-            sold = price <= kept_min[item]
+            # Cheapest survivor first, then a cap: a stack priced far above where the item
+            # traded last hour wasn't bought. Without it, a seller pulling expensive stacks in
+            # the same hour the whole cheap end was reposted counted as a sale (Mote of Magic,
+            # Alliance, Dec 10 2026: 10,668 units "sold" at 25s with the item listed at 5c).
+            if item not in floors:
+                floors[item] = _unit_floor(units[item])
+            sold = price <= kept_min[item] and price <= GEAR_PRICE_CAP * floors[item]
         elif comm:
             # Nothing of this item is left to compare with: treat it like gear, so a lone
             # troll-priced listing that gets pulled isn't counted as a huge sale.

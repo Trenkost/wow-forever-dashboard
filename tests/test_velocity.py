@@ -96,6 +96,17 @@ class Diff(unittest.TestCase):
         self.assertEqual(flows[9][SOLD], 3)
         self.assertEqual(flows[9][CANCELLED], 1)
 
+    def test_pulled_expensive_stack_not_a_sale(self):
+        # The cheap end is reposted under new ids and an expensive stack is pulled in the same
+        # hour, with one dearer stack left up: the pulled stack is far above where the item
+        # traded, so it was cancelled, not bought (Mote of Magic, Dec 10 2026).
+        first = [com(1, 9, 5, 1000), com(2, 9, 6, 1000), com(3, 9, 2560, 1778), com(4, 9, 3000, 200)]
+        second = [com(4, 9, 3000, 200), com(5, 9, 4, 2000)]
+        _, flows = self.run_two(first, second)
+        self.assertEqual(flows[9][SOLD], 2000)          # the 5c and 6c stacks
+        self.assertEqual(flows[9][VALUE], 5 * 1000 + 6 * 1000)
+        self.assertEqual(flows[9][CANCELLED], 1778)
+
     def test_market_totals_and_top_sellers(self):
         m = {}
         flows = {5: [3, 300, 1, 0, 0, 0] + [0] * (v.ROW_LEN - 7), 6: [1, 50, 0, 0, 0, 0] + [0] * (v.ROW_LEN - 7)}
@@ -124,6 +135,18 @@ class Blend(unittest.TestCase):
         # 20 sold at 100 each in the last 7 days (day 90 is too old): half sales, half listings.
         self.assertEqual(stats[5], [80, 110, 130, 40, 4, 120, 100, 20])
         self.assertEqual(stats[6], [10, 12, 12, 3, 1, 12, None, 0])     # no sales: listing value
+
+
+    def test_day_far_above_listing_left_out(self):
+        import collect
+        hist = {i: {} for i in range(collect.SHARDS)}
+        row = lambda day, sold, value: [day, sold, value] + [0] * (v.ROW_LEN - 3)
+        # Day 100: 10,000 units at 25s each (misread); day 101: 500 units at 5c. Listed at 6c.
+        hist[7 % collect.SHARDS]["7"] = {"114": {"v": [row(100, 10000, 25_000_000), row(101, 500, 2500)]}}
+        stats = {7: [5, 6, 6, 9000, 10]}
+        collect.blend_market(stats, hist, 114, 101)
+        self.assertEqual(stats[7][6:8], [5, 500])
+        self.assertEqual(stats[7][1], 5)                # 500/(500+20) of 5c + the rest of 6c
 
 
 class Crafting(unittest.TestCase):

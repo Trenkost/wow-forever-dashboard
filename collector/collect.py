@@ -406,7 +406,9 @@ RULESET_SLUGS = {1: "pvp", 2: "normal", 3: "rp", 15: "rppvp"}
 
 
 def umbral_rows(payload: dict) -> dict[int, list]:
-    """Turn one /items response into {item_id: [name, quality, class, subclass, icon_url]}."""
+    """Turn one /items response into {item_id: [name, quality, class, subclass, icon_url]}.
+    Class and subclass come from the row's numeric "cls" and "sub" (classify.from_ids)."""
+    import classify
     fields = payload.get("fields") or []
     try:
         i_id, i_name = fields.index("id"), fields.index("name")
@@ -415,6 +417,8 @@ def umbral_rows(payload: dict) -> dict[int, list]:
     i_q = fields.index("q") if "q" in fields else None
     i_icon = fields.index("icon") if "icon" in fields else None
     i_en = fields.index("name_en") if "name_en" in fields else None
+    i_cls = fields.index("cls") if "cls" in fields else None
+    i_sub = fields.index("sub") if "sub" in fields else None
     out: dict[int, list] = {}
     rows = payload.get("rows") or payload.get("items") or payload.get("data")
     if not isinstance(rows, list):  # key name not documented: take the first list of rows
@@ -431,7 +435,10 @@ def umbral_rows(payload: dict) -> dict[int, list]:
         q = row[i_q] if i_q is not None else 1
         quality = QUALITY_NAMES[q] if isinstance(q, int) and 0 <= q < len(QUALITY_NAMES) else "COMMON"
         icon = row[i_icon] if i_icon is not None else ""
-        out.setdefault(int(row[i_id]), [name, quality, "", "", ICON_URL.format(icon) if icon else ""])
+        cs = classify.from_ids(row[i_cls], row[i_sub] if i_sub is not None else None) \
+            if i_cls is not None and len(row) > i_cls else None
+        cls, sub = cs or ("", "")
+        out.setdefault(int(row[i_id]), [name, quality, cls, sub, ICON_URL.format(icon) if icon else ""])
     return out
 
 
@@ -546,7 +553,8 @@ OWN_HOURS_ALL = 10 ** 6    # "plenty of our own tracking": seeds unused
 SALES_WEIGHT_UNITS = 20   # units sold in 7 days at which market value is half sales, half listings
 SALES_DAYS = 7
 OWN_PRICE_MIN_SALES = 3   # own sales in a house (7 days) before their average price beats a seed's
-PRICE_SANITY = 3          # a seed's sale price further than 3x from the listing value is ignored
+PRICE_SANITY = 3          # a seed's sale price further than 3x from the listing value is ignored,
+                          # and so is a day of our own sales averaging over 3x the listing value
 
 
 def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: int = OWN_HOURS_ALL) -> None:
@@ -554,7 +562,8 @@ def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: in
 
     listing value = average of the cheapest 15% of listed units (item_stats)
     sale average  = copper paid / units sold over the last 7 days (velocity rows),
-                    i.e. the average sale price weighted by volume sold
+                    i.e. the average sale price weighted by volume sold, leaving out any
+                    day whose average is over PRICE_SANITY (3x) the listing value
     market value  = w * sale average + (1 - w) * listing value, w = sold / (sold + 20)
     So an item with no recent sales keeps its listing value, 20 units sold in a week
     makes it half and half, and 180 sold makes it 90% what buyers actually paid.
@@ -568,7 +577,9 @@ def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: in
         entry = (history[shard_of(item_id)].get(str(item_id)) or {}).get(str(hid)) or {}
         sold = value = 0
         for r in entry.get("v") or []:
-            if r[0] > today - SALES_DAYS:
+            # A day whose average sale is over 3x what is listed now is left out: buyers take
+            # the cheapest first, so it is a misread cancel, or prices that have since collapsed.
+            if r[0] > today - SALES_DAYS and r[1] and not (listing and r[2] > PRICE_SANITY * listing * r[1]):
                 sold += r[1]
                 value += r[2]
         sale_avg = int(round(value / sold)) if sold else None
@@ -965,7 +976,7 @@ def main() -> int:
 
         # Blizzard's Forever item data is missing many items. Fill names and
         # icons for those from Umbral Market's per-house item lists.
-        unnamed = [i for i in seen if str(i) not in items or not items[str(i)][4]]
+        unnamed = [i for i in seen if str(i) not in items or not items[str(i)][4] or not items[str(i)][2]]
         if unnamed and not args.no_fallback:
             try:
                 if umbral_payloads is None:
@@ -974,7 +985,7 @@ def main() -> int:
             except Exception as e:  # a fallback outage must never break the run
                 print(f"Umbral Market name lookup failed: {e}", file=sys.stderr)
                 extra = {}
-            filled = icons = 0
+            filled = icons = classed = 0
             for i in unnamed:
                 info = extra.get(i)
                 if not info:
@@ -983,11 +994,17 @@ def main() -> int:
                     items[str(i)] = info
                     missing.pop(str(i), None)
                     filled += 1
-                elif info[4]:
-                    items[str(i)][4] = info[4]
+                    continue
+                have = items[str(i)]
+                if not have[4] and info[4]:
+                    have[4] = info[4]
                     icons += 1
+                if not have[2] and info[2]:  # category from Umbral's class ids (Forever-only items)
+                    have[2], have[3] = info[2], info[3]
+                    classed += 1
             still = sum(1 for i in seen if str(i) not in items)
-            print(f"Umbral Market fallback: {filled} names and {icons} icons filled; {still} items still unnamed.")
+            print(f"Umbral Market fallback: {filled} names, {icons} icons and {classed} categories filled; "
+                  f"{still} items still unnamed.")
 
         # Category for items named without one (the Umbral fallback): Blizzard's Forever, then Classic Era, item data,
         # then Wowhead's Classic XML (classify.py). A failed item is retried after a week; the try time
