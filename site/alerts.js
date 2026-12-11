@@ -34,7 +34,7 @@ const alDlg = () => document.getElementById("alert-dlg");
 const alFmt = (kind, v) => v == null ? "–" : AL_KINDS[kind].pct ? `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}%` : moneyText(v);
 const alOpText = op => op === "le" ? "at or below" : "at or above";
 function alHouseText(a) {
-  if (a.kind === "pl") return `at ${TR_BASIS_NAME[TR.basis]}, best house shown, after cut`;
+  if (a.kind === "pl") return `at ${TR_BASIS_NAME[TR.basis]}, after cut, sold in: ${trSellName()}`;
   if (!a.house) return "any house shown";
   return trHouseName(a.house);
 }
@@ -48,7 +48,7 @@ function alReadings(a, ledger) {
     const held = ledger.held.find(x => alSame(x.item, a.item));
     const val = held && trValue(held);
     const e = trEach(val);  // same basis as the Portfolio toggle
-    return e ? [{ h: e.h, v: (e.each / (held.cost / held.qty) - 1) * 100 }] : [];
+    return e ? [{ h: e.h, v: (e.value / e.cost - 1) * 100 }] : [];
   }
   const r = trRow(a.item);
   if (!r) return [];
@@ -190,7 +190,7 @@ function renderAlertDlg() {
   let pos = "";
   if (held) {
     const e = trEach(trValue(held)), avg = held.cost / held.qty;
-    pos = `<div class="al-pos">You hold ${held.qty.toLocaleString()} at ${money(Math.round(avg))} avg${e ? ` · worth ${money(Math.round(e.each))} each at ${TR_BASIS_NAME[TR.basis]} in ${esc(e.h.name)} after cut · P/L ${trPct(e.each / avg - 1)}` : ""}</div>`;
+    pos = `<div class="al-pos">You hold ${held.qty.toLocaleString()} at ${money(Math.round(avg))} avg${e ? ` · worth ${money(Math.round(e.each))} each at ${TR_BASIS_NAME[TR.basis]} in ${esc(e.houses.map(x => x.name).join(" and "))} after cut · P/L ${trPct(e.value / e.cost - 1)}` : ""}</div>`;
   }
   const rules = alOf(id).map(a => {
     const st = a.off ? `<span class="dim">Paused</span>` : a.armed === false
