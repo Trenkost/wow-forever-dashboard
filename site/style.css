@@ -219,6 +219,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); cursor: pointer; }  /* click o
 details.table-view { padding: 0 8px 8px; font-size: 12px; }
 details.table-view summary { cursor: pointer; color: var(--amber); text-transform: uppercase; }
 details.table-view .scroll { max-height: 320px; overflow: auto; margin-top: 6px; }
+/* Scrolling tables in the item window: keep the right-aligned last column clear of the scrollbar.
+   The gutter reserves room for classic scrollbars; the padding covers overlay scrollbars
+   (Firefox on Windows 11, macOS, Linux), which take no layout space and draw over the content. */
+.book-scroll, details.table-view .scroll { scrollbar-gutter: stable; padding-right: 12px; }
 .flip { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
 .flip .line { display: flex; justify-content: space-between; gap: 8px; }
 .flip .line > span:first-child { color: var(--text-secondary); text-transform: uppercase; }
