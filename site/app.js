@@ -77,7 +77,7 @@ async function load() {
   }
   initRealm();
   applyMarket();
-  initFilters(); renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket();
+  initFilters(); renderTicker(); renderPrices(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket(); renderTrades();
   // Market-wide heatmap loads on its own so it never delays the prices.
   getJSON("data/heatmap.json").then(hm => { state.heat = hm; renderMarketHeat(); }).catch(() => renderMarketHeat());
   // How long faction gaps last (collector/gap_history.py): a few MB, so it loads after the tables.
@@ -296,7 +296,7 @@ function rerenderAll() {
     const el = document.getElementById(id); if (el) el.innerHTML = "";
   }
   fillHouseFilter(); renderPriceHouses(); onFiltersChanged();
-  renderTicker(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket(); renderMarketHeat();
+  renderTicker(); renderGaps(); renderWatch(); renderMovers(); renderInvest(); renderMarket(); renderMarketHeat(); renderTrades();
   if (state.view === "sectors") renderSectors();
   if (state.view === "craft" || (state.craft && !state.craft.missing)) renderCraft();
   const d = document.getElementById("detail");
@@ -1175,8 +1175,10 @@ function renderGaps() {
       <td>${swatch(g.b)}${esc(g.b.name)}</td><td class="num">${money(g.buy)}</td>
       <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="num">${money(g.sell)}</td>${buyCells(g)}
       <td class="num ${g.perDay > 0 ? "good" : "dim"}" title="${esc(`${money(g.profit).replace(/<[^>]+>/g, "")} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day × ${g.through == null ? "?" : Math.round(g.through * 100) + "%"} sell-through`)}">${g.perDay > 0 ? money(Math.round(g.perDay)) : "–"}${illiquidTag(g)}</td>
-      <td class="num">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g)}${gapHistCells(g)}</tr>`).join("") ||
-    `<tr><td colspan="16" class="dim">${routeHouses(route).length < 2 || !routeHouses(route).some(h => h.name === "Blackwater") ? "Every route goes through Blackwater: turn Blackwater on in Houses above, with Horde or Alliance." : "No profitable gaps right now with these filters."}</td></tr>`;
+      <td class="num">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g)}${gapHistCells(g)}
+      <td class="tr-act">${logBtn({ type: "buy", item: g.r.id, house: g.b.id, qty: g.qty || 1, price: g.qty ? Math.round(g.cost / g.qty) : g.buy, strat: "gap",
+        note: `Sell in ${g.s.name} at ${moneyText(Math.round(g.sell / (1 - g.s.cut)))}` })}</td></tr>`).join("") ||
+    `<tr><td colspan="17" class="dim">${routeHouses(route).length < 2 || !routeHouses(route).some(h => h.name === "Blackwater") ? "Every route goes through Blackwater: turn Blackwater on in Houses above, with Horde or Alliance." : "No profitable gaps right now with these filters."}</td></tr>`;
   // Side panel: most expected profit a day on the Horde route, liquid routes first.
   const side = computeGaps("horde", 5).sort((x, y) => x.illiquid - y.illiquid || y.perDay - x.perDay).slice(0, 8);
   document.getElementById("side-gaps").innerHTML = side.map(g =>
@@ -1264,8 +1266,9 @@ function renderSpreads() {
       <td>${swatch(g.s)}${esc(g.s.name)}</td><td>${spreadKind(g)}</td>
       <td class="num">${money(g.buy)}</td><td class="num" title="${esc(`${moneyText(g.net)} after the ${Math.round(g.s.cut * 100)}% cut`)}">${money(g.sell)}</td>
       <td class="num ${g.perDay > 0 ? "good" : "dim"}" title="${esc(`${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day × ${g.through == null ? "?" : Math.round(g.through * 100) + "%"} sell-through`)}">${g.perDay > 0 ? money(Math.round(g.perDay)) : "–"}${g.illiquid ? ` <span class="call bad" title="${esc(spreadWhy(g))}">Illiquid</span>` : ""}</td>
-      <td class="num">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g)}</tr>`).join("") ||
-    `<tr><td colspan="10" class="dim">No same-house flips with these filters right now.</td></tr>`;
+      <td class="num">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g)}
+      <td class="tr-act">${logBtn({ type: "buy", item: g.r.id, house: g.s.id, qty: 1, price: g.buy, strat: "flip", note: `Relist at ${moneyText(g.sell)}` })}</td></tr>`).join("") ||
+    `<tr><td colspan="11" class="dim">No same-house flips with these filters right now.</td></tr>`;
 }
 
 // ---------- item detail ----------
@@ -1327,7 +1330,7 @@ async function openDetail(id) {
     <div class="detail-head"><a class="wiki-icon" href="${wiki}" target="_blank" rel="noopener noreferrer" title="Open ${esc(r.name)} on Wowhead (WoW Forever database)" aria-label="Open ${esc(r.name)} on Wowhead, WoW Forever database, in a new tab">${r.icon ? `<img src="${esc(r.icon)}" alt="">` : `<span class="noicon"></span>`}</a>
       <div><h2 id="detail-title" class="q-${esc(r.quality)}">${esc(r.name)}${r.combined ? ` <span class="dim all-sfx">· all suffixes</span>` : ""}</h2>
         <div class="meta">${idText}${sub ? " · " + esc(sub) : ""} · ${units.toLocaleString()} units in <span class="market-tag-inline" title="${esc(state.houses.map(houseTitle).join("\n"))}">${esc(marketLabel())}</span> · <a class="wiki-link" href="${wiki}" target="_blank" rel="noopener noreferrer">Wowhead ↗</a></div></div>
-      <span class="detail-star">${starBtn(id, true)}</span></div>
+      <span class="detail-star">${r.combined ? "" : logBtn({ auto: 1, item: id }, "+ Log trade")}${starBtn(id, true)}</span></div>
     ${isVariant(id) ? `<p class="note variant-back">${bonusOf(id) ? "This suffix only." : "Only listings without a suffix."} <a href="#" data-open="${baseOf(id)}">Compare every suffix of ${esc(info?.[0] || "this item")} ›</a></p>`
       : r.combined ? `<p class="note variant-back">Every suffix combined. Prices, search and the side panels list each suffix on its own; pick one below.</p>` : ""}
     <div class="item-tip" id="item-tip" aria-label="In-game tooltip"></div>
@@ -2389,15 +2392,16 @@ function showView(btn) {
   if (btn.dataset.view === "craft") renderCraft();
   if (btn.dataset.view === "flips") renderSpreads();
   if (btn.dataset.view === "sectors") renderSectors();
+  if (btn.dataset.view === "trades") renderTrades();
 }
 tabButtons.forEach(b => b.onclick = () => showView(b));
 document.addEventListener("keydown", e => {
-  // F1–F6 by tab name; W folds or opens the watchlist sidebar.
+  // F1–F7 by tab name; W folds or opens the watchlist sidebar.
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if ((e.key === "w" || e.key === "W") && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.getElementById("detail").open) {
     e.preventDefault(); document.getElementById("watch-toggle").click(); return;
   }
-  const view = { F1: "prices", F2: "flips", F3: "gaps", F4: "craft", F5: "invest", F6: "sectors" }[e.key];
+  const view = { F1: "prices", F2: "flips", F3: "gaps", F4: "craft", F5: "invest", F6: "sectors", F7: "trades" }[e.key];
   const tab = view && [...tabButtons].find(b => b.dataset.view === view);
   if (tab && !document.getElementById("detail").open) { e.preventDefault(); showView(tab); return; }
   if (e.key === "/" && !typing && !document.getElementById("detail").open) {
