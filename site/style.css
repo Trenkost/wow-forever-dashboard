@@ -858,7 +858,9 @@ h3.sp-hl { font-size: 15px; }
 .sp-items a { text-decoration: underline; text-decoration-color: var(--amber); }
 .sp-sub { font-size: 11.5px; margin-top: 2px; }
 .sp-line { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
-.sp-line.mkt { stroke: var(--amber); } .sp-line.low { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; }
+.sp-line.mkt { stroke: var(--amber); }
+.sp-line.mkt.up { stroke: var(--good); } .sp-line.mkt.down { stroke: #ff6b5b; }
+.sp-area.mkt.up { fill: var(--good); } .sp-area.mkt.down { fill: #ff6b5b; } .sp-line.low { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; }
 .sp-area { stroke: none; opacity: .14; } .sp-area.mkt { fill: var(--amber); }
 .sp-line.h-horde { stroke: var(--horde); } .sp-line.h-alliance { stroke: var(--alliance); } .sp-line.h-blackwater { stroke: var(--blackwater); stroke-dasharray: 5 3; }
 .sp-area.h-horde { fill: var(--horde); } .sp-area.h-alliance { fill: var(--alliance); } .sp-area.h-blackwater { fill: var(--blackwater); }
@@ -897,7 +899,8 @@ figure.sp-fig { margin: 10px 0 4px; }
   .sp-tickers { margin-left: 0; }
   .sp-nav { width: 100%; overflow-x: auto; }
 }
-#nw-pick { max-width: 100%; }
+#nw-pick { max-width: 100%; min-width: 0; }
+@media (max-width: 700px) { label:has(> #nw-pick) { display: flex; gap: 8px; align-items: center; max-width: 100%; } #nw-pick { flex: 1; width: 0; } }
 
 /* ---------- phones: bottom bar and the news front page as a mobile news app ---------- */
 .mbar { display: none; }
@@ -956,3 +959,27 @@ figure.sp-fig { margin: 10px 0 4px; }
   .sp-col-st h3.sp-hl { font-size: 16px; }
   .nw-report-h { padding: 14px 14px 4px; }
 }
+
+/* News live charts */
+.live-chart { position: relative; width: 100%; min-height: 120px; }
+.lc-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 4px; font-size: 12px; }
+.lc-read { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.lc-val { font-size: 18px; font-weight: 700; }
+.lc-hv i { display: inline-block; width: 10px; height: 3px; margin-right: 5px; vertical-align: middle; }
+.lc-btns { display: flex; gap: 2px; }
+.lc-btns button { background: none; border: 1px solid var(--border); color: var(--text-secondary); font-size: 11px; padding: 2px 8px; cursor: pointer; }
+.lc-btns button[aria-pressed="true"] { background: var(--amber); color: #000; border-color: var(--amber); }
+.lc-box { position: relative; }
+.lc-svg { display: block; }
+.lc-grid { stroke: #241f10; }
+.lc-base { stroke: #5a4a1a; stroke-dasharray: 2 3; }
+.lc-ax { fill: var(--text-secondary); font-size: 10.5px; font-family: inherit; }
+.lc-line { fill: none; stroke: var(--amber); stroke-width: 2; stroke-linejoin: round; }
+.lc-line.up { stroke: var(--good); } .lc-line.down { stroke: #ff6b5b; }
+.lc-area { fill: var(--amber); opacity: .12; stroke: none; } .lc-area.up { fill: var(--good); } .lc-area.down { fill: #ff6b5b; }
+.lc-low { fill: none; stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; opacity: .75; }
+.lc-xh { stroke: var(--text-primary); stroke-width: 1; stroke-dasharray: 2 2; }
+.lc-dot { fill: var(--text-primary); stroke: #000; stroke-width: 2; }
+.lc-sel { fill: var(--amber); fill-opacity: .15; stroke: var(--amber); stroke-opacity: .5; }
+.live-chart .lc-hit, .live-chart .lc-hit:hover { fill: transparent; cursor: crosshair; touch-action: pan-y; }
+.lc-tip { position: absolute; }

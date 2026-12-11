@@ -16,6 +16,18 @@ def series(start, end, low, mkt, units, low2=None, mkt2=None, units2=None):
     return pts + [[end, low2 or low, mkt2 or mkt, units2 or units]]
 
 
+class Cross(unittest.TestCase):
+    def test_blackwater_premium_and_routes(self):
+        houses = [(114, "Horde"), (117, "Blackwater")]
+        px = {1: {114: (900, 1000, 100), 117: (1150, 1200, 50)},   # Blackwater 20% dearer; 1200 x 0.85 / 900 = +13%
+              2: {114: (1000, 1000, 100)}}                          # Horde only: no comparison
+        c = bulletin.cross_house(px, houses)
+        self.assertEqual(c["premium"], {"114": 0.2})
+        self.assertEqual(c["gaps"][0][:3], [1, 114, 117])
+        self.assertAlmostEqual(c["gaps"][0][5], 0.1333, places=3)
+        self.assertEqual(bulletin.cross_house(px, [(114, "Horde"), (111, "Alliance")]), {})
+
+
 class Clock(unittest.TestCase):
     def test_central_offset_follows_us_dst(self):
         self.assertEqual(bulletin.central_offset(H(2026, 12, 11, 12) * 3600), -6)
@@ -60,6 +72,13 @@ class Edition(unittest.TestCase):
         self.assertNotIn(3, [r[0] for r in self.ed["movers"]["114"]["up"]])
         horde = self.ed["houses"][0]
         self.assertLess(horde["listed"][1], 10_000_000)                 # gold listed ignores items that never sell
+
+    def test_hotfix_items_get_a_move_even_when_thinly_traded(self):
+        hist = {0: {"2": {"114": {"h": series(990, 1007, 2000, 2000, 2, 2000, 2400, 2)}}}}
+        liq = {"houses": [114, 111], "items": {"2": [[0.5, 1.0, "own"], None]}}
+        patch = {"notes": [{"d": "1970-02-11", "text": "Arcane Crystal changed.", "items": [{"id": 2, "dir": -1, "move": None}]}]}
+        ed = bulletin.build_edition(hist, ITEMS, HOUSES, liq, {}, None, patch, 1000, 1007)
+        self.assertEqual(ed["hotfix"][0]["items"][0][:5], [2, -1, 0.2, 114, 0.5])
 
     def test_tokens_link_items(self):
         self.assertTrue(any("[[1|Black Lotus]]" in s for s in self.ed["summary"]))
