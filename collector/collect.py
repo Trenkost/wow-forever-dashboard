@@ -545,6 +545,8 @@ def track_velocity(history: dict, cache: dict, coverage: dict, hid: int, auction
 OWN_HOURS_ALL = 10 ** 6    # "plenty of our own tracking": seeds unused
 SALES_WEIGHT_UNITS = 20   # units sold in 7 days at which market value is half sales, half listings
 SALES_DAYS = 7
+OWN_PRICE_MIN_SALES = 3   # own sales in a house (7 days) before their average price beats a seed's
+PRICE_SANITY = 3          # a seed's sale price further than 3x from the listing value is ignored
 
 
 def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: int = OWN_HOURS_ALL) -> None:
@@ -572,8 +574,19 @@ def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: in
         sale_avg = int(round(value / sold)) if sold else None
         src = None
         sd = sales_seed.effective(entry, own_hours, today)
-        if sd and sd[4] and sd[1] > 0:
-            sold, sale_avg, src = int(round(sd[1] * SALES_DAYS)), sd[4], sd[5]
+        if sd and sd[1] > 0:
+            # The seed gives volume. Its price is TSM's US-wide average (WoWAuctions rows carry
+            # it too), which can be far off this house: Fused Wiring sold for ~2g in Horde while
+            # TSM said 13s. So the price is our own whenever we've seen a few sales here, else
+            # the seed's only if it is within 3x of what is listed now.
+            seed_avg = sd[4]
+            if sold >= OWN_PRICE_MIN_SALES:
+                price = sale_avg
+            elif seed_avg and listing and listing / PRICE_SANITY <= seed_avg <= listing * PRICE_SANITY:
+                price = seed_avg
+            else:
+                price = None
+            sold, sale_avg, src = int(round(sd[1] * SALES_DAYS)), price, sd[5]
         if sale_avg and sold:
             w = sold / (sold + SALES_WEIGHT_UNITS)
             s[1] = int(round(w * sale_avg + (1 - w) * listing))
@@ -618,26 +631,24 @@ def sold_per_day(history: dict, coverage: dict, house_ids: list[int], today: int
     out = {}
     for hid in house_ids:
         hours = own_hours(coverage, hid, today, days)
-        if hours < sales_seed.OWN_MIN_HOURS:
-            seed = seeded_sales(history, hid, today)
-            if seed:
-                out[hid] = {i: sd[1] for i, sd in seed.items()}
-                if sources is not None:
-                    sources[hid] = "seed"
-                continue
-        if hours < 6:
+        # Outside figures (WoWAuctions, this house) only fill in for items they cover;
+        # everything else uses our own snapshots, short as they may be.
+        seed = seeded_sales(history, hid, today) if hours < sales_seed.OWN_MIN_HOURS else {}
+        if hours < 6 and not seed:
             out[hid] = None
             continue
         if sources is not None:
-            sources[hid] = "own"
+            sources[hid] = "seed" if seed else "own"
         per = {}
-        for shard in history.values():
-            for item_id, entry in shard.items():
-                rows = (entry.get(str(hid)) or {}).get("v")
-                if rows:
-                    sold = sum(r[1] for r in rows if r[0] > today - days)
-                    if sold:
-                        per[int(item_id)] = sold * 24 / hours
+        if hours >= 6:
+            for shard in history.values():
+                for item_id, entry in shard.items():
+                    rows = (entry.get(str(hid)) or {}).get("v")
+                    if rows:
+                        sold = sum(r[1] for r in rows if r[0] > today - days)
+                        if sold and ":" not in str(item_id):
+                            per[int(item_id)] = sold * 24 / hours
+        per.update({i: sd[1] for i, sd in seed.items()})
         out[hid] = per
     return out
 
@@ -663,13 +674,22 @@ def retail_launches(args, client_id: str | None, client_secret: str | None) -> d
     return launch_history.build(notes, http_get, key, "us")
 
 
+def own_sale_avg(history: dict, item_id: int, hid: int, today: int) -> int | None:
+    """Average price of our own counted sales of an item in a house over 7 days, given a few."""
+    entry = (history[shard_of(item_id)].get(str(item_id)) or {}).get(str(hid)) or {}
+    rows = [r for r in entry.get("v") or [] if r[0] > today - SALES_DAYS]
+    sold = sum(r[1] for r in rows)
+    return int(round(sum(r[2] for r in rows) / sold)) if sold >= OWN_PRICE_MIN_SALES else None
+
+
 def seed_market(history: dict, hid: int, today: int, n: int = 10) -> dict | None:
     """Gold traded per day in one house from outside sales figures:
     {"value": copper/day, "units": units/day, "top": [[item, copper/day, units/day], ...], "src": {...}}."""
     rows, srcs = [], {}
     for item_id, sd in seeded_sales(history, hid, today).items():
-        if sd[1] and sd[4]:
-            rows.append([item_id, round(sd[1] * sd[4]), round(sd[1], 1)])
+        avg = own_sale_avg(history, item_id, hid, today) or sd[4]  # our own price in this house first
+        if sd[1] and avg:
+            rows.append([item_id, round(sd[1] * avg), round(sd[1], 1)])
             srcs[sd[5]] = srcs.get(sd[5], 0) + 1
     if not rows:
         return None
@@ -801,8 +821,6 @@ def main() -> int:
                     umbral_payloads = umbral_items(args.region, args.ruleset, houses)
                     sales_seed.refresh(history, SHARDS, houses, umbral_payloads, seed_candidates(latest_prev),
                                        args.region, args.ruleset, today, http_get, USER_AGENT, hours_by_house)
-                    n = sales_seed.split_tsm(history, [h for h, _ in houses], today)
-                    print(f"Sales seed: TSM figures split by house for {n} items, from our own sales.")
             except Exception as e:  # an extra: never let it stop the price update
                 print(f"Sales seed failed: {e}", file=sys.stderr)
         stats_by_house = {}
@@ -1118,7 +1136,7 @@ def main() -> int:
         import sales_seed
         for hid in house_ids:
             hrs = own_hours(coverage, hid, today)
-            if hrs < sales_seed.OWN_MIN_HOURS:
+            if hrs < 6:  # WoWAuctions covers few items: only before any tracking of our own
                 est = seed_market(history, hid, today)
                 if est:
                     seeded[str(hid)] = est
