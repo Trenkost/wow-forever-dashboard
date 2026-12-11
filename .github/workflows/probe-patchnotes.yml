@@ -1,0 +1,30 @@
+name: Probe patch notes fetch (temporary)
+on:
+  push:
+    branches: [debug/patchnotes-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: |
+          cd collector && python - <<'PY'
+          import collect, patchnotes as p
+          hdrs = {"User-Agent": p.BROWSER_UA, "Accept": "text/html", "Accept-Language": "en-US"}
+          for url in [p.FEED_URL, p.ARTICLE_BASE + p.HOTFIX_ARTICLE,
+                      p.ARTICLE_BASE + "/en-us/article/24315281/wow-forever-hotfixes-december-10-2026"]:
+              try:
+                  body, h = collect.http_get(url, hdrs, retries=1, timeout=60)
+                  t = body.decode("utf-8", "replace")
+                  print(url, len(t), h.get("Content-Type"), h.get("Server"), "blog" in t, t.count("/en-us/article/"))
+                  print("  arts:", p.find_articles(t)[:5])
+                  a = p.parse_article(t)
+                  print("  notes:", len(a["notes"]), a["title"][:60])
+                  print("  head:", t[:300].replace("\n", " "))
+              except Exception as e:
+                  print(url, "ERR", repr(e))
+          PY
