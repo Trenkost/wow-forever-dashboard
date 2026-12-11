@@ -547,7 +547,7 @@ const METRIC_NAMES = ["Lowest buyout", "Market value", "Median"];
 const hg = (h, first, cls = "num") => `class="${cls} hg${first ? " hg0" : ""}" style="--hc:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"`;
 const velText = v => v >= 100 ? Math.round(v).toLocaleString() : v >= 1 ? v.toFixed(1) : v > 0 ? v.toFixed(2) : "0";
 function soldPerDay(r, h) { return (r.base ? null : liqOf(r, h)?.[0]) ?? null; }
-let HSORT = null;  // the sort priceHeader marks: state.sort for Prices, state.watchSort for the watchlist
+let HSORT = null;  // the sort priceHeader marks: state.sort for Prices, or another sort passed in
 const sortMark = key => (HSORT || state.sort).key === key ? ((HSORT || state.sort).dir > 0 ? " ▲" : " ▼") : "";
 const ariaSort = key => (HSORT || state.sort).key === key ? ` aria-sort="${(HSORT || state.sort).dir > 0 ? "ascending" : "descending"}"` : "";
 function priceHeader(sort = state.sort) {
@@ -720,20 +720,31 @@ function renderPrices() {
   more.hidden = rows.length <= state.shown;
   more.textContent = `Show more (${(rows.length - state.shown).toLocaleString()} left)`;
 }
+// Watchlist: a sidebar on the left that folds to a strip (W toggles it; the choice is saved).
+// One price per item: the cheapest of the houses shown, in the Price setting, with that house's 24h change.
 function renderWatch() {
   const table = document.getElementById("watch-table");
-  state.watchSort ||= { key: "name", dir: 1 };
-  table.tHead.innerHTML = priceHeader(state.watchSort);
-  const rows = sortRows(state.rows.filter(r => state.watch.has(r.id)), state.watchSort);
-  table.tBodies[0].innerHTML = rows.map(priceRow).join("") ||
-    `<tr><td colspan="${3 + priceHouses().length * PRICE_COLS}" class="dim">Star items in the Prices tab to track them here.</td></tr>`;
-  document.getElementById("side-watch-count").textContent = `${rows.length} items`;
-  document.getElementById("side-watch").innerHTML = rows.slice(0, 12).map(r => {
-    const i = r.per.findIndex(Boolean);
-    const p = r.per[i];
-    return `<div class="mini" data-open="${r.id}"><span class="name q-${esc(r.quality)}">${esc(r.name)}</span><span class="val">${sparkSvg(r, 64, 16)} ${p ? money(p[state.metric]) : "–"} ${chgText(r.chg[i])}</span></div>`;
-  }).join("") || `<div class="empty">Star items (☆) to pin them here.</div>`;
+  const rows = state.rows.filter(r => state.watch.has(r.id)).sort((a, b) => a.name.localeCompare(b.name));
+  document.getElementById("watch-count").textContent = rows.length ? String(rows.length) : "";
+  table.tHead.innerHTML = `<tr><th></th><th>Item</th><th class="num" title="${esc(state.metric === 1 ? MV_NOTE : METRIC_NAMES[state.metric] + " per unit")}">${esc(METRIC_NAMES[state.metric])}</th><th class="num" title="Change in the last 24 hours, in that house">24h <span class="delta">Δ</span></th></tr>`;
+  table.tBodies[0].innerHTML = rows.map(r => {
+    const hs = priceHouses().filter(h => r.per[h.idx]);
+    const h = hs.sort((a, b) => r.per[a.idx][state.metric] - r.per[b.idx][state.metric])[0];
+    const p = h && r.per[h.idx], c = h ? r.chg[h.idx] : null;
+    return `<tr data-id="${r.id}"><td>${starBtn(r.id)}</td><td>${itemCell(r)}</td>
+      <td class="num" data-v="${p ? p[state.metric] : ""}" title="${p ? esc(`${h.name}: ${priceTitle(p)}`) : ""}">${p ? `${money(p[state.metric])}<span class="low-sub">${state.metric !== 0 ? `low ${money(p[0])} · ` : ""}${esc(h.name[0])}</span>` : `<span class="dim">–</span>`}</td>
+      <td class="num" data-v="${c ?? ""}">${chgText(c)}</td></tr>`;
+  }).join("");
+  table.hidden = !rows.length;
 }
+function setWatchOpen(open) {
+  document.getElementById("watch-side").classList.toggle("closed", !open);
+  document.getElementById("watch-toggle").setAttribute("aria-expanded", open);
+  localStorage.setItem("watchOpen", open ? "1" : "0");
+}
+document.getElementById("watch-toggle").onclick = () => setWatchOpen(document.getElementById("watch-side").classList.contains("closed"));
+// Phones start folded (it sits above the table there) unless opened before.
+setWatchOpen(localStorage.getItem("watchOpen") ? localStorage.getItem("watchOpen") === "1" : !window.matchMedia?.("(max-width: 700px)").matches);
 
 // ---------- investment considerations ----------
 const CALLS = {
@@ -2158,7 +2169,6 @@ function showView(btn) {
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== `view-${btn.dataset.view}`);
   // The side panels (flips, movers, heat, gold traded, watchlist) belong to Prices; other tabs get the full width.
   document.querySelector(".col-side").hidden = btn.dataset.view !== "prices";
-  if (btn.dataset.view === "watch") renderWatch();
   if (btn.dataset.view === "invest") renderInvest();
   if (btn.dataset.view === "craft") renderCraft();
   if (btn.dataset.view === "flips") renderSpreads();
@@ -2166,10 +2176,12 @@ function showView(btn) {
 }
 tabButtons.forEach(b => b.onclick = () => showView(b));
 document.addEventListener("keydown", e => {
-  // F1–F6 by tab name; the Watchlist sits leftmost with W as its key.
+  // F1–F6 by tab name; W folds or opens the watchlist sidebar.
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
-  const view = { F1: "prices", F2: "flips", F3: "gaps", F4: "craft", F5: "invest", F6: "sectors" }[e.key]
-    || ((e.key === "w" || e.key === "W") && !typing && !e.ctrlKey && !e.metaKey && !e.altKey ? "watch" : null);
+  if ((e.key === "w" || e.key === "W") && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.getElementById("detail").open) {
+    e.preventDefault(); document.getElementById("watch-toggle").click(); return;
+  }
+  const view = { F1: "prices", F2: "flips", F3: "gaps", F4: "craft", F5: "invest", F6: "sectors" }[e.key];
   const tab = view && [...tabButtons].find(b => b.dataset.view === view);
   if (tab && !document.getElementById("detail").open) { e.preventDefault(); showView(tab); return; }
   if (e.key === "/" && !typing && !document.getElementById("detail").open) {
@@ -2334,12 +2346,6 @@ document.addEventListener("click", e => {
     return;
   }
   const th = e.target.closest("th[data-sort]");
-  if (th && th.closest("#watch-table")) {
-    const key = th.dataset.sort, cur = state.watchSort || {};
-    state.watchSort = { key, dir: cur.key === key ? -cur.dir : (key === "name" ? 1 : -1) };
-    renderWatch();
-    return;
-  }
   if (th) {
     const key = th.dataset.sort;
     state.sort = { key, dir: state.sort.key === key ? -state.sort.dir : (key === "name" ? 1 : -1) };
@@ -2374,7 +2380,7 @@ document.getElementById("house-menu").addEventListener("change", e => {
 // clicking a header: again to reverse, an arrow shows which way. The sort sticks when the table
 // redraws (new hour, house change), by table and column name.
 const TSORT = new Map();
-const OWN_SORT = "#price-table, #watch-table, #gap-table, #sec-table";
+const OWN_SORT = "#price-table, #gap-table, #sec-table";
 function tableKey(t) {
   const host = t.id || t.closest("[id]")?.id || "";
   return `${host}|${t.className}`;

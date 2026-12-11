@@ -79,7 +79,7 @@ select, input[type="number"] {
 
 /* ---------- layout ---------- */
 main { display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 12px 16px; }
-.col-main { flex: 999 1 720px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.col-main { flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .col-side { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .col-side[hidden] { display: none; }
 .view[hidden] { display: none; }
@@ -393,7 +393,7 @@ label[title], .panel-head[title] { cursor: help; }
   .top > .houses { display: none; }                        /* region and ruleset sit in the Market picker */
   .ticker { font-size: 11px; padding: 5px 0; }
 
-  .tabs { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 6px 8px; }
+  .tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; padding: 6px 8px; }
   .tabs .fk { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
     min-height: 44px; padding: 2px; font-size: 9.5px; line-height: 1.1; text-align: center; }
   .tabs .fk b { margin: 0; font-size: 11px; }
@@ -523,7 +523,7 @@ label[title], .panel-head[title] { cursor: help; }
 .house-menu .fk { justify-self: start; padding: 8px 12px; }
 .house-menu p { margin: 4px 2px 0; font-size: 11px; white-space: normal; }
 @media (max-width: 700px) {
-  .tabs .house-pick { grid-column: span 7; margin: 0; }
+  .tabs .house-pick { grid-column: span 6; margin: 0; }
   .house-pick summary { display: flex; justify-content: space-between; min-height: 36px; align-items: center; }
   .house-menu { left: 0; right: 0; }
 }
@@ -539,3 +539,38 @@ label[title], .panel-head[title] { cursor: help; }
 .legend .low-key { width: 18px; height: 0; border: 0; border-top: 2px solid var(--text-secondary); opacity: .6; }
 .grid thead th.tsort { cursor: pointer; }
 .grid thead th .sort-mark { white-space: nowrap; }
+
+/* Watchlist sidebar (left): open, or folded to a strip */
+.col-watch { flex: 0 0 330px; min-width: 0; align-self: flex-start; position: sticky; top: 10px; max-height: calc(100vh - 20px);
+  display: flex; flex-direction: column; border: 1px solid var(--border); background: var(--surface-1); }
+.watch-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 8px; border: 0; background: var(--amber); color: #000;
+  font: inherit; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; cursor: pointer; text-align: left; }
+.watch-toggle .wt-count { font-weight: 400; }
+.watch-toggle .wt-arrow { margin-left: auto; }
+.watch-toggle .wt-arrow::before { content: "◂"; }
+.watch-body { overflow: auto; min-height: 0; }
+#watch-table td, #watch-table th { padding-left: 6px; padding-right: 6px; }
+#watch-table .low-sub { display: block; font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
+.col-watch .note { margin: 6px 8px 8px; font-size: 11px; }
+.col-watch.closed { flex-basis: 30px; }
+.col-watch.closed .watch-body { display: none; }
+.col-watch.closed .watch-toggle { flex-direction: column; height: 100%; min-height: 180px; padding: 8px 0; gap: 10px; }
+.col-watch.closed .watch-toggle .wt-label { writing-mode: vertical-rl; transform: rotate(180deg); }
+.col-watch.closed .watch-toggle .wt-arrow { margin: 0; }
+.col-watch.closed .watch-toggle .wt-arrow::before { content: "▸"; }
+@media (max-width: 700px) {
+  .col-watch, .col-watch.closed { flex: 1 1 100%; position: static; max-height: none; }
+  .col-watch .watch-body { max-height: 50vh; }
+  .col-watch.closed .watch-toggle { flex-direction: row; min-height: 36px; padding: 4px 10px; }
+  .col-watch.closed .watch-toggle .wt-label { writing-mode: horizontal-tb; transform: none; }
+  .watch-toggle { min-height: 36px; }
+  .watch-toggle .wt-arrow::before { content: "▴"; }
+  .col-watch.closed .watch-toggle .wt-arrow::before { content: "▾"; }
+}
+#watch-table { width: 100%; table-layout: fixed; }
+#watch-table th:nth-child(1) { width: 26px; }
+#watch-table th:nth-child(3) { width: 128px; }
+#watch-table th:nth-child(4) { width: 58px; }
+#watch-table td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#watch-table td:nth-child(1) { padding-left: 4px; padding-right: 0; }
+@media (max-width: 700px) { .col-watch.closed .watch-toggle .wt-arrow { margin-left: auto; } }

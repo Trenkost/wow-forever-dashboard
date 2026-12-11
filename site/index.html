@@ -25,7 +25,6 @@
   <div class="ticker" id="ticker" aria-label="Top sectors by gold traded, with their biggest 24-hour movers"></div>
 
   <nav class="tabs" role="tablist" aria-label="Views">
-    <button class="fk" role="tab" data-view="watch" aria-selected="false" title="Watchlist (W)"><b>★</b>Watchlist</button>
     <button class="fk" role="tab" data-view="prices" aria-selected="true"><b>F1</b>Prices</button>
     <button class="fk" role="tab" data-view="flips" aria-selected="false"><b>F2</b>Flips</button>
     <button class="fk" role="tab" data-view="gaps" aria-selected="false"><b>F3</b>Faction gaps</button>
@@ -45,6 +44,15 @@
   </nav>
 
   <main>
+    <aside class="col-watch" id="watch-side">
+      <button type="button" class="watch-toggle" id="watch-toggle" aria-expanded="true" aria-controls="watch-body" title="Show or hide the watchlist (W)">
+        <b aria-hidden="true">★</b><span class="wt-label">Watchlist</span><span id="watch-count" class="wt-count"></span><span class="wt-arrow" aria-hidden="true"></span>
+      </button>
+      <div class="watch-body" id="watch-body">
+        <div class="scroll"><table class="grid" id="watch-table"><thead></thead><tbody></tbody></table></div>
+        <p class="note">Star items (☆) anywhere to add them. Saved in this browser. Price is the cheapest of the houses shown (H, A or B after it).</p>
+      </div>
+    </aside>
     <div class="col-main">
       <section id="view-prices" class="view panel">
         <h2 class="panel-head">Prices · <span id="price-scope">all houses</span> <span id="price-count"></span></h2>
@@ -218,15 +226,6 @@
         <div class="sec-tip" id="sec-tip" role="tooltip"></div>
       </section>
 
-      <section id="view-watch" class="view panel" hidden>
-        <h2 class="panel-head">Watchlist <span>saved in this browser</span></h2>
-        <div class="scroll">
-          <table class="grid" id="watch-table">
-            <thead></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </section>
 
     </div>
 
@@ -253,10 +252,6 @@
         <h2 class="panel-head">Price heat · market
           <label class="head-select"><span class="sr-only">House</span><select id="heat-market-house"></select></label></h2>
         <div id="side-heat"></div>
-      </section>
-      <section class="panel">
-        <h2 class="panel-head">Watchlist <span id="side-watch-count"></span></h2>
-        <div id="side-watch"></div>
       </section>
     </aside>
   </main>
