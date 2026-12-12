@@ -59,6 +59,12 @@ SWING_MIN = 0.15
 # hours, at least SALES_MIN units sold, at least SALES_PACE of the item's usual pace for those hours,
 # and, when listings shrank, sales account for at least SALES_GONE of the units that left.
 SALES_MIN = 5
+# Stories are ranked by how big the move is times how much the market matters: gold traded a day
+# (units sold a day x the lower of the two market values). WEIGHT_REF gold a day counts 1x; the weight
+# grows with the square root, so 100x the gold traded is 10x the weight, within WEIGHT_MIN..WEIGHT_MAX.
+WEIGHT_REF = 1000 * 10000       # 1,000 gold a day, in copper
+WEIGHT_MIN, WEIGHT_MAX = 0.1, 4.0
+SUPPLY_CAP = 4                  # a supply story's size: listings x(1 + this) at most, before the weight
 SALES_PACE = 0.25
 SALES_GONE = 0.5
 SALES_COVER = 0.5               # with fewer than half the window's hours scanned, sales can't be judged
@@ -141,6 +147,23 @@ def liq_cell(liq: dict, item: str, idx: int) -> tuple[float, float]:
 
 def _ratio(a: float, b: float) -> float:
     return min(CLIP, max(1 / CLIP, b / a))
+
+
+def _weight(gold_day: float) -> float:
+    """How much a market matters, from the copper it trades a day (see WEIGHT_REF)."""
+    return min(WEIGHT_MAX, max(WEIGHT_MIN, (max(gold_day, 0) / WEIGHT_REF) ** 0.5))
+
+
+def mover_score(r: list) -> float:
+    """A mover row [id, start mkt, end mkt, change, sold a day, ...]: the move weighted by gold traded a day."""
+    return abs(r[3]) * 2 * _weight(r[4] * min(r[1], r[2]))
+
+
+def supply_score(r: list) -> float:
+    """A supply row [id, house, units at start, at end, gold change, sold a day, market]."""
+    ratio = r[3] / max(r[2], 1)
+    size = min(SUPPLY_CAP, max(ratio, 1 / max(ratio, 0.01)) - 1)
+    return size * _weight((r[5] if len(r) > 5 else 0) * (r[6] if len(r) > 6 else 0))
 
 
 def _chg(a: float, b: float) -> float:
@@ -248,7 +271,7 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
                     # Listings shrinking is a story only when buyers took them; more listings need no check.
                     ok, ws, gone = sales_ok(e, h, sold, a[3], b[3]) if du < 0 else (True, 0, 0)
                     if ok:
-                        supply.append([int(key), h, a[3], b[3], int(du * b[2])])
+                        supply.append([int(key), h, a[3], b[3], int(du * b[2]), round(sold), min(a[2], b[2])])
                     else:
                         held.append(["supply", int(key), h, round(du / max(a[3], 1), 4), ws, gone])
 
@@ -284,10 +307,10 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
     mv_out = {}
     for h in hids:
         rows = movers[h]
-        mv_out[str(h)] = {"up": sorted([r for r in rows if r[3] > 0], key=lambda r: -r[3])[:TOP],
-                          "down": sorted([r for r in rows if r[3] < 0], key=lambda r: r[3])[:TOP]}
+        mv_out[str(h)] = {"up": sorted([r for r in rows if r[3] > 0], key=lambda r: -mover_score(r))[:TOP],
+                          "down": sorted([r for r in rows if r[3] < 0], key=lambda r: -mover_score(r))[:TOP]}
     swings.sort(key=lambda r: -abs(r[4]))
-    supply.sort(key=lambda r: -abs(r[4]))
+    supply.sort(key=lambda r: -supply_score(r))
 
     dip_new, dip_open = [], []
     for h in hids:
@@ -460,7 +483,7 @@ def write_up(ed: dict, items: dict, hname: dict, say: Phraser) -> tuple[str, lis
 
     stories = []   # (score, kind, headline, item, house)
     movers = [(r, int(h)) for h, m in ed["movers"].items() for r in m["up"] + m["down"]]
-    movers.sort(key=lambda x: -abs(x[0][3]))
+    movers.sort(key=lambda x: -mover_score(x[0]))
     told = set()
     for r, h in movers[:4]:
         if r[0] in told:
@@ -468,18 +491,17 @@ def write_up(ed: dict, items: dict, hname: dict, say: Phraser) -> tuple[str, lis
         told.add(r[0])
         up = r[3] > 0
         kind = ("rise_big" if r[3] >= 0.5 else "rise") if up else ("fall_big" if r[3] <= -0.4 else "fall")
-        stories.append((abs(r[3]) * 2, "rise" if up else "fall",
+        stories.append((mover_score(r), "rise" if up else "fall",
                         say(kind, str(r[0]), n=nm(r[0]), p=_pct(abs(r[3]), False), h=hname[h]), r[0], h))
-    best_up = max((x for x in movers if x[0][3] > 0), key=lambda x: x[0][3], default=None)
-    best_dn = min((x for x in movers if x[0][3] < 0), key=lambda x: x[0][3], default=None)
+    best_up = max((x for x in movers if x[0][3] > 0), key=lambda x: mover_score(x[0]), default=None)
+    best_dn = max((x for x in movers if x[0][3] < 0), key=lambda x: mover_score(x[0]), default=None)
     for pick, kind in ((best_up, "riser"), (best_dn, "faller")):
         if pick:
             r, h = pick
             lines.append(say(kind, t2=_tok(r[0], items), h=hname[h], a=gold_text(r[1]), b=gold_text(r[2]),
                              p=_pct(r[3]), q=_pct(r[3], False).lstrip("-")))
     for i, r in enumerate(ed["supply"][:2]):
-        ratio = r[3] / max(r[2], 1)
-        stories.append(((max(ratio, 1 / max(ratio, 0.01)) - 1) * (1 if i == 0 else 0.6), "supply",
+        stories.append((supply_score(r) * (1 if i == 0 else 0.6), "supply",
                         say("supply_up" if r[3] > r[2] else "supply_down", str(r[0]), n=nm(r[0]),
                             t=_times(r[2], r[3]), h=hname[r[1]]), r[0], r[1]))
         if i == 0:
@@ -563,12 +585,11 @@ def house_stories(ed: dict, h: int, items: dict, hname: dict, say: Phraser, n: i
     for r in m["up"][:2] + m["down"][:2]:
         up = r[3] > 0
         kind = ("rise_big" if r[3] >= 0.5 else "rise") if up else ("fall_big" if r[3] <= -0.4 else "fall")
-        out.append((abs(r[3]) * 2, "rise" if up else "fall",
+        out.append((mover_score(r), "rise" if up else "fall",
                     say(kind, f"{h}:{r[0]}", n=nm(r[0]), p=_pct(abs(r[3]), False), h=hname[h]), r[0]))
     sup = [r for r in ed["supply"] if r[1] == h][:1]
     for r in sup:
-        ratio = r[3] / max(r[2], 1)
-        out.append((max(ratio, 1 / max(ratio, 0.01)) - 1, "supply", say("supply_up" if r[3] > r[2] else "supply_down",
+        out.append((supply_score(r), "supply", say("supply_up" if r[3] > r[2] else "supply_down",
                     f"{h}:{r[0]}", n=nm(r[0]), t=_times(r[2], r[3]), h=hname[h]), r[0]))
     dips = [r for r in ed["dips"]["new"] if r[1] == h]
     if len(dips) > 1:

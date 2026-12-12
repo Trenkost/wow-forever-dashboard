@@ -44,6 +44,16 @@ class Index(unittest.TestCase):
         self.assertGreater(idx[-1][1], 1.04)
 
 
+class Ranking(unittest.TestCase):
+    def test_busy_markets_outrank_thin_big_moves(self):
+        thin = [1, 1000, 2000, 1.0, 100]          # +100%, 100 sold a day at 10s: 10g a day
+        busy = [2, 50000, 62500, 0.25, 3000]      # +25%, 3,000 a day at 5g: 15,000g a day
+        self.assertGreater(bulletin.mover_score(busy), bulletin.mover_score(thin))
+        small = [1, 114, 100, 500, 40000, 10, 1000]       # listings 5x, 1g a day
+        big = [2, 114, 1000, 2000, 5000000, 3000, 50000]  # listings 2x, 15,000g a day
+        self.assertGreater(bulletin.supply_score(big), bulletin.supply_score(small))
+
+
 class Clock(unittest.TestCase):
     def test_central_offset_follows_us_dst(self):
         self.assertEqual(bulletin.central_offset(H(2026, 12, 11, 12) * 3600), -6)
