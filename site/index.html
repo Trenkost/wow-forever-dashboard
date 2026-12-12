@@ -246,7 +246,7 @@
       <section id="view-sectors" class="view panel" hidden>
         <h2 class="panel-head">Sector map · market value listed <span>categories as sectors, items as constituents</span></h2>
         <div class="controls">
-          <label>Colour <select id="sec-period"><option value="7d">7-day change</option><option value="24h">24-hour change</option></select></label>
+          <label>Colour <select id="sec-period"><option value="7d">7-day change</option><option value="24h">24-hour change</option><option value="1h">1-hour change</option></select></label>
           <label>Size <select id="sec-size"><option value="cap">Market value listed</option><option value="vol">Gold traded a day</option></select></label>
           <span class="sec-legend" aria-hidden="true"><i style="background:#b3262d"></i><i style="background:#6b2a2c"></i><i style="background:#2a2a2a"></i><i style="background:#1f6b45"></i><i style="background:#1f9d5b"></i> −6% … +6%</span>
         </div>
@@ -257,7 +257,7 @@
           </div>
           <div class="sec-map"><svg id="sec-svg" role="img" aria-label="Treemap of item categories"></svg></div>
         </div>
-        <p class="note">Tiles are item categories sized by market value of listings (market value × units listed), or by gold traded a day (units sold a day × market value); colour is the 24h change, weighted by market value. Click a category on the map to see its subcategories, a subcategory to see its items, and an item to open it. The list starts with the categories: click one to open its subcategories, a subcategory to open its items, and an item to open its window. Category rows add up their items (the change is weighted by market value, sell-through by units sold); hover a row to outline it on the map, click a header to sort. Sold a day and sell-through are 7-day averages from hourly scans. Large groups show their 40 biggest items, the rest as "Other".</p>
+        <p class="note">Tiles are item categories sized by market value of listings (market value × units listed), or by gold traded a day (units sold a day × market value); colour is the change over the window picked in Colour (1 hour, 24 hours or 7 days), weighted by market value; the list shows all three. The 1-hour change compares the latest scan with the one before it. Click a category on the map to see its subcategories, a subcategory to see its items, and an item to open it. The list starts with the categories: click one to open its subcategories, a subcategory to open its items, and an item to open its window. Category rows add up their items (the change is weighted by market value, sell-through by units sold); hover a row to outline it on the map, click a header to sort. Sold a day and sell-through are 7-day averages from hourly scans. Large groups show their 40 biggest items, the rest as "Other".</p>
         <div class="sec-tip" id="sec-tip" role="tooltip"></div>
       </section>
 
