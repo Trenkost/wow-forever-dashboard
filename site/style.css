@@ -507,14 +507,14 @@ label[title], .panel-head[title] { cursor: help; }
 /* Sector map (F6): list at left, treemap at right */
 .sec-legend { display: inline-flex; align-items: center; gap: 4px; color: var(--text-secondary); }
 .sec-legend i { display: block; width: 20px; height: 10px; }
-/* The list needs ~820px for all its columns, so it sits beside the map only when both fit;
+/* The list needs ~950px for all its columns, so it sits beside the map only when both fit;
    otherwise the map goes on top at full width and the list below it. */
 #view-sectors { container-type: inline-size; }
 .sec-wrap { display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--border); }
 .sec-map { order: -1; height: min(62vh, 620px); min-height: 360px; border-bottom: 1px solid var(--border); }
 .sec-list { display: flex; flex-direction: column; overflow: hidden; max-height: 75vh; }
 .sec-list .scroll { flex: 1; overflow: auto; }
-@container (min-width: 1360px) {
+@container (min-width: 1500px) {
   .sec-wrap { grid-template-columns: auto minmax(420px, 1fr); height: 72vh; min-height: 480px; }
   .sec-list { max-height: none; border-right: 1px solid var(--border); }
   .sec-map { order: 0; height: auto; min-height: 0; border-bottom: 0; }
@@ -537,6 +537,9 @@ label[title], .panel-head[title] { cursor: help; }
 .sec-tip { position: fixed; pointer-events: none; background: #000; border: 1px solid var(--amber); padding: 8px 10px; font-size: 12px; z-index: 20; display: none; max-width: 280px; }
 .sec-tip b { color: var(--amber); display: block; margin-bottom: 4px; text-transform: uppercase; }
 .sec-tip div { display: flex; justify-content: space-between; gap: 14px; }
+.sec-tip div.on span { color: var(--amber); }
+#sec-table td.sec-on { background: rgba(255, 176, 0, .05); }
+#sec-table th.sec-on { text-decoration: underline; text-underline-offset: 3px; }
 /* Phones: names stay put while the numbers scroll sideways */
 @media (max-width: 900px) {
   .sec-map { height: 60vh; min-height: 300px; }
