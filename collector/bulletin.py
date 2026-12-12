@@ -70,6 +70,10 @@ WEIGHT_MIN, WEIGHT_MAX = 0.1, 4.0
 HOT_BASE = 6.0
 HOT_FADE = 0.6
 HOT_STORIES = 2
+HOUSE_STORIES = 8               # stories per house (its first is the house's lead)
+TOP_STORIES = 12                # Top: each house's lead plus the strongest of the rest, so a house filter
+                                # still leaves several
+GAP_SCORE = 0.2                 # a Blackwater cross-house route story, ranked like a small move
 SUPPLY_CAP = 4                  # a supply story's size: listings x(1 + this) at most, before the weight
 SALES_PACE = 0.25
 SALES_GONE = 0.5
@@ -373,9 +377,18 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
     say = say or Phraser(f"{start}-{end}", end)
     ed["headline"], ed["summary"] = write_up(ed, items, hname, say)
     ed["cross"] = cross_house(now_px, houses)
-    ed["house_stories"] = {str(h): house_stories(ed, h, items, hname, say) for h in hids}
+    hs = {str(h): house_stories(ed, h, items, hname, say, supply) for h in hids}
+    top = top_stories(hs, ed.pop("_extra"))
+    ed["house_stories"] = {k: [st for _, st in v] for k, v in hs.items()}
+    ed["stories"] = [st for _, st in top]
+    if top and top[0][0] >= 0.1:
+        ed["headline"] = top[0][1][1]
     # Each story's price chart: [[hour, lowest buyout, market value], ...] over the CHART_HOURS to the end.
+    done = set()   # Top shares its story lists with the house sections: chart each once
     for st in ed["stories"] + [st for v in ed["house_stories"].values() for st in v]:
+        if id(st) in done:
+            continue
+        done.add(id(st))
         iid, h = st[2], st[3]
         if iid is None:
             continue
@@ -559,6 +572,7 @@ def write_up(ed: dict, items: dict, hname: dict, say: Phraser) -> tuple[str, lis
     else:
         ed["dek"] = "Too little history for this window yet."
     ed["stories"] = [[k, t, i, h] for _, k, t, i, h in stories[:6]]
+    ed["_extra"] = [(sc, [k, t, i, h]) for sc, k, t, i, h in stories if k in ("hotfix", "sector")]
     ed["tone"] = say.tone
     if stories and stories[0][0] >= 0.1:
         return stories[0][2], lines
@@ -598,20 +612,21 @@ def cross_house(now_px: dict, houses: list[tuple[int, str]]) -> dict:
     return {"premium": prem, "gaps": gaps[:6]}
 
 
-def house_stories(ed: dict, h: int, items: dict, hname: dict, say: Phraser, n: int = 5) -> list:
-    """Up to n stories for one house, strongest first, like ed["stories"], all about that house: its
-    biggest movers both ways, its largest supply shift and its new dips. Blackwater, the neutral house
-    the other two trade through, also gets its best routes to and from Horde and Alliance."""
+def house_stories(ed: dict, h: int, items: dict, hname: dict, say: Phraser, supply: list | None = None,
+                  n: int = HOUSE_STORIES) -> list:
+    """Up to n stories for one house, strongest first, as (score, [kind, headline, item, house]), all
+    about that house: its biggest movers both ways, its largest supply shifts and its new dips, ranked
+    like Top (move x gold traded a day). The first is the house's lead story. Blackwater, the neutral
+    house the other two trade through, also gets its best routes to and from Horde and Alliance."""
     nm = lambda i: (items.get(str(i)) or [f"Item {i}"])[0]
     m = ed["movers"].get(str(h)) or {"up": [], "down": []}
     out = []   # (score, kind, headline, item)
-    for r in m["up"][:2] + m["down"][:2]:
+    for r in m["up"][:4] + m["down"][:4]:
         up = r[3] > 0
         kind = ("rise_big" if r[3] >= 0.5 else "rise") if up else ("fall_big" if r[3] <= -0.4 else "fall")
         out.append((mover_score(r), "rise" if up else "fall",
                     say(kind, f"{h}:{r[0]}", n=nm(r[0]), p=_pct(abs(r[3]), False), h=hname[h]), r[0]))
-    sup = [r for r in ed["supply"] if r[1] == h][:1]
-    for r in sup:
+    for r in [r for r in (supply if supply is not None else ed["supply"]) if r[1] == h][:3]:
         out.append((supply_score(r), "supply", say("supply_up" if r[3] > r[2] else "supply_down",
                     f"{h}:{r[0]}", n=nm(r[0]), t=_times(r[2], r[3]), h=hname[h]), r[0]))
     dips = [r for r in ed["dips"]["new"] if r[1] == h]
@@ -621,7 +636,7 @@ def house_stories(ed: dict, h: int, items: dict, hname: dict, say: Phraser, n: i
     for sc, k, t, i in sorted(out, key=lambda x: -x[0]):
         if i not in seen:
             seen.add(i)
-            res.append([k, t, i, h])
+            res.append((sc, [k, t, i, h]))
     if hname[h] != NEUTRAL:
         return res[:n]
     cross = []
@@ -629,9 +644,23 @@ def house_stories(ed: dict, h: int, items: dict, hname: dict, say: Phraser, n: i
         if g[0] in seen or len(cross) >= 2:
             continue
         seen.add(g[0])
-        cross.append(["gap", say("gap", f"{g[0]}:{g[1]}", n=nm(g[0]), a=hname[g[1]], b=hname[g[2]], p=_pct(g[5], False)),
-                      g[0], g[2]])
+        cross.append((GAP_SCORE, ["gap", say("gap", f"{g[0]}:{g[1]}", n=nm(g[0]), a=hname[g[1]], b=hname[g[2]], p=_pct(g[5], False)),
+                      g[0], g[2]]))
     return res[:n - len(cross)] + cross
+
+
+def top_stories(house: dict, extra: list, n: int = TOP_STORIES) -> list:
+    """Top: every house's lead story, then the strongest of all the houses' stories and the edition-wide
+    ones (hotfixes, sectors), as (score, story), strongest first, one story per item and house."""
+    pool = [x for v in house.values() for x in v] + list(extra)
+    pick, seen = [], set()
+    for x in [v[0] for v in house.values() if v] + sorted(pool, key=lambda x: -x[0]):
+        key = (x[1][2], x[1][3]) if x[1][2] is not None else (x[1][1],)
+        if key in seen or len(pick) >= n:
+            continue
+        seen.add(key)
+        pick.append(x)
+    return sorted(pick, key=lambda x: -x[0])
 
 
 PATCH_KEEP = 30                 # patch-note articles kept (newest notes that name items)

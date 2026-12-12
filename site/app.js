@@ -379,6 +379,24 @@ const splashRail = (list, house = true) => list.map(st => `<div class="sp-story"
 // Phones: the stories beside the lead become a row of swipeable cards (the rail is hidden there).
 const splashCards = list => list.length ? `<div class="sp-carousel" role="list">${list.map(st => `<a href="#" role="listitem" class="sp-card" ${st[2] != null ? `data-open="${st[2]}"` : `data-goto="report"`}>
     ${splashKicker(st)}<span class="sp-card-hl">${esc(st[1])}</span>${splashIcon(st[2], "sp-card-icon")}</a>`).join("")}</div>` : "";
+// Top stories for the houses shown: the edition's ranked stories, and when the house filter leaves
+// fewer than SPLASH_TOP (say, an edition led by another house's moves), the shown houses' own
+// stories, strongest first, taking turns between houses, one story per item.
+const SPLASH_TOP = 6;
+function splashTop(ed) {
+  const out = (ed.stories || []).filter(st => st[3] == null || nwShown(st[3]));
+  const seen = new Set(out.map(st => st[2]).filter(i => i != null));
+  const lists = (ed.houses || []).filter(h => nwShown(h.id)).map(h => [...(ed.house_stories?.[h.id] || [])]);
+  while (out.length < SPLASH_TOP && lists.some(l => l.length)) {
+    for (const l of lists) {
+      const st = l.shift();
+      if (!st || out.length >= SPLASH_TOP || (st[2] != null && seen.has(st[2]))) continue;
+      seen.add(st[2]);
+      out.push(st);
+    }
+  }
+  return out;
+}
 const splashAgo = ed => ed?.at ? `<span class="sp-ago">${esc(timeAgo(ed.at))} · ${esc(ed.id === "rolling" ? "last 6 hours" : `${ed.name} edition`)}</span>` : "";
 function splashLead(st, ed, nb, fallback, house = true) {
   const chart = st?.[4]?.length > 1
@@ -552,7 +570,7 @@ function renderSplash(ed) {
   if (sec !== "top" && sec !== "patch" && !houses.some(h => String(h.id) === sec)) sec = "top";
   el.hidden = false;
   el.className = "splash";
-  const stories = (ed.stories || []).filter(st => st[3] == null || nwShown(st[3]));
+  const stories = splashTop(ed);
   const tools = `<span class="sp-tools"><a href="#" data-goto="report">Full report ↓</a></span>`;
   const when = `${esc(ed.id === "rolling" ? "Last 6 hours" : `${ed.name} edition`)} · ${new Date(ed.end * 3600000).toLocaleString(undefined, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
   const nav = `<nav class="sp-nav" aria-label="Briefing sections">${[["top", "Top"], ...houses.map(h => [String(h.id), h.name]), ["patch", "Patch notes"]].map(([k, n]) =>
