@@ -211,7 +211,8 @@ const nwItem = id => {
 const nwPct = (x, d = 1) => x == null ? "–" : `<span class="chg ${x > 0.0005 ? "up" : x < -0.0005 ? "down" : ""}">${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x * 100).toFixed(Math.abs(x) >= 0.1 ? 0 : d)}%</span>`;
 const nwHouse = id => state.allHouses?.find(h => h.id === +id);
 const nwHouseName = id => { const h = nwHouse(id); return h ? `${swatch(h)}${esc(h.name)}` : esc(id); };
-const nwShown = id => !state.houses || state.houses.some(h => h.id === +id);
+// News always covers every house, whatever the Houses picker shows on the other tabs.
+const nwShown = () => true;
 const nwText = s => esc(s).replace(/\[\[(\d+)\|([^\]]*)\]\]/g, (m, id) => nwItem(id));
 function nwGold(c) {
   if (c == null) return "–";
