@@ -53,6 +53,15 @@ LIQ_UNITS = 3                   # units listed at both times
 DIP_SOLD = 50
 DIP_THROUGH = 0.5
 SWING_MIN = 0.15
+# Price and supply stories must be backed by sales in the window, not by listings expiring or being
+# pulled (a cheap listing that times out lifts the lowest price with nobody buying). Units sold in the
+# window come from the hourly sales rows ("s", velocity.py). A story is kept when, over the scanned
+# hours, at least SALES_MIN units sold, at least SALES_PACE of the item's usual pace for those hours,
+# and, when listings shrank, sales account for at least SALES_GONE of the units that left.
+SALES_MIN = 5
+SALES_PACE = 0.25
+SALES_GONE = 0.5
+SALES_COVER = 0.5               # with fewer than half the window's hours scanned, sales can't be judged
 SUPPLY_MIN_RATIO = 0.25
 SUPPLY_MIN_UNITS = 20
 CLIP = 5.0
@@ -160,6 +169,19 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
     hot_px: dict[int, list] = {}       # hotfix items, every house: [house, market at start, at end, sold a day]
     now_px: dict[int, dict] = {}       # liquid items at the end: {item: {house: (lowest, market, sold a day)}}
 
+    scanned = {h: sum(1 for r in (vhours or {}).get(str(h)) or [] if start < r[0] <= end) for h in hids}
+    held = []   # stories dropped as not sales-driven: [kind, item, house, change, sold in window, units gone]
+
+    def sales_ok(e, h, sold_day, a_units, b_units):
+        """(ok, units sold in the window, units that left the listings)."""
+        ws = sum(r[1] for r in e.get("s") or [] if start < r[0] <= end)
+        gone = max(0, a_units - b_units)
+        if scanned[h] < SALES_COVER * (end - start):
+            return True, ws, gone        # too few scans to tell: don't hold the story back
+        pace = sold_day * scanned[h] / 24
+        ok = ws >= SALES_MIN and ws >= SALES_PACE * pace and (gone == 0 or ws >= SALES_GONE * gone)
+        return ok, ws, gone
+
     for shard in history.values():
         for key, entry in shard.items():
             if not key.isdigit():
@@ -211,14 +233,24 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
                     im[1] += w
                 if sold >= MOVER_SOLD and a[3] >= MOVER_UNITS and b[3] >= MOVER_UNITS \
                         and a[2] >= MOVER_MIN and b[2] >= MOVER_MIN and 1 / CLIP <= b[2] / a[2] <= CLIP:
-                    movers[h].append([int(key), a[2], b[2], _chg(a[2], b[2]), round(sold)])
-                    if a[1] >= MOVER_MIN and b[1] >= MOVER_MIN and abs(b[1] / a[1] - 1) >= SWING_MIN \
-                            and 1 / CLIP <= b[1] / a[1] <= CLIP:
-                        swings.append([int(key), h, a[1], b[1], _chg(a[1], b[1])])
+                    ok, ws, gone = sales_ok(e, h, sold, a[3], b[3])
+                    if not ok:
+                        if abs(b[2] / a[2] - 1) >= 0.1:   # only moves big enough to have made a story
+                            held.append(["price", int(key), h, _chg(a[2], b[2]), ws, gone])
+                    else:
+                        movers[h].append([int(key), a[2], b[2], _chg(a[2], b[2]), round(sold), ws])
+                        if a[1] >= MOVER_MIN and b[1] >= MOVER_MIN and abs(b[1] / a[1] - 1) >= SWING_MIN \
+                                and 1 / CLIP <= b[1] / a[1] <= CLIP:
+                            swings.append([int(key), h, a[1], b[1], _chg(a[1], b[1])])
                 du = b[3] - a[3]
                 if sold >= 1 and abs(du) >= SUPPLY_MIN_UNITS and abs(du) >= SUPPLY_MIN_RATIO * max(a[3], 1) \
                         and 1 / CLIP <= b[2] / a[2] <= CLIP:
-                    supply.append([int(key), h, a[3], b[3], int(du * b[2])])
+                    # Listings shrinking is a story only when buyers took them; more listings need no check.
+                    ok, ws, gone = sales_ok(e, h, sold, a[3], b[3]) if du < 0 else (True, 0, 0)
+                    if ok:
+                        supply.append([int(key), h, a[3], b[3], int(du * b[2])])
+                    else:
+                        held.append(["supply", int(key), h, round(du / max(a[3], 1), 4), ws, gone])
 
     # Gold traded: vhours [hour, units sold, copper] cover the hour before each key.
     def traded(h, lo, hi):
@@ -290,7 +322,9 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
     ed = {"start": start, "end": end, "houses": house_out, "sectors": {"up": sec_up, "down": sec_dn},
           "movers": mv_out, "swings": swings[:8], "supply": supply[:8],
           "dips": {"new": dip_new[:8], "open": dip_open[:8], "n_new": len(dip_new), "n_open": len(dip_open)},
-          "hotfix": hot}
+          "hotfix": hot,
+          # biggest moves left out because sales didn't drive them (expired or pulled listings)
+          "held": [r for k in ("price", "supply") for r in sorted((x for x in held if x[0] == k), key=lambda r: -abs(r[3]))[:5]]}
     say = say or Phraser(f"{start}-{end}", end)
     ed["headline"], ed["summary"] = write_up(ed, items, hname, say)
     ed["cross"] = cross_house(now_px, houses)

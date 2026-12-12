@@ -96,6 +96,23 @@ class Edition(unittest.TestCase):
         ed = bulletin.build_edition(hist, ITEMS, HOUSES, liq, {}, None, patch, 1000, 1007)
         self.assertEqual(ed["hotfix"][0]["items"][0][:5], [2, -1, 0.2, 114, 0.5])
 
+    def test_stories_need_sales_not_expiries(self):
+        vh = {"114": [[h, 10, 1000] for h in range(1001, 1008)]}           # every hour of the window scanned
+        hist = {0: {
+            "1": {"114": {"h": series(990, 1007, 900, 1000, 400, 1200, 1300, 380), "s": [[1003, 30], [1005, 20]]}},
+            "2": {"114": {"h": series(990, 1007, 900, 1000, 400, 1200, 1300, 380)}},          # same rise, nothing sold
+            "4": {"114": {"h": series(990, 1007, 900, 1000, 400, 900, 1000, 40), "s": [[1004, 10]]}},   # 360 gone, 10 sold
+        }}
+        liq = {"houses": [114, 111], "items": {k: [[150, 0.8, "own"], None] for k in ("1", "2", "4")}}
+        ed = bulletin.build_edition(hist, ITEMS, HOUSES, liq, vh, None, None, 1000, 1007)
+        self.assertEqual([r[0] for r in ed["movers"]["114"]["up"]], [1])
+        self.assertEqual(ed["movers"]["114"]["up"][0][5], 50)                 # units sold in the window
+        self.assertNotIn(4, [r[0] for r in ed["supply"]])
+        self.assertEqual(sorted((r[0], r[1]) for r in ed["held"]), [("price", 2), ("supply", 4)])
+        # with too few hours scanned, sales can't be judged and nothing is held back
+        ed = bulletin.build_edition(hist, ITEMS, HOUSES, liq, {"114": vh["114"][:2]}, None, None, 1000, 1007)
+        self.assertEqual(sorted(r[0] for r in ed["movers"]["114"]["up"]), [1, 2])
+
     def test_tokens_link_items(self):
         self.assertTrue(any("[[1|Black Lotus]]" in s for s in self.ed["summary"]))
 
