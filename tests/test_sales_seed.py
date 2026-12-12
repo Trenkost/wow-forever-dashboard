@@ -93,12 +93,12 @@ class Effective(unittest.TestCase):
 class Consumers(unittest.TestCase):
     def test_blend_market_uses_seed_then_own(self):
         h = empty_history(12360)
-        h[12360 % collect.SHARDS]["12360"]["114"] = {"sd": [TODAY, 10, 0.7, 0.3, 200, "wa"]}
+        h[12360 % collect.SHARDS]["12360"]["114"] = {"sd": [TODAY, 10, 0.7, 0.3, 50, "wa"]}
         stats = {12360: [90, 100, 100, 5, 2]}
         collect.blend_market(stats, h, 114, TODAY, own_hours=10)
-        # 70 sold in 7 days: weight 70/90 on the 200 sale average.
-        self.assertEqual(stats[12360][5:], [100, 200, 70, "wa"])
-        self.assertEqual(stats[12360][1], round(70 / 90 * 200 + 20 / 90 * 100))
+        # 70 sold in 7 days: weight 70/90 on the 50 sale average.
+        self.assertEqual(stats[12360][5:], [100, 50, 70, "wa"])
+        self.assertEqual(stats[12360][1], round(70 / 90 * 50 + 20 / 90 * 100))
         stats = {12360: [90, 100, 100, 5, 2]}
         collect.blend_market(stats, h, 114, TODAY, own_hours=100)
         self.assertEqual(stats[12360][5:], [100, None, 0])

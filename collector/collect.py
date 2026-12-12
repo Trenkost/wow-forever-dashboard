@@ -581,9 +581,15 @@ def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: in
     sale average  = copper paid / units sold over the last 7 days (velocity rows),
                     i.e. the average sale price weighted by volume sold, leaving out any
                     day whose average is over PRICE_SANITY (3x) the listing value
-    market value  = w * sale average + (1 - w) * listing value, w = sold / (sold + 20)
+    market value  = w * sale average + (1 - w) * listing value, w = sold / (sold + 20),
+                    capped at the listing value
     So an item with fewer than 3 sales in 7 days keeps its listing value, 20 units sold
     in a week makes it half and half, and 180 sold makes it 90% what buyers actually paid.
+    The cap: buyers take the cheapest listings first, so once the price has fallen nobody
+    pays last week's average any more. Without it a falling item kept a stale, higher market
+    value for days (Deviate Scale, Horde, Dec 12 2026: listed from 92c, cheapest 15% at 1.09s,
+    7-day sales averaging 1.66s, mostly from Dec 10-11 at 1.6-2.6s, so market value 1.66s).
+    Sales still pull it down when listings sit above what buyers pay.
     Each stats row becomes [min, market, median, units, listings, listing_value, sale_avg, sold_7d]
     plus a 9th field, the source of the sales part ("wa" or "tsm"), while the house has too
     little of our own tracking and an outside seed stands in (sales_seed.py).
@@ -619,7 +625,7 @@ def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: in
         # odd sales (a cheap stack bought out, a misread gear listing) shouldn't move it.
         if sale_avg and sold and (src or sold >= OWN_PRICE_MIN_SALES):
             w = sold / (sold + SALES_WEIGHT_UNITS)
-            s[1] = int(round(w * sale_avg + (1 - w) * listing))
+            s[1] = min(listing, int(round(w * sale_avg + (1 - w) * listing)))
         s[5:] = [listing, sale_avg, sold] + ([src] if src else [])
 
 
