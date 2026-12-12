@@ -53,6 +53,15 @@ class Ranking(unittest.TestCase):
         old = bulletin.hotfix_score({**note, "d": "2026-12-10"}, end)
         self.assertLess(old, fresh)
 
+    def test_top_has_every_house_lead_then_the_strongest(self):
+        st = lambda k, i, h: [k, f"{k} {i}", i, h]
+        house = {"114": [(9.0, st("rise", 1, 114)), (8.0, st("fall", 2, 114)), (7.0, st("rise", 3, 114))],
+                 "111": [(0.5, st("rise", 4, 111))]}                      # a quiet house still gets its lead in
+        extra = [(6.0, st("hotfix", 5, None))]
+        top = bulletin.top_stories(house, extra, n=4)
+        self.assertEqual([x[1][2] for x in top], [1, 2, 3, 4])           # the quiet house's lead is kept
+        self.assertEqual([x[1][2] for x in bulletin.top_stories(house, extra, n=5)], [1, 2, 3, 5, 4])
+
     def test_busy_markets_outrank_thin_big_moves(self):
         thin = [1, 1000, 2000, 1.0, 100]          # +100%, 100 sold a day at 10s: 10g a day
         busy = [2, 50000, 62500, 0.25, 3000]      # +25%, 3,000 a day at 5g: 15,000g a day
