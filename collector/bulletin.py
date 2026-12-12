@@ -383,7 +383,7 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
     ed["stories"] = [st for _, st in top]
     if top and top[0][0] >= 0.1:
         ed["headline"] = top[0][1][1]
-    # Each story's price chart: [[hour, lowest buyout, market value], ...] over the CHART_HOURS to the end.
+    # Each story's price chart: [[hour, lowest buyout, market value, units listed], ...] over the CHART_HOURS to the end.
     done = set()   # Top shares its story lists with the house sections: chart each once
     for st in ed["stories"] + [st for v in ed["house_stories"].values() for st in v]:
         if id(st) in done:
@@ -396,7 +396,7 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
             h = max(hids, key=lambda x: liq_cell(liq, str(iid), lidx.get(x, 99))[0])
             st[3] = h
         e = (history.get(int(iid) % len(history) if history else 0) or {}).get(str(iid), {}).get(str(h)) or {}
-        st.append([[p[0], p[1], p[2]] for p in e.get("h") or [] if end - CHART_HOURS <= p[0] <= end])
+        st.append([[p[0], p[1], p[2], p[3]] for p in e.get("h") or [] if end - CHART_HOURS <= p[0] <= end])
     return ed
 
 

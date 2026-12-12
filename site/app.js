@@ -321,7 +321,7 @@ document.getElementById("nw-pick")?.addEventListener("change", e => { state.news
 // (bulletin.json "index": gold-weighted market value of liquid items over the last 24 hours).
 const SPLASH_KINDS = { rise: "Movers", fall: "Movers", supply: "Supply", dips: "Bargains", sector: "Sectors", hotfix: "Hotfixes", gap: "Cross-house" };
 // A line chart of [[x, y], ...] series as SVG. series: [{pts, cls, area}]; w/h in px.
-function splashChart(series, w, h, { pad = 2, axis = false, mark = null } = {}) {
+function splashChart(series, w, h, { pad = 2, axis = false, mark = null, bars = null } = {}) {
   const all = series.flatMap(s => s.pts).filter(p => p[1] != null);
   if (all.length < 2) return `<svg class="sp-chart empty" viewBox="0 0 ${w} ${h}" width="100%" height="${h}"></svg>`;
   const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
@@ -329,7 +329,11 @@ function splashChart(series, w, h, { pad = 2, axis = false, mark = null } = {}) 
   const base = h - pad - (axis ? 12 : 0);
   const X = x => pad + (x1 === x0 ? 0 : (x - x0) / (x1 - x0)) * (w - 2 * pad);
   const Y = y => base - (y1 === y0 ? 0.5 : (y - y0) / (y1 - y0)) * (base - pad);
-  const body = series.map(s => {
+  // Units listed as bars along the bottom third (supply stories), on their own scale.
+  const bmax = bars?.length ? Math.max(1, ...bars.map(b => b[1] || 0)) : 0;
+  const bw = bars?.length ? Math.max(1, (w - 2 * pad) / bars.length * 0.7) : 0;
+  const barSvg = bmax ? bars.map(b => { const bh = (b[1] || 0) / bmax * (base - pad) * 0.4; return `<rect class="sp-bar" x="${(X(b[0]) - bw / 2).toFixed(1)}" y="${(base - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}"/>`; }).join("") : "";
+  const body = barSvg + series.map(s => {
     const pts = s.pts.filter(p => p[1] != null);
     if (pts.length < 2) return "";
     const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
@@ -351,7 +355,8 @@ function spDir(pts) {
 // Sparklines: market value coloured by direction (green up, red down, gold flat), lowest buyout dashed.
 const splashStoryChart = (st, w, h, opts) => {
   const mkt = (st[4] || []).map(p => [p[0], p[2]]);
-  return splashChart([{ pts: (st[4] || []).map(p => [p[0], p[1]]), cls: "low" }, { pts: mkt, cls: `mkt ${spDir(mkt)}`, area: true }], w, h, opts);
+  const bars = st[0] === "supply" ? (st[4] || []).filter(p => p[3] != null).map(p => [p[0], p[3]]) : null;
+  return splashChart([{ pts: (st[4] || []).map(p => [p[0], p[1]]), cls: "low" }, { pts: mkt, cls: `mkt ${spDir(mkt)}`, area: !bars }], w, h, { ...opts, bars });
 };
 const splashHouseChart = (nb, hid, w, h, opts) => {
   const hh = nwHouse(hid);
@@ -401,7 +406,7 @@ function splashTop(ed) {
 const splashAgo = ed => ed?.at ? `<span class="sp-ago">${esc(timeAgo(ed.at))} · ${esc(ed.id === "rolling" ? "last 6 hours" : `${ed.name} edition`)}</span>` : "";
 function splashLead(st, ed, nb, fallback, house = true) {
   const chart = st?.[4]?.length > 1
-    ? `${liveChart({ kind: "item", id: st[2], house: st[3], pts: st[4], range: "48h" })}<figcaption>${esc(state.items[st[2]]?.[0] || "")}, ${esc(nwHouse(st[3])?.name || "")}: market value (solid) and lowest buyout (dashed). Hover for prices, drag to zoom, double-click to reset.</figcaption>`
+    ? `${liveChart({ kind: "item", id: st[2], house: st[3], pts: st[4], range: "48h", bars: st[0] === "supply" })}<figcaption>${esc(state.items[st[2]]?.[0] || "")}, ${esc(nwHouse(st[3])?.name || "")}: market value (solid) and lowest buyout (dashed)${st[0] === "supply" ? ", units listed (bars)" : ""}. Hover for prices, drag to zoom, double-click to reset.</figcaption>`
     : fallback;
   return `<div class="sp-lead-txt">${splashAgo(ed)}${st ? splashKicker(st, house) + splashHead(st, "h2") : `<h2 class="sp-hl">${esc(ed.headline)}</h2>`}</div>
     <figure class="sp-fig">${chart}</figure>`;
@@ -431,11 +436,11 @@ async function liveSeries(spec) {
     return spec.houses.map(hid => ({ hid, name: nwHouse(hid)?.name || hid, color: HOUSE_STYLE[nwHouse(hid)?.name]?.color,
       pts: (state.news?.index?.[hid] || []).map(p => [p[0], 100 * p[1], null]) }));
   }
-  let pts = (spec.pts || []).map(p => [p[0], p[2], p[1]]);
+  let pts = (spec.pts || []).map(p => [p[0], p[2], p[1], p[3]]);
   const hours = LIVE_RANGES.find(r => r[0] === spec.range)?.[1];
   if (!spec.daily && hours > 48) {
     const e = (await priceHistory(spec.id))?.[spec.house];
-    if (e?.h?.length) pts = e.h.map(p => [p[0], p[2], p[1]]);
+    if (e?.h?.length) pts = e.h.map(p => [p[0], p[2], p[1], p[3]]);
   }
   if (!spec.daily && hours) { const end = Math.max(...pts.map(p => p[0])); pts = pts.filter(p => p[0] > end - hours); }
   return [{ hid: spec.house, name: nwHouse(spec.house)?.name || "", pts }];
@@ -443,7 +448,10 @@ async function liveSeries(spec) {
 async function drawLive(el) {
   const spec = state.liveCharts?.[+el.dataset.live];
   if (!spec) return;
-  const W = Math.max(240, Math.round(el.clientWidth)), H = W < 500 ? 190 : 230;
+  // Supply stories add a bar chart of units listed under the price lines (its own scale).
+  const bars = spec.bars && (spec.pts || []).some(p => p[3] != null);
+  const BH = bars ? (el.clientWidth < 500 ? 44 : 56) : 0;
+  const W = Math.max(240, Math.round(el.clientWidth)), H = (W < 500 ? 190 : 230) + (bars ? BH + 8 : 0);
   el.dataset.w = W;
   const series = await liveSeries(spec);
   if (!el.isConnected) return;
@@ -460,7 +468,8 @@ async function drawLive(el) {
   const pad = (y1 - y0) * 0.08; y0 -= pad; y1 += pad;
   const m = { l: 6, r: spec.kind === "index" ? 46 : 52, t: 8, b: 20 };
   const X = t => m.l + (t1 === t0 ? 0 : (t - t0) / (t1 - t0)) * (W - m.l - m.r);
-  const Y = v => H - m.b - (v - y0) / (y1 - y0) * (H - m.t - m.b);
+  const PB = H - m.b - (bars ? BH + 8 : 0);   // bottom of the price lines
+  const Y = v => PB - (v - y0) / (y1 - y0) * (PB - m.t);
   const fmtV = v => spec.kind === "index" ? v.toFixed(2) : v >= 1e6 ? `${(v / 1e4).toFixed(0)}g` : v >= 1e4 ? `${(v / 1e4).toFixed(v >= 1e5 ? 1 : 2)}g` : v >= 100 ? `${(v / 100).toFixed(1)}s` : `${Math.round(v)}c`;
   const main = vis[0].pts.map(p => [p[0], p[1]]);
   const dir = spDir(main);
@@ -471,10 +480,17 @@ async function drawLive(el) {
   svg += ticks.map(v => `<line class="lc-grid" x1="${m.l}" x2="${W - m.r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text class="lc-ax" x="${W - m.r + 6}" y="${(Y(v) + 3).toFixed(1)}">${esc(fmtV(v))}</text>`).join("");
   svg += [t0, (t0 + t1) / 2, t1].map((t, i) => `<text class="lc-ax" x="${X(t).toFixed(1)}" y="${H - 5}" text-anchor="${["start", "middle", "end"][i]}">${esc(fmtT(t))}</text>`).join("");
   if (spec.mark != null && spec.mark >= t0 && spec.mark <= t1) svg += `<line class="sp-mark" x1="${X(spec.mark)}" x2="${X(spec.mark)}" y1="${m.t}" y2="${H - m.b}"/><text class="lc-ax sp-mark-t" x="${X(spec.mark) + 4}" y="${m.t + 10}">◆ note</text>`;
+  if (bars) {
+    const up = vis[0].pts.filter(p => p[3] != null), umax = Math.max(1, ...up.map(p => p[3]));
+    const bw = Math.max(1, (W - m.l - m.r) / Math.max(up.length, 1) * 0.7), yb = H - m.b;
+    svg += `<line class="lc-grid" x1="${m.l}" x2="${W - m.r}" y1="${yb - BH}" y2="${yb - BH}"/>`;
+    svg += up.map(p => { const h = p[3] / umax * BH; return `<rect class="lc-bar" x="${(X(p[0]) - bw / 2).toFixed(1)}" y="${(yb - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}"/>`; }).join("");
+    svg += `<text class="lc-ax" x="${W - m.r + 6}" y="${yb - BH + 9}">${esc(umax >= 1e4 ? `${(umax / 1e3).toFixed(0)}k` : umax.toLocaleString())}</text><text class="lc-ax" x="${W - m.r + 6}" y="${yb - BH + 21}">listed</text>`;
+  }
   if (spec.kind === "item") {
     const d = path(vis[0].pts, 1), lo = path(vis[0].pts, 2);
     const ok = vis[0].pts.filter(p => p[1] > 0);
-    svg += `<path class="lc-area ${dir}" d="${d}L${X(ok.at(-1)[0]).toFixed(1)},${H - m.b}L${X(ok[0][0]).toFixed(1)},${H - m.b}Z"/>`;
+    svg += `<path class="lc-area ${dir}" d="${d}L${X(ok.at(-1)[0]).toFixed(1)},${PB}L${X(ok[0][0]).toFixed(1)},${PB}Z"/>`;
     svg += `<path class="lc-low" d="${lo}"/><path class="lc-line ${dir}" d="${d}"/>`;
   } else {
     svg += `<line class="lc-base" x1="${m.l}" x2="${W - m.r}" y1="${Y(100)}" y2="${Y(100)}"/>`;
@@ -506,7 +522,7 @@ async function drawLive(el) {
       if (!p) continue;
       dd += `<circle cx="${X(t)}" cy="${Y(p[1])}" r="4" class="lc-dot" ${s.color ? `style="fill:${s.color}"` : ""}/>`;
       rows += spec.kind === "item"
-        ? `<div class="row"><span>${moneyText(p[1])}</span>${p[2] ? `<span class="dim">low ${moneyText(p[2])}</span>` : ""}</div>`
+        ? `<div class="row"><span>${moneyText(p[1])}</span>${p[2] ? `<span class="dim">low ${moneyText(p[2])}</span>` : ""}</div>${bars && p[3] != null ? `<div class="row"><span class="dim">${p[3].toLocaleString()} listed</span></div>` : ""}`
         : `<div class="row"><i style="background:${s.color}"></i><span>${esc(s.name)} ${p[1].toFixed(2)}</span></div>`;
     }
     dots.innerHTML = dd;
