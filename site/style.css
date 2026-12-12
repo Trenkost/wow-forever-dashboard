@@ -147,7 +147,8 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; font-siz
 .movers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .movers > div:first-child { border-right: 1px solid var(--border); }
 .movers .sub { padding: 4px 8px; color: var(--text-secondary); font-size: 11px; text-transform: uppercase; }
-.movers .mini { flex-direction: column; align-items: flex-start; gap: 0; }
+.movers .mini { flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; }
+.movers .mini .name { max-width: 100%; }  /* a long name ellipsizes instead of widening the page */
 .head-select select { min-height: 22px; padding: 0 4px; font-size: 11px; background: #000; color: var(--amber); border: 0; }
 .empty { padding: 10px 8px; color: var(--text-secondary); font-size: 12px; }
 
@@ -451,6 +452,10 @@ label[title], .panel-head[title] { cursor: help; }
   .filters summary { min-height: 36px; display: flex; align-items: center; }
   .filters .frow label, .controls label { flex-wrap: wrap; }
   .controls { padding: 6px 8px; gap: 6px; }
+  .controls label { max-width: 100%; min-width: 0; }
+  .controls select { max-width: 100%; min-width: 0; }
+  .mini { flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
+  .mini .val { margin-left: auto; }
   select, input[type="number"], .filters input { min-height: 36px; font-size: 16px; }
 
   /* Tables: every column stays; the item column is pinned while the rest scrolls sideways */
@@ -481,17 +486,21 @@ label[title], .panel-head[title] { cursor: help; }
   /* Item window: full screen, panels stacked */
   .detail-star { order: 3; width: 100%; }
   .star.star-big { width: 100%; }
-  dialog#detail { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; }
+  dialog#detail { inset: 0; width: 100%; max-width: 100%; height: 100%; max-height: 100%; margin: 0; border: 0; overflow-x: hidden; }
   .detail-body { padding: 8px; }
   .detail-head { gap: 8px; flex-wrap: wrap; align-items: flex-start; }
   .detail-head > div { flex: 1; min-width: 0; }
   .detail-head h2 { font-size: 16px; }
   .detail-head .meta { font-size: 10.5px; }
   .item-tip { max-width: none; font-size: 12px; }
-  /* House cards swipe sideways, one and a bit on screen */
-  .stat-row { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 8px; margin: 8px 0; }
-  .stat { flex: 0 0 82%; scroll-snap-align: start; }
+  /* House cards stack, one full-width card per house */
+  .stat-row { grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 8px 0; }
+  .stat { min-width: 0; }
+  .stat .label { flex-wrap: wrap; }
   .stat .value { font-size: 20px; }
+  .stat dl { grid-template-columns: auto minmax(0, 1fr); }
+  .stat dt { white-space: nowrap; }
+  .stat dd { overflow-wrap: anywhere; }
   .chart-controls { padding: 6px 4px; }
   .legend { flex-wrap: wrap; gap: 6px; }
   .legend .toggle { min-height: 36px; }
@@ -914,6 +923,9 @@ figure.sp-fig { margin: 10px 0 4px; }
   .tabs .fk { display: none; }
   /* Phones: nothing may be wider than the screen, or the browser zooms the whole page out. */
   html { overflow-x: hidden; }
+  /* Firefox on Android still zooms out for content past the edge with only the line above,
+     so clip it on body too: clip leaves no scrollable overflow behind. */
+  body { overflow-x: clip; }
   .tabs { display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 6px 10px; }
   .tabs label.realm { display: none; }
   .tabs label { flex: 1 1 150px; min-width: 0; grid-column: auto; }
