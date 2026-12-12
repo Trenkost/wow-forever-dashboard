@@ -339,7 +339,7 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
             px = max(hot_px.get(it["id"]) or [], key=lambda r: r[3], default=None)
             chg = round(im[0] / im[1] - 1, 4) if im and im[1] else round(px[2] / px[1] - 1, 4) if px else None
             its.append([it["id"], it.get("dir", 0), chg, px[0] if px else None, round(px[3], 1) if px else None,
-                        it.get("move"), it.get("score")])
+                        it.get("net", it.get("move")), it.get("score")])
         hot.append({"d": n["d"], "text": n["text"], "items": its})
 
     ed = {"start": start, "end": end, "houses": house_out, "sectors": {"up": sec_up, "down": sec_dn},
@@ -659,7 +659,8 @@ def patch_articles(patch: dict | None, history: dict, items: dict, houses: list[
         body = [say("patch_call", why=why,
                     dir="up" if d > 0 else "down" if d < 0 else "no call", conf=main.get("conf") or "low")]
         if main.get("move") is not None:
-            body.append(say("patch_scored", p=_pct(main["move"]),
+            # Scored net of the whole market's move (patchnotes.net_move), so that is the figure quoted.
+            body.append(say("patch_scored", p=_pct(main.get("net", main["move"])),
                             s={"hit": "right", "miss": "wrong", "flat": "flat (under 5%)"}.get(main.get("score"), "unscored")))
         if since is not None:
             body.append(say("patch_since", p=_pct(since), h=hname[h]))
@@ -669,7 +670,7 @@ def patch_articles(patch: dict | None, history: dict, items: dict, houses: list[
         out.append({"d": n["d"], "cat": n.get("cat", ""), "text": n["text"], "src": n.get("src", ""), "tone": say.tone,
                     "headline": say("patch_up" if d > 0 else "patch_down" if d < 0 else "patch_none", n=main["name"]),
                     "body": body, "id": iid, "house": h, "since": round(since, 4) if since is not None else None,
-                    "items": [[i["id"], i.get("dir", 0), i.get("move"), i.get("score")] for i in n["items"][:6]],
+                    "items": [[i["id"], i.get("dir", 0), i.get("net", i.get("move")), i.get("score")] for i in n["items"][:6]],
                     "chart": chart, "mark": nday * 24})
         if len(out) >= keep:
             break

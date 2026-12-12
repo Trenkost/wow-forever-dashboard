@@ -266,6 +266,7 @@ kbd { color: var(--amber); font-family: inherit; }
 .pn-event text { fill: #4dd0e1; font-size: 10px; }
 .pn-event { cursor: help; }
 .pn-call { display: inline-block; padding: 0 5px; border: 1px solid currentColor; font-size: 11px; white-space: nowrap; }
+.pn-call.low { opacity: .6; border-style: dashed; }
 .pn-call.up { color: var(--good); } .pn-call.down { color: #ff7a6b; } .pn-call.none { color: var(--text-secondary); }
 .pn-score { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
 .pn-score.hit { color: var(--good); } .pn-score.miss { color: #ff7a6b; } .pn-score.flat { color: var(--text-secondary); }

@@ -132,16 +132,20 @@ const pnFor = id => pnIndex()[baseOf(id)] || [];
 function pnCall(h) {
   const k = h.dir > 0 ? "up" : h.dir < 0 ? "down" : "none";
   const txt = { up: "▲ Up", down: "▼ Down", none: "– No call" }[k];
-  return `<span class="pn-call ${k}" title="${esc(h.why)} (${esc(h.conf)} confidence)">${txt}</span>`;
+  return `<span class="pn-call ${k}${h.conf === "low" && k !== "none" ? " low" : ""}" title="${esc(h.why)} (${esc(h.conf)} confidence)">${txt}</span>`;
 }
+// The score uses net: the item's move with the whole market's move over the same days taken out
+// (collector/patchnotes.py), so a call isn't marked wrong only because every price fell that week.
 function pnMove(h, d) {
   if (h.move == null) return Date.now() / 1000 - Date.parse(d + "T00:00:00Z") / 1000 > 5 * 86400
     ? `<span class="dim" title="Not enough price history on both sides of the note">no price data</span>`
     : `<span class="dim" title="Scored once 1 to 3 days of prices after the note are in">waiting</span>`;
-  const pct = Math.round(h.move * 100);
-  const cls = Math.abs(h.move) < (state.patch?.minMove ?? 0.05) ? "" : h.move > 0 ? "up" : "down";
+  const v = h.net ?? h.move;
+  const pct = n => `${Math.round(n * 100) > 0 ? "+" : ""}${Math.round(n * 100)}%`;
+  const cls = Math.abs(v) < (state.patch?.minMove ?? 0.05) ? "" : v > 0 ? "up" : "down";
+  const tip = h.mkt != null ? `Item ${pct(h.move)}, whole market ${pct(h.mkt)} over the same days: ${pct(v)} against the market` : "";
   const badge = h.score ? ` <span class="pn-score ${h.score}">${{ hit: "right", miss: "wrong", flat: "flat" }[h.score]}</span>` : "";
-  return `<span class="chg ${cls}">${pct > 0 ? "+" : ""}${pct}%</span>${badge}`;
+  return `<span class="chg ${cls}" title="${esc(tip)}">${pct(v)}${h.mkt != null ? ` <span class="dim">vs mkt</span>` : ""}</span>${badge}`;
 }
 const pnDate = d => new Date(d + "T12:00:00Z").toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 function pnItemLine(h, d, link = true) {
@@ -166,7 +170,8 @@ function renderPatch() {
   const withItems = (pn.notes || []).filter(n => n.items.length).length;
   document.getElementById("pn-strip").innerHTML =
     `<span><b>${withItems}</b> changes name auction house items</span>` +
-    `<span title="Each guess is checked against the market value 3 days after the note vs 3 days before. Flat: moved less than ${Math.round((pn.minMove ?? 0.05) * 100)}%">Guesses so far: <span class="pn-score hit">right</span> ${sc.hit || 0} · <span class="pn-score miss">wrong</span> ${sc.miss || 0} · <span class="pn-score flat">flat</span> ${sc.flat || 0}${scored ? ` <span class="dim">(${Math.round(100 * (sc.hit || 0) / scored)}% right)</span>` : ""}</span>` +
+    `<span title="Each guess is checked against the market value 3 days after the note vs 3 days before, with the whole market's move over the same days taken out. Flat: moved less than ${Math.round((pn.minMove ?? 0.05) * 100)}% against the market">Guesses so far: <span class="pn-score hit">right</span> ${sc.hit || 0} · <span class="pn-score miss">wrong</span> ${sc.miss || 0} · <span class="pn-score flat">flat</span> ${sc.flat || 0}${(sc.hit || 0) + (sc.miss || 0) ? ` <span class="dim">(${Math.round(100 * (sc.hit || 0) / ((sc.hit || 0) + (sc.miss || 0)))}% of calls that moved)</span>` : ""}</span>` +
+    (pn.scoreSure ? `<span class="dim" title="Supply and recipe guesses (solid arrows), which have an economic reason to move the price">solid arrows only: ${pn.scoreSure.hit} right · ${pn.scoreSure.miss} wrong · ${pn.scoreSure.flat} flat</span>` : "") +
     `<span class="dim">LATEST: ${pn.notes?.[0] ? esc(pnDate(pn.notes[0].d)) : "–"}</span>`;
   document.getElementById("pn-asof").textContent = pn.updatedAt ? `checked ${new Date(pn.updatedAt * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "";
   tb.innerHTML = notes.slice(0, 400).map(n => `<tr class="pn-row">
@@ -188,7 +193,7 @@ function renderPatchPanel(id) {
   el.hidden = !list.length;
   el.innerHTML = list.length ? `<h3 class="panel-head">Blizzard changes to this item <span>hotfixes and patch notes · ◆ on the chart</span></h3>
     <ul class="pn-list">${list.map(({ n, h }) => `<li><span class="nowrap"><b>${esc(pnDate(n.d))}</b></span> ${esc(n.text)}
-      <div class="pn-meta">${pnCall(h)} <span class="dim">${esc(h.why)}</span> · price 3 days after: ${pnMove(h, n.d)}</div></li>`).join("")}</ul>
+      <div class="pn-meta">${pnCall(h)} <span class="dim">${esc(h.why)}</span> · 3 days after, against the market: ${pnMove(h, n.d)}</div></li>`).join("")}</ul>
     <p class="note">Guesses come from simple rules (more supply, less demand and so on) and are often wrong; the score in News › Patch notes shows how often. Not financial advice.</p>` : "";
 }
 

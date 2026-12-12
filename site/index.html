@@ -275,10 +275,10 @@
           <label><input type="checkbox" id="pn-items" checked> Only changes that name auction house items</label>
           <label>Search <input id="pn-q" type="search" placeholder="Item or text"></label>
         </div>
-        <p class="note">Every WoW: Forever hotfix and patch note from Blizzard, checked hourly. Item names are matched against everything listed on these auction houses. Each item gets a guess (▲ up, ▼ down) from simple rules: harder to get or needed in more recipes means up, easier to get or weaker means down. The guess is then scored against what the market value actually did over the next 3 days. Early on, these guesses are roughly a coin flip, so treat them as a prompt to look, not a signal to trade. Not financial advice.</p>
+        <p class="note">Every WoW: Forever hotfix and patch note from Blizzard, checked hourly. Item names are matched against everything listed on these auction houses. Each item gets a guess (▲ up, ▼ down) from simple rules: harder to get, needed in more recipes or costlier to craft means up; easier to get, needed in fewer recipes, cheaper to craft or weaker means down. Faded arrows are low-confidence guesses (buffs, nerfs and bug fixes). Each guess is scored on the item's market value 3 days after the note vs 3 days before, against the whole market over the same days, so a call isn't marked wrong just because every price fell that week. Few hotfixes have been scored so far, so treat these as a prompt to look, not a signal to trade. Not financial advice.</p>
         <div class="scroll">
           <table class="grid" id="pn-table">
-            <thead><tr><th>Date</th><th class="hide-sm">Section</th><th>Change</th><th>Items · guess · price over the next 3 days</th></tr></thead>
+            <thead><tr><th>Date</th><th class="hide-sm">Section</th><th>Change</th><th>Items · guess · next 3 days vs market</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
