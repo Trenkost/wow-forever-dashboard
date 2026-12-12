@@ -1052,3 +1052,5 @@ dialog#admin-dlg.ad-open { height: 94vh; }
 @media (max-width: 700px) {
   dialog#admin-dlg, dialog#admin-dlg.ad-open { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; }
 }
+/* Bids toggle and key show only for items with bids in the chart's range. */
+.legend .toggle[hidden], .line-key span[hidden] { display: none; }
