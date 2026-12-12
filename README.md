@@ -47,6 +47,16 @@ Sync between devices needs somewhere to keep the data, so it runs on Cloudflare'
 
 The workflow runs again by itself when `sync-worker/` changes. If the token is missing, the site simply has no Sync button.
 
+## Visitor stats (optional, free)
+
+The site sends cookieless visitor stats to [Umami Cloud](https://cloud.umami.is) (site id in `site/index.html`). Each F-key tab counts as its own page (`/wow-forever-dashboard/invest` and so on) and opening an item window sends an "Item opened" event with the item's name. Nothing from the watchlist, portfolio, trades or sync code is sent.
+
+To see the stats inside the dashboard, open `https://trenkost.github.io/wow-forever-dashboard/#admin` and enter the admin passcode. Nothing on the site links there, and the numbers come through the sync server, which holds the Umami API key and only answers with the right passcode (10 wrong tries per 10 minutes per visitor). Unlocking also stops Umami counting that browser's own visits. One-time setup, after the sync server above is set up:
+
+1. In Umami Cloud: *Settings → API keys → Create key*. Copy the key.
+2. In this repo: *Settings → Secrets and variables → Actions*, add `UMAMI_API_KEY` (the key) and `ADMIN_PASSCODE` (a long passcode of your choice).
+3. *Actions → Deploy sync server → Run workflow*. It copies both secrets to the worker.
+
 ## Seeding past price history (one-off)
 
 The dashboard's own history starts from its first run. To fill in the time before that, go to *Actions → Update prices and deploy → Run workflow*, tick **backfill**, and run it once. It pulls [Umbral Market](https://umbralmarket.com/forever)'s daily history for each house (up to 90 days, so back to Forever's launch) and adds it as daily points, only for days before the dashboard's own data. Running it again does no harm.

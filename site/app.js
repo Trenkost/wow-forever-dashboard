@@ -409,7 +409,7 @@ async function liveSeries(spec) {
   let pts = (spec.pts || []).map(p => [p[0], p[2], p[1]]);
   const hours = LIVE_RANGES.find(r => r[0] === spec.range)?.[1];
   if (!spec.daily && hours > 48) {
-    const e = (await history(spec.id))?.[spec.house];
+    const e = (await priceHistory(spec.id))?.[spec.house];
     if (e?.h?.length) pts = e.h.map(p => [p[0], p[2], p[1]]);
   }
   if (!spec.daily && hours) { const end = Math.max(...pts.map(p => p[0])); pts = pts.filter(p => p[0] > end - hours); }
@@ -2012,7 +2012,7 @@ function renderSpreads() {
 }
 
 // ---------- item detail ----------
-async function history(id) {
+async function priceHistory(id) {
   const shard = baseOf(id) % (state.meta.shards || 64);
   const dir = isVariant(id) ? "vhistory" : "history", k = `${dir}/${shard}`;
   if (!state.shards[k]) state.shards[k] = getJSON(`data/${k}.json`).catch(() => ({}));
@@ -2147,7 +2147,7 @@ async function openDetail(id, { keep = false } = {}) {
   // Opening another item while this one's history loads must not wire this item's chart to that window.
   const token = state.detailToken = (state.detailToken || 0) + 1;
   state.redrawDetail = null;
-  const hist = await history(id);
+  const hist = await priceHistory(id);
   if (token !== state.detailToken) return;
   drawLaunchChart(hist, id);
   document.getElementById("velocity").innerHTML = velocityPanel(hist);

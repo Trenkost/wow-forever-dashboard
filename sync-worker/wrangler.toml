@@ -8,6 +8,9 @@ workers_dev = true
 [vars]
 # Sites allowed to call this server (comma-separated). Others get no CORS headers.
 ALLOWED_ORIGINS = "https://trenkost.github.io,http://localhost:8766"
+# Umami Cloud site the owner's Admin window reads (not secret: it is in the page's script tag too).
+# The secrets UMAMI_API_KEY and ADMIN_PASSCODE are set by deploy-sync.yml from the repo's Actions secrets.
+UMAMI_WEBSITE_ID = "eef21564-8750-431c-b635-c15ec7cdcd12"
 
 [[durable_objects.bindings]]
 name = "STORE"
