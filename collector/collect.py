@@ -572,40 +572,92 @@ SALES_DAYS = 7
 OWN_PRICE_MIN_SALES = 3   # own sales in a house (7 days) before their average price beats a seed's
 PRICE_SANITY = 3          # a seed's sale price further than 3x from the listing value is ignored,
                           # and so is a day of our own sales averaging over 3x the listing value
+SALES_HALF_LIFE = 24      # hours: a day's sales count half as much 24 hours later...
+RECENT_MIN_SALES = 20     # ...once an item has this many sales; slower items weigh every day alike
+SLOW_SALES_DAYS = 8       # and slower items use every day of sales we keep (velocity.KEEP_DAYS)
+THROUGH_FULL = 0.5        # sell-through at or above which listings get their full say
+THROUGH_MIN_SCALE = 0.25  # at the lowest sell-through, 5 units sold (not 20) make it half and half
 
 
-def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: int = OWN_HOURS_ALL) -> None:
+def sale_price(rows: list, today: int, listing: int | None, hour: int | None = None) -> tuple:
+    """(price, sold, sell_through) from our own velocity rows
+    [day, sold, value, sure, expired, cancelled, ...] for blend_market.
+
+    sold, sell_through: the last SALES_DAYS days; sell-through = sold / (sold + expired + cancelled).
+    price: with RECENT_MIN_SALES or more sold, the average sale price with each day's sales weighted
+    by recency, halving every SALES_HALF_LIFE hours from the middle of that day (today: the middle
+    of the hours so far), so a price move shows within the day. With fewer, a plain volume-weighted
+    average over every kept day (SLOW_SALES_DAYS), so a slow item's price rests on as many sales as
+    we have rather than on whichever one was last. Either way a day whose average is over
+    PRICE_SANITY x the listing value is left out (a misread cancel, or a price since collapsed)."""
+    now = today * 24 + 23 if hour is None else hour
+    keep = [r for r in rows if r[1] and not (listing and r[2] > PRICE_SANITY * listing * r[1])]
+    week = [r for r in rows if r[0] > today - SALES_DAYS]
+    sold = sum(r[1] for r in keep if r[0] > today - SALES_DAYS)
+    gone = sum(r[1] + r[4] + r[5] for r in week)
+    through = sum(r[1] for r in week) / gone if gone else None
+    num = den = 0.0
+    for r in keep:
+        if sold >= RECENT_MIN_SALES:
+            if r[0] <= today - SALES_DAYS:
+                continue
+            mid = (r[0] * 24 + now) / 2 if r[0] == today else r[0] * 24 + 12
+            w = 0.5 ** (max(0.0, now - mid) / SALES_HALF_LIFE)
+        else:
+            if r[0] <= today - SLOW_SALES_DAYS:
+                continue
+            w = 1.0
+        num += r[2] * w
+        den += r[1] * w
+    return (int(round(num / den)) if den else None), sold, through
+
+
+def sales_weight(sold: float, through: float | None) -> float:
+    """Weight on the sales part: sold / (sold + k), k = 20 units, scaled down by low sell-through
+    once an item has RECENT_MIN_SALES sales. When most of what is listed expires or is pulled, the
+    listings are not what the item trades at, so sales get more say: k = 20 at 50%+ sell-through,
+    down to 5 at 12.5% or less. Under 20 sales k stays 20: a handful of sales of slow gear are
+    often snipes of one mispriced listing (Fine Scimitar, Horde, Dec 12 2026: 17 "sold" averaging
+    3s34 against 1g40 listed), so thin samples lean on the listings."""
+    scale = 1.0
+    if through is not None and sold >= RECENT_MIN_SALES:
+        scale = min(1.0, max(THROUGH_MIN_SCALE, through / THROUGH_FULL))
+    return sold / (sold + SALES_WEIGHT_UNITS * scale)
+
+
+def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: int = OWN_HOURS_ALL,
+                 hour: int | None = None) -> None:
     """Make market value sales-weighted, in place.
 
     listing value = average of the cheapest 15% of listed units (item_stats)
-    sale average  = copper paid / units sold over the last 7 days (velocity rows),
-                    i.e. the average sale price weighted by volume sold, leaving out any
-                    day whose average is over PRICE_SANITY (3x) the listing value
-    market value  = w * sale average + (1 - w) * listing value, w = sold / (sold + 20),
-                    capped at the listing value
-    So an item with fewer than 3 sales in 7 days keeps its listing value, 20 units sold
-    in a week makes it half and half, and 180 sold makes it 90% what buyers actually paid.
-    The cap: buyers take the cheapest listings first, so once the price has fallen nobody
-    pays last week's average any more. Without it a falling item kept a stale, higher market
-    value for days (Deviate Scale, Horde, Dec 12 2026: listed from 92c, cheapest 15% at 1.09s,
-    7-day sales averaging 1.66s, mostly from Dec 10-11 at 1.6-2.6s, so market value 1.66s).
-    Sales still pull it down when listings sit above what buyers pay.
+    sale price    = what buyers paid (sale_price): recency-weighted for items with 20+ sales in
+                    7 days, a plain average over the 8 kept days for slower ones
+    market value  = w * sale price + (1 - w) * listing value, capped at the listing value,
+                    w = sold / (sold + k), k = 20 units, less when sell-through is under 50%
+                    and the item has 20+ sales
+    So an item with fewer than 3 sales in 7 days keeps its listing value, 20 units sold in a
+    week makes it half and half (with 20+ sales, fewer if most listings don't sell), and 180 sold makes it 90%
+    what buyers actually paid. The cap: buyers take the cheapest listings first, so once the
+    price has fallen nobody pays last week's average any more (Deviate Scale, Horde, Dec 12
+    2026: listed from 92c, cheapest 15% at 1.09s, 7-day sales averaging 1.66s, so market value
+    showed 1.66s). Sales still pull it down when listings sit above what buyers pay.
     Each stats row becomes [min, market, median, units, listings, listing_value, sale_avg, sold_7d]
     plus a 9th field, the source of the sales part ("wa" or "tsm"), while the house has too
-    little of our own tracking and an outside seed stands in (sales_seed.py).
+    little of our own tracking and an outside seed stands in (sales_seed.py). sale_avg is the
+    plain 7-day average shown on the page.
     """
     import sales_seed
     for item_id, s in stats.items():
         listing = s[1]
         entry = (history[shard_of(item_id)].get(str(item_id)) or {}).get(str(hid)) or {}
+        rows = entry.get("v") or []
         sold = value = 0
-        for r in entry.get("v") or []:
-            # A day whose average sale is over 3x what is listed now is left out: buyers take
-            # the cheapest first, so it is a misread cancel, or prices that have since collapsed.
+        for r in rows:
             if r[0] > today - SALES_DAYS and r[1] and not (listing and r[2] > PRICE_SANITY * listing * r[1]):
                 sold += r[1]
                 value += r[2]
         sale_avg = int(round(value / sold)) if sold else None
+        price, _, through = sale_price(rows, today, listing, hour)
         src = None
         sd = sales_seed.effective(entry, own_hours, today)
         if sd and sd[1] > 0:
@@ -615,17 +667,18 @@ def blend_market(stats: dict, history: dict, hid: int, today: int, own_hours: in
             # the seed's only if it is within 3x of what is listed now.
             seed_avg = sd[4]
             if sold >= OWN_PRICE_MIN_SALES:
-                price = sale_avg
+                pass                          # our own price (and sell-through) stand
             elif seed_avg and listing and listing / PRICE_SANITY <= seed_avg <= listing * PRICE_SANITY:
-                price = seed_avg
+                sale_avg = price = seed_avg
+                through = sd[2]
             else:
-                price = None
-            sold, sale_avg, src = int(round(sd[1] * SALES_DAYS)), price, sd[5]
+                sale_avg = price = None
+            sold, src = int(round(sd[1] * SALES_DAYS)), sd[5]
         # Our own sales count only from OWN_PRICE_MIN_SALES on (as on the page): one or two
         # odd sales (a cheap stack bought out, a misread gear listing) shouldn't move it.
-        if sale_avg and sold and (src or sold >= OWN_PRICE_MIN_SALES):
-            w = sold / (sold + SALES_WEIGHT_UNITS)
-            s[1] = min(listing, int(round(w * sale_avg + (1 - w) * listing)))
+        if price and sold and (src or sold >= OWN_PRICE_MIN_SALES):
+            w = sales_weight(sold, through)
+            s[1] = min(listing, int(round(w * price + (1 - w) * listing)))
         s[5:] = [listing, sale_avg, sold] + ([src] if src else [])
 
 
@@ -803,6 +856,8 @@ def main() -> int:
     ap.add_argument("--max-recipe-calls", type=int, default=int(os.environ.get("MAX_RECIPE_CALLS", "1500")))
     ap.add_argument("--wait-for-fresh", type=float, default=float(os.environ.get("WAIT_FOR_FRESH_MINUTES", "0")),
                     help="minutes to keep re-checking a house that Blizzard hasn't republished yet")
+    ap.add_argument("--remarket-dir", default=os.environ.get("REMARKET_DIR"),
+                    help="folder with listing.json from collector/remarket.py: rebuild past market values")
     ap.add_argument("--gapfill-dir", default=os.environ.get("GAPFILL_DIR"),
                     help="folder with points.json from collector/gapfill.py to merge into history")
     args = ap.parse_args()
@@ -831,6 +886,13 @@ def main() -> int:
         from gapfill import merge_gapfill
         added = merge_gapfill(history, json.loads(gap_points.read_text()), SHARDS)
         print(f"Gap fill: merged {added} hourly points from Umbral Market.")
+
+    # Past market values recomputed with today's formula (remarket.py, from remarket.yml).
+    remarket_file = Path(args.remarket_dir) / "listing.json" if args.remarket_dir else None
+    if remarket_file and remarket_file.exists():
+        from remarket import apply_remarket
+        changed = apply_remarket(history, json.loads(remarket_file.read_text()), SHARDS)
+        print(f"Market value rebuild: {changed} past hourly points recomputed.")
 
     client_id = os.environ.get("BLIZZARD_CLIENT_ID")
     client_secret = os.environ.get("BLIZZARD_CLIENT_SECRET")
@@ -911,7 +973,7 @@ def main() -> int:
                     track_velocity(history, cache, coverage, hid, auctions, last_mod, hour, market, hours=vhours)
                 except Exception as e:  # velocity is an extra: never let it stop the price update
                     print(f"Velocity for house {hid} failed: {e}", file=sys.stderr)
-            blend_market(stats, history, hid, hour // 24, hours_by_house.get(hid, 0))
+            blend_market(stats, history, hid, hour // 24, hours_by_house.get(hid, 0), hour=hour)
             # The same, per random-suffix variant ("Woven Pants of the Bear"), in vhistory.
             try:
                 vauctions = variants.variant_auctions(auctions, suffix_items)
@@ -919,7 +981,7 @@ def main() -> int:
                 vladders[hid] = crafting.ladders(vauctions)
                 if args.listings_cache:
                     track_velocity(vhistory, cache, coverage, hid, vauctions, last_mod, hour, variants=True)
-                blend_market(vstats, vhistory, hid, hour // 24)
+                blend_market(vstats, vhistory, hid, hour // 24, hour=hour)
                 vstats_by_house[hid] = vstats
                 if fresh:
                     for key, s in vstats.items():

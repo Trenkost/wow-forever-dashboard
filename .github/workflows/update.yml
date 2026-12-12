@@ -59,6 +59,14 @@ jobs:
             git archive FETCH_HEAD | tar -x -C gapfill-data
           fi
 
+      # Past listing values from Umbral Market for rebuilding market value (remarket.yml, if run).
+      - name: Get market value rebuild data
+        run: |
+          mkdir -p remarket-data
+          if git fetch -q --depth=1 origin remarket 2>/dev/null; then
+            git archive FETCH_HEAD | tar -x -C remarket-data
+          fi
+
       - name: Collect auction house data
         env:
           BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
@@ -74,6 +82,7 @@ jobs:
           REFRESH_RETAIL: ${{ inputs.refresh_retail == true && 'true' || 'false' }}
           LISTINGS_CACHE: .cache/listings.json.gz
           GAPFILL_DIR: gapfill-data
+          REMARKET_DIR: remarket-data
         run: python collector/collect.py --site site
 
       - uses: actions/cache/save@v4
