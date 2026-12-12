@@ -182,6 +182,44 @@ class Blend(unittest.TestCase):
         self.assertEqual(stats[6470][1], 109)
         self.assertEqual(stats[6470][5:], [109, 167, 4022])
 
+    def test_busy_items_weight_recent_sales(self):
+        import collect
+        row = lambda day, sold, value, exp=0: [day, sold, value, 0, exp, 0] + [0] * (v.ROW_LEN - 6)
+        rows = [row(99, 10, 2000), row(100, 10, 1000)]       # 200 each two days ago, 100 yesterday
+        price, sold, through = collect.sale_price(rows, 101, None, 101 * 24)
+        self.assertEqual((price, sold, through), (133, 20, 1.0))  # yesterday counts twice as much
+        # A rising price: market value follows the recent sales, still under the listings.
+        hist = {i: {} for i in range(collect.SHARDS)}
+        hist[7] = {"7": {"114": {"v": [row(95, 100, 10000), row(100, 100, 20000)]}}}
+        stats = {7: [210, 220, 230, 50, 5]}
+        collect.blend_market(stats, hist, 114, 101, hour=101 * 24 + 6)
+        self.assertEqual(stats[7][6], 150)                    # plain 7-day average, as shown
+        self.assertEqual(stats[7][1], 199)                    # flat average would give 152
+
+    def test_slow_items_average_every_kept_day(self):
+        import collect
+        row = lambda day, sold, value, exp=0: [day, sold, value, 0, exp, 0] + [0] * (v.ROW_LEN - 6)
+        # 4 sales: 3 at 100 eight days ago... only the 7-day ones count as volume, but the price
+        # uses all 8 kept days, with no recency, so the last odd sale doesn't set it.
+        rows = [row(93, 3, 300), row(97, 2, 200), row(100, 1, 400)]
+        price, sold, through = collect.sale_price(rows, 100, None, 100 * 24 + 20)
+        self.assertEqual((price, sold), (150, 3))
+
+    def test_low_sell_through_trusts_sales_more(self):
+        import collect
+        self.assertAlmostEqual(collect.sales_weight(20, 0.9), 0.5)
+        self.assertAlmostEqual(collect.sales_weight(20, None), 0.5)
+        self.assertAlmostEqual(collect.sales_weight(20, 0.05), 0.8)   # 20 sold vs 5, not 20
+        self.assertAlmostEqual(collect.sales_weight(40, 0.25), 0.8)   # 40 vs 10
+        self.assertAlmostEqual(collect.sales_weight(6, 0.05), 6 / 26)  # thin sample: still k = 20
+        row = lambda day, sold, value, exp=0: [day, sold, value, 0, exp, 0] + [0] * (v.ROW_LEN - 6)
+        # Listed at 40s, but 120 sold at 80c and 3 of 4 listings expire: k = 10.
+        hist = {i: {} for i in range(collect.SHARDS)}
+        hist[9] = {"9": {"114": {"v": [row(100, 120, 9600, 360)]}}}
+        stats = {9: [4000, 4000, 4000, 10, 10]}
+        collect.blend_market(stats, hist, 114, 100)
+        self.assertEqual(stats[9][1], round(120 / 130 * 80 + 10 / 130 * 4000))  # flat k = 20: 641
+
 
     def test_day_far_above_listing_left_out(self):
         import collect
