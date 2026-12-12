@@ -852,6 +852,8 @@ dialog#alert-dlg { width: min(680px, 96vw); max-height: 92vh; overflow-y: auto; 
 .sp-nav button[aria-pressed="true"] { background: var(--amber); color: #000; }
 .sp-nav button:hover:not([aria-pressed="true"]) { color: var(--amber); }
 .sp-tickers { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 5px 14px; font-size: 12px; margin-left: auto; align-items: center; }
+.sp-tick-lbl { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--amber); cursor: help; white-space: nowrap; }
+.sp-tick-lbl .dim { text-transform: none; letter-spacing: 0; margin-left: 4px; }
 .sp-tick { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .sp-tick-n { font-weight: 600; } .sp-tick-v { font-variant-numeric: tabular-nums; }
 .sp-tick-s { width: 70px; }
@@ -966,6 +968,7 @@ figure.sp-fig { margin: 10px 0 4px; }
   .sp-nav .sw { display: none; }
   .sp-tickers { width: 100%; flex-wrap: nowrap; overflow-x: auto; padding: 6px 14px; gap: 16px; border-bottom: 1px solid var(--grid); }
   .sp-tick-s { display: none; }
+  .sp-tick-lbl .dim { display: none; }
   .sp-carousel { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 14px 14px 6px; scrollbar-width: none; }
   .sp-carousel::-webkit-scrollbar { display: none; }
   .sp-card { flex: 0 0 72%; scroll-snap-align: start; display: flex; flex-direction: column; gap: 6px; min-height: 190px;
@@ -1004,7 +1007,7 @@ figure.sp-fig { margin: 10px 0 4px; }
 .lc-line.up { stroke: var(--good); } .lc-line.down { stroke: #ff6b5b; }
 .lc-area { fill: var(--amber); opacity: .12; stroke: none; } .lc-area.up { fill: var(--good); } .lc-area.down { fill: #ff6b5b; }
 .lc-bar { fill: var(--amber); opacity: .35; }
-.sp-bar { fill: var(--amber); opacity: .4; }
+.sp-ubar { fill: var(--amber); opacity: .4; }
 .lc-low { fill: none; stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; opacity: .75; }
 .lc-xh { stroke: var(--text-primary); stroke-width: 1; stroke-dasharray: 2 2; }
 .lc-dot { fill: var(--text-primary); stroke: #000; stroke-width: 2; }

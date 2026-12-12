@@ -332,7 +332,7 @@ function splashChart(series, w, h, { pad = 2, axis = false, mark = null, bars = 
   // Units listed as bars along the bottom third (supply stories), on their own scale.
   const bmax = bars?.length ? Math.max(1, ...bars.map(b => b[1] || 0)) : 0;
   const bw = bars?.length ? Math.max(1, (w - 2 * pad) / bars.length * 0.7) : 0;
-  const barSvg = bmax ? bars.map(b => { const bh = (b[1] || 0) / bmax * (base - pad) * 0.4; return `<rect class="sp-bar" x="${(X(b[0]) - bw / 2).toFixed(1)}" y="${(base - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}"/>`; }).join("") : "";
+  const barSvg = bmax ? bars.map(b => { const bh = (b[1] || 0) / bmax * (base - pad) * 0.4; return `<rect class="sp-ubar" x="${(X(b[0]) - bw / 2).toFixed(1)}" y="${(base - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}"/>`; }).join("") : "";
   const body = barSvg + series.map(s => {
     const pts = s.pts.filter(p => p[1] != null);
     if (pts.length < 2) return "";
@@ -373,10 +373,15 @@ const splashHead = (st, tag = "h3") => st[2] != null
 const splashIdx = (nb, hid) => nb.index?.[hid]?.at(-1)?.[1];
 // Index tickers: every house on Top and in Blackwater (the house the other two trade through), only
 // the house itself in the Horde and Alliance sections.
+// Each: house, index level (100 = 24 hours ago), its 24-hour change, and the hourly line.
+const IDX_HELP = "Market index: the market value of each house's busiest items (20+ sold a day, half or more of listings bought), weighted by gold traded, with 100 = 24 hours ago. The line is the last 24 hours, hourly.";
+const idxTitle = (name, last) => last == null ? `${name} market index: not enough history yet.`
+  : `${name} market index ${(100 * last).toFixed(2)}: its busiest items' market value is ${Math.abs(100 * (last - 1)).toFixed(2)}% ${last >= 1 ? "above" : "below"} 24 hours ago (100 = 24 hours ago). Line: the last 24 hours, hourly. Click for ${name} news.`;
 function splashTickers(nb, ed, only = null) {
-  return (ed.houses || []).filter(h => nwShown(h.id) && (only == null || h.id === only)).map(h => {
+  return `<span class="sp-tick-lbl" title="${esc(IDX_HELP)}">Market index <span class="dim">24h · 100 = a day ago</span></span>` +
+    (ed.houses || []).filter(h => nwShown(h.id) && (only == null || h.id === only)).map(h => {
     const last = splashIdx(nb, h.id);
-    return `<a href="#" class="sp-tick" data-sp-sec="${h.id}"><span class="sp-tick-n">${nwHouseName(h.id)}</span>
+    return `<a href="#" class="sp-tick" data-sp-sec="${h.id}" title="${esc(idxTitle(h.name, last))}"><span class="sp-tick-n">${nwHouseName(h.id)}</span>
       <span class="sp-tick-v">${last != null ? (100 * last).toFixed(2) : "–"}</span> ${nwPct(last != null ? last - 1 : null, 2)}
       <span class="sp-tick-s">${splashChart([{ pts: nb.index?.[h.id] || [], cls: `mkt ${spDir(nb.index?.[h.id])}` }], 70, 18)}</span></a>`;
   }).join("");
@@ -603,7 +608,7 @@ function renderSplash(ed) {
     const idxFig = `${liveChart({ kind: "index", houses: houses.map(h => h.id) })}<figcaption>Liquid-items index per house, last 24 hours</figcaption>`;
     const col = h => {
       const hs = ed.house_stories?.[h.id] || [], last = splashIdx(nb, h.id);
-      return `<section class="sp-col"><button type="button" class="sp-col-h" data-sp-sec="${h.id}">${nwHouseName(h.id)} <span class="sp-col-v">${last != null ? (100 * last).toFixed(2) : "–"} ${nwPct(last != null ? last - 1 : null, 2)}</span> <span class="sp-more">›</span></button>
+      return `<section class="sp-col"><button type="button" class="sp-col-h" data-sp-sec="${h.id}">${nwHouseName(h.id)} <span class="sp-col-v" title="${esc(idxTitle(h.name, last))}">${last != null ? (100 * last).toFixed(2) : "–"} ${nwPct(last != null ? last - 1 : null, 2)}</span> <span class="sp-more">›</span></button>
         ${hs.slice(0, 4).map(st => `<div class="sp-col-st">${splashIcon(st[2], "sp-icon sp-icon-sm")}${splashHead(st)}</div>`).join("") || `<p class="dim">Nothing stood out.</p>`}</section>`;
     };
     body = `${splashCards(stories.slice(1, 6))}<div class="sp-grid">
@@ -619,7 +624,7 @@ function renderSplash(ed) {
     body = `${splashCards(hs.slice(1))}<div class="sp-grid">
         <article class="sp-lead">${splashLead(hs[0], ed, nb, fig, false)}
           <dl class="sp-stats">
-            <div><dt>Index 24h</dt><dd>${last != null ? (100 * last).toFixed(2) : "–"} ${nwPct(last != null ? last - 1 : null, 2)}</dd></div>
+            <div title="${esc(idxTitle(h.name, last))}"><dt>Market index 24h</dt><dd>${last != null ? (100 * last).toFixed(2) : "–"} ${nwPct(last != null ? last - 1 : null, 2)}</dd></div>
             <div><dt>Market value</dt><dd>${nwPct(h.mkt)}</dd></div>
             <div><dt>Lowest buyout</dt><dd>${nwPct(h.low)}</dd></div>
             <div><dt>Gold listed</dt><dd>${nwGold(l1)} ${l0 ? nwPct(l1 / l0 - 1) : ""}</dd></div>
