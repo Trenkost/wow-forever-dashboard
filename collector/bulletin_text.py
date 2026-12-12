@@ -253,10 +253,10 @@ T.update({
         "flavor": ["Since the decree, {h} prices are {p}.", "The {h} halls have moved {p} since the news."],
     },
     "patch_scored": {
-        "wire": ["Three-day check: {p}, the call was {s}.", "Scored on 3 days before and after: {p}, {s}."],
-        "desk": ["Over the 3 days after versus the 3 before, market value moved {p}: the call scored {s}.",
-                 "Backtest of the call: {p} across the 3-day window, {s}."],
-        "color": ["Verdict after 3 days: {p}, so the call was {s}.", "Three days later: {p}. Call: {s}."],
+        "wire": ["Three-day check against the market: {p}, the call was {s}.", "Scored on 3 days before and after, net of the market: {p}, {s}."],
+        "desk": ["Over the 3 days after versus the 3 before, market value moved {p} against the market as a whole: the call scored {s}.",
+                 "Backtest of the call: {p} across the 3-day window, net of the market's move, {s}."],
+        "color": ["Verdict after 3 days, against the market: {p}, so the call was {s}.", "Three days later, net of the market: {p}. Call: {s}."],
         "flavor": ["Three dawns on, prices moved {p}; the seers were {s}.", "After three days the ledger shows {p}: {s}."],
     },
 })

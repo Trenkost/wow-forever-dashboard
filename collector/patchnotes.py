@@ -225,15 +225,57 @@ RATHER_RE = re.compile(r"require (.+?) to craft rather than (.+?)[.,]", re.I)
 FEWER_RE = re.compile(r"now only requires? (?:one|an?|\d+) (.+?) to craft", re.I)
 
 
-def match_items(text: str, idx: dict[str, list[int]], rx=None) -> list[tuple[str, str]]:
+# Words that may sit right before an item name without making it part of a longer name.
+LEAD_OK = {"The", "A", "An", "All", "Both", "Each", "Every", "Your", "Their", "Some", "Many", "Fixed", "Corrected",
+           "Removed", "Added", "Increased", "Reduced", "Updated", "Players", "New", "Old"}
+# "Classes" notes are about talents and spells; an item name there is usually a talent that shares it
+# (Thick Hide, Boot Knife). Only lines about trading or crafting count there.
+CLASS_ITEM_HINT = re.compile(r"bind|vendor|reagent|sell|sold|purchas|craft|auction|trade", re.I)
+# "3 Dreamfoil (was 4)", "a Crystal Vial (was Imbued Vial)", "20 Gromsblood (was 30)"
+QTY_RE = re.compile(r"(?:(\d+)|\b(?:an?|one)) ([A-Z][\w']*(?: (?:of |the )?[A-Z][\w']*)*) \(was (?:(\d+)\b ?)?(?:(?:an? )?([A-Z][\w']*(?: (?:of |the )?[A-Z][\w']*)*))?\)")
+SUBJECT_RE = re.compile(r"^(?:The )?(.+?) now (?:only )?requires? ")
+
+
+def _inside_longer_name(text: str, start: int, end: int) -> bool:
+    """True when the match is glued to other capitalised words, e.g. "Iron Ore" in
+    "Spectral Iron Ore" or "Mooncloth" in "Mooncloth Boots"."""
+    before = re.search(r"([A-Z][\w']*) $", text[:start])
+    if before and before.group(1) not in LEAD_OK and not re.search(r"[.:;!?\-] *[A-Z][\w']* $", text[:start]):
+        return True
+    after = re.match(r" ([A-Z][\w']*)", text[end:])
+    return bool(after)
+
+
+def reagent_changes(text: str) -> tuple[str | None, list[tuple[str, int, bool]]]:
+    """For "X now requires 3 A (was 4) and a B (was C)": the crafted item X and
+    [(reagent, +1 more needed | -1 fewer needed, swapped)]. A swapped reagent counts
+    the new one as +1 and the old one as -1."""
+    m = SUBJECT_RE.search(text)
+    if not m:
+        return None, []
+    changes = []
+    for q in QTY_RE.finditer(text):
+        now_n = int(q.group(1)) if q.group(1) else 1
+        was_n = int(q.group(3)) if q.group(3) else 1
+        if q.group(4) and q.group(4) != q.group(2):      # swapped for another reagent
+            changes += [(q.group(2), 1, True), (q.group(4), -1, True)]
+        elif now_n != was_n:
+            changes.append((q.group(2), 1 if now_n > was_n else -1, False))
+    return m.group(1), changes
+
+
+def match_items(text: str, idx: dict[str, list[int]], rx=None, cat: str = "") -> list[tuple[str, str]]:
     """[(name, role)] named in the text. role: "item" when named outright,
     "recipe" for the recipe that teaches a named enchant or craft, "material"
     for a reagent a recipe change asks more (or less) of."""
+    if cat.lower().startswith("class") and not CLASS_ITEM_HINT.search(text):
+        return []
     rx = rx or _name_regex(idx)
     found: dict[str, str] = {}
     if rx:
         for m in rx.finditer(text):
-            found.setdefault(m.group(1), "item")
+            if not _inside_longer_name(text, m.start(1), m.end(1)):
+                found.setdefault(m.group(1), "item")
     # "Enchant Bracer - Lesser Deflection" is a spell; the tradeable thing is its formula.
     for m in re.finditer(r"Enchant [A-Z][\w]* ?-? [A-Z][\w' ]*?(?= and |,|\.| now| is| has| \(|$)", text):
         for p in RECIPE_PREFIXES:
@@ -242,6 +284,11 @@ def match_items(text: str, idx: dict[str, list[int]], rx=None) -> list[tuple[str
     for m in BOLTS_RE.finditer(text):
         name = f"Bolt of {m.group(2).capitalize()}" + (" Cloth" if m.group(2).lower() in ("linen", "wool", "silk", "mageweave") else "")
         for n in (name, f"Bolt of {m.group(2).capitalize()}"):
+            if n in idx:
+                found[n] = "material"
+                break
+    for name, _, _ in reagent_changes(text)[1]:
+        for n in (name, name.rstrip("s")):
             if n in idx:
                 found[n] = "material"
                 break
@@ -265,8 +312,31 @@ def match_items(text: str, idx: dict[str, list[int]], rx=None) -> list[tuple[str
 UP, DOWN, NONE = 1, -1, 0
 
 
-def guess(text: str, name: str, role: str) -> tuple[int, str, str]:
-    """(direction, reason, confidence) for one item named in a note."""
+# Fixes that only change text, looks or directions: no effect on what the item does.
+COSMETIC = re.compile(r"description|tooltip|texture|visual|display|appear|oriented|sheathed|renamed|name of|"
+                      r"directs players|marked on your map|icon|sound", re.I)
+# Gathering more of something: the herb, ore or fish is easier to come by.
+GATHER = re.compile(r"cultivation|herbalism|mining|skinning|fishing|spawn rate|respawn|gather", re.I)
+
+
+# "3% chance (was 4%)", "restoring 18 energy (was 30)", "+5 Defense (was incorrectly +2)"
+WAS_RE = re.compile(r"(\d+(?:\.\d+)?)%?[^()]{0,40}?\((?:was|from) (?:incorrectly )?\+?(\d+(?:\.\d+)?)%?")
+GATHERED = {"Herb", "Metal & Stone", "Cooking", "Leather", "Cloth", "Elemental"}
+
+
+def numbers_direction(text: str) -> int:
+    """+1 when every "N (was M)" in the text went up, -1 when every one went down, else 0."""
+    signs = {(float(a) > float(b)) - (float(a) < float(b)) for a, b in WAS_RE.findall(text)} - {0}
+    return signs.pop() if len(signs) == 1 else 0
+
+
+def guess(text: str, name: str, role: str, sub: str = "") -> tuple[int, str, str]:
+    """(direction, reason, confidence) for one item named in a note.
+
+    Backtested on Forever's hotfixes from Nov 5 to Dec 11 against the market value
+    3 days after vs 3 days before, net of the whole market's move: supply and
+    reagent rules (an economic reason the price should move) were right far more
+    often than "the item got better" rules, so only they get medium confidence."""
     t = text.lower()
     n = name.lower()
     if role == "material":
@@ -275,6 +345,10 @@ def guess(text: str, name: str, role: str) -> tuple[int, str, str]:
             more = int(m.group(1)) > int(m.group(3))
             return (UP, "Recipes now need more of it: more demand", "medium") if more else \
                    (DOWN, "Recipes now need less of it: less demand", "medium")
+        for r, d, _ in reagent_changes(text)[1]:
+            if n in (r.lower(), r.lower().rstrip("s")):
+                return (UP, "Recipes now need more of it: more demand", "medium") if d > 0 else \
+                       (DOWN, "Recipes now need less of it: less demand", "medium")
         m = RATHER_RE.search(text)
         if m:
             if n in m.group(1).lower():
@@ -282,25 +356,44 @@ def guess(text: str, name: str, role: str) -> tuple[int, str, str]:
             return DOWN, "No longer a required reagent: demand drops", "medium"
         if FEWER_RE.search(text):
             return DOWN, "Recipes now need less of it: less demand", "medium"
+    if COSMETIC.search(t) and not re.search(r"\d+%|increased|reduced|now (grants?|gives?)", t):
+        return NONE, "Looks or text only: no effect on price", "low"
     if re.search(r"soulbound|bind[- ]on[- ]pickup|no longer (be )?trad", t):
         return NONE, "Becomes untradeable: new copies leave the auction house", "medium"
     if re.search(r"now tradeable|can now be traded|bind[- ]on[- ]equip \(was (soulbound|bind[- ]on[- ]pickup)", t):
         return DOWN, "Becomes tradeable: more supply on the auction house", "medium"
     if re.search(r"(sell|vendor) (value|price)[^.]*(reduced|lowered|decreased)|sell to vendors for \d+ copper each \(was", t):
         return NONE, "Vendor price change: matters only near the vendor floor", "low"
-    if re.search(r"(can again be purchased|now (sold|available) (by|from|at)|can now be purchased|drop rate[^.]*increased|"
+    if sub in GATHERED and GATHER.search(t) and re.search(r"increased|now work|working correctly|succeed|more reliabl|fixed|now provides?", t):
+        return DOWN, "Easier to gather: more supply", "low"
+    if re.search(r"(can again be purchased|now (sold|available) (by|from|at)|can now be purchased|drop (rate|chance)[^.]*increased|"
                  r"now drops|more common)", t):
         return DOWN, "Easier to get: more supply", "medium"
-    if re.search(r"drop rate[^.]*(reduced|decreased|lowered)|no longer (sold|drops|available)|removed from", t):
+    if re.search(r"drop (rate|chance)[^.]*(reduced|decreased|lowered)|no longer (sold|drops|available)|removed from", t):
         return UP, "Harder to get: less supply", "medium"
     if re.search(r"fixed (an issue|a bug)[^.]*prevented[^.]*(learn|vendor|purchas|sold)", t):
         return DOWN, "Its recipe can be learned or bought again: more supply", "medium"
+    if role in ("item", "recipe"):
+        subject, changes = reagent_changes(text)
+        changes += [("bolts", 1 if int(b.group(1)) > int(b.group(3)) else -1, False) for b in BOLTS_RE.finditer(text)]
+        if subject and changes and n in subject.lower():
+            # Only the counts matter here: a swapped reagent alone says nothing about cost.
+            counts = [d for _, d, swapped in changes if not swapped]
+            if counts and all(d < 0 for d in counts):
+                return DOWN, "Cheaper to craft: crafters can undercut", "medium"
+            if counts and all(d > 0 for d in counts):
+                return UP, "Costs more to craft: higher price floor", "medium"
+            return NONE, "Reagents changed: crafting cost shifts", "low"
     if re.search(r"(require|rather than|only requires)[^.]*to craft", t) and role == "item":
         return NONE, "Reagents changed: crafting cost shifts", "low"
-    if re.search(r"now requires? \d+[^.]*\(was \d+", t) and role in ("item", "recipe"):
-        return UP, "Costs more to craft: higher price floor", "low"
-    if re.search(r"(increased|now grants? (their|its) (stated|full)|no longer class restricted|no longer has a level requirement|"
-                 r"now available to|can now be used|now correctly|now work(s)? (correctly|as intended)|no longer requires)", t):
+    nums = numbers_direction(text)
+    if nums > 0:
+        return UP, "Item got stronger: more demand", "low"
+    if nums < 0:
+        return DOWN, "Item got weaker: less demand", "low"
+    if re.search(r"(\d+% |increased|now grants? (their|its) (stated|full)|no longer class restricted|no longer has a level requirement|"
+                 r"now available to|can now be used|now work(s)? (correctly|as intended)|no longer requires)", t) and \
+            not re.search(r"reduced|decreased|lowered", t):
         return UP, "Item got better or more usable: more demand", "low"
     if re.search(r"fixed (an issue|a bug)[^.]*(not|n't|prevented)", t):
         return UP, "A bug that broke it is fixed: more demand", "low"
@@ -339,6 +432,50 @@ def price_move(entries: dict, house_ids: list[int], day: int, today: int, window
     return round(sum(moves) / len(moves), 4)
 
 
+MARKET_MIN_QTY = 5   # items with fewer units listed are too thin to stand for "the market"
+
+
+def market_moves(history: dict, house_ids: list[int], days: set[int], today: int, window: int = WINDOW) -> dict[int, float]:
+    """The whole market's move around each day: the median, over items with at least
+    MARKET_MIN_QTY units listed, of the same before/after change price_move takes.
+    Prices drift a lot early in a server's life (down 8-12% in some 3-day windows in
+    Forever's first month), so a guess is scored on the item's move net of this."""
+    import invest
+    days = {d for d in days if today > d + 1}
+    per_day: dict[int, list[float]] = {d: [] for d in days}
+    if not days:
+        return {}
+    for shard in history.values():
+        for key, entries in shard.items():
+            if ":" in str(key):
+                continue
+            series = [invest.daily_series((entries or {}).get(str(h)) or {}) for h in house_ids]
+            for d in days:
+                moves = []
+                for s in series:
+                    before = [(m, q) for dd, m, q in s if d - window <= dd < d]
+                    after = [m for dd, m, q in s if d < dd <= d + window and dd < today + 1]
+                    if len(before) >= 2 and after and sum(q for _, q in before) / len(before) >= MARKET_MIN_QTY:
+                        b = sum(m for m, _ in before) / len(before)
+                        if b > 0:
+                            moves.append(sum(after) / len(after) / b - 1)
+                if moves:
+                    per_day[d].append(sum(moves) / len(moves))
+    out = {}
+    for d, mv in per_day.items():
+        if mv:
+            mv.sort()
+            out[d] = round(mv[len(mv) // 2], 4)
+    return out
+
+
+def net_move(move, market):
+    """The item's move with the market's move taken out."""
+    if move is None or market is None:
+        return move
+    return round((1 + move) / (1 + market) - 1, 4)
+
+
 def score(direction: int, move) -> str | None:
     """hit | miss | flat, or None while the outcome is unknown or there was no call."""
     if move is None or direction == NONE:
@@ -354,38 +491,59 @@ def score(direction: int, move) -> str | None:
 
 def build(articles: list[dict], items: dict, history: dict, shards: int, house_ids: list[int], today: int,
           now: int) -> dict:
-    """articles: [{"url", "title", "published", "notes"}] -> patchnotes.json."""
+    """articles: [{"url", "title", "published", "notes"}] -> patchnotes.json.
+
+    Each item on a note gets move (its own change), mkt (the whole market's change
+    over the same days) and net (move with mkt taken out). The score uses net, so a
+    guess isn't marked right or wrong just because every price fell that week.
+    score tallies every call; scoreSure only the medium-confidence ones."""
+    try:
+        from crafting import VENDOR_REAGENTS
+    except Exception:  # pragma: no cover
+        VENDOR_REAGENTS = set()
     idx = name_index(items)
     rx = _name_regex(idx)
-    notes, seen = [], set()
+    pending, seen = [], set()
     for art in articles:
         for n in art["notes"]:
             key = (n["d"], n["text"])
             if key in seen:  # the same line in a hotfix post and a patch-notes post
                 continue
             seen.add(key)
-            hits = []
-            for name, role in match_items(n["text"], idx, rx):
-                direction, why, conf = guess(n["text"], name, role)
-                day = day_of(n["d"])
-                for iid in idx[name]:
-                    entries = history.get(iid % shards, {}).get(str(iid)) or history.get(iid % shards, {}).get(iid)
-                    if not entries:
-                        continue  # never priced here: not worth listing
-                    move = price_move(entries, house_ids, day, today)
-                    hits.append({"id": iid, "name": name, "role": role, "dir": direction, "why": why, "conf": conf,
-                                 "move": move, "score": score(direction, move)})
-            notes.append({"d": n["d"], "cat": n["cat"], "sub": n["sub"], "text": n["text"],
-                          "src": art["url"], "items": hits})
+            pending.append((art, n))
+    market = market_moves(history, house_ids, {day_of(n["d"]) for _, n in pending}, today)
+    notes = []
+    for art, n in pending:
+        hits = []
+        day = day_of(n["d"])
+        for name, role in match_items(n["text"], idx, rx, n.get("cat", "")):
+            info = items.get(str(idx[name][0])) or []
+            direction, why, conf = guess(n["text"], name, role, info[3] if len(info) > 3 else "")
+            for iid in idx[name]:
+                entries = history.get(iid % shards, {}).get(str(iid)) or history.get(iid % shards, {}).get(iid)
+                if not entries:
+                    continue  # never priced here: not worth listing
+                c, w = conf, why
+                if iid in VENDOR_REAGENTS and direction != NONE:
+                    c, w = "low", why + " (vendors sell it too, which caps the price)"
+                move = price_move(entries, house_ids, day, today)
+                net = net_move(move, market.get(day))
+                hits.append({"id": iid, "name": name, "role": role, "dir": direction, "why": w, "conf": c,
+                             "move": move, "mkt": market.get(day), "net": net, "score": score(direction, net)})
+        notes.append({"d": n["d"], "cat": n["cat"], "sub": n["sub"], "text": n["text"],
+                      "src": art["url"], "items": hits})
     notes.sort(key=lambda n: n["d"], reverse=True)
     tally = {"hit": 0, "miss": 0, "flat": 0}
+    tally_sure = {"hit": 0, "miss": 0, "flat": 0}
     for n in notes:
         for h in n["items"]:
             if h["score"]:
                 tally[h["score"]] += 1
-    return {"updatedAt": now, "window": WINDOW, "minMove": MIN_MOVE,
+                if h["conf"] != "low":
+                    tally_sure[h["score"]] += 1
+    return {"updatedAt": now, "window": WINDOW, "minMove": MIN_MOVE, "scoredOn": "net",
             "sources": [{"url": a["url"], "title": a["title"], "published": a.get("published")} for a in articles],
-            "score": tally, "notes": notes}
+            "score": tally, "scoreSure": tally_sure, "notes": notes}
 
 
 def fetch_articles(get, log=print) -> list[dict]:
