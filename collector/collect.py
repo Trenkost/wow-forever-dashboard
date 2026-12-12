@@ -190,6 +190,24 @@ def item_trend(entry: dict, house_ids: list[int], now_hour: int) -> list | None:
     return [changes, best, spark]
 
 
+def hour_changes(entry: dict, house_ids: list[int], now_hour: int) -> list:
+    """Per house, 1-hour change in market value in tenths of a percent, or None.
+
+    Latest hourly point (within 3 hours of now) against the scan before it, if that scan was at
+    most 3 hours earlier (a missed scan stretches "1h" to the gap since the last one).
+    """
+    out = []
+    for hid in house_ids:
+        hourly = (entry.get(str(hid)) or {}).get("h") or []
+        change = None
+        if len(hourly) >= 2 and hourly[-1][0] >= now_hour - 3:
+            last, prev = hourly[-1], hourly[-2]
+            if 0 < last[0] - prev[0] <= 3 and prev[2] > 0:
+                change = int(round((last[2] / prev[2] - 1) * 1000))
+        out.append(change)
+    return out
+
+
 def week_changes(entry: dict, house_ids: list[int], now_hour: int) -> list:
     """Per house, 7-day change in market value in tenths of a percent, or None.
 
@@ -1221,6 +1239,7 @@ def main() -> int:
         t = item_trend(entry, house_ids, hour) if entry else None
         if t:
             t.append(week_changes(entry, house_ids, hour))  # [3]: 7-day change per house
+            t.append(hour_changes(entry, house_ids, hour))  # [4]: 1-hour change per house
             trends[item_id] = t
 
     # Investment considerations: signals from this history plus the research notes.
@@ -1389,6 +1408,8 @@ def main() -> int:
         entry = vhistory[shard_of(key)].get(key)
         t = item_trend(entry, house_ids, hour) if entry else None
         if t:
+            t.append(week_changes(entry, house_ids, hour))  # [3]: 7-day change per house
+            t.append(hour_changes(entry, house_ids, hour))  # [4]: 1-hour change per house
             vtrends[key] = t
     write_json(out / "variants.json", {"houses": house_ids, "updatedAt": now, "names": variants.name_table(suffix_names),
                                        "items": vlatest, "recent": vrecent, "trends": vtrends})

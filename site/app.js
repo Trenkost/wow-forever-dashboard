@@ -64,11 +64,12 @@ function applyCore(d) {
     const t = state.trends?.items?.[id];
     const chg = state.allHouses.map((h, i) => (t && tIdx[i] >= 0 && t[0][tIdx[i]] != null) ? t[0][tIdx[i]] / 10 : null);
     const chg7 = state.allHouses.map((h, i) => (t?.[3] && tIdx[i] >= 0 && t[3][tIdx[i]] != null) ? t[3][tIdx[i]] / 10 : null);
+    const chg1 = state.allHouses.map((h, i) => (t?.[4] && tIdx[i] >= 0 && t[4][tIdx[i]] != null) ? t[4][tIdx[i]] / 10 : null);
     const sparkHouse = t ? state.allHouses.find((h, i) => tIdx[i] === t[1]) : null;
     return {
       id: +id, per, units, name: info ? info[0] : `Item ${id}`, quality: info ? info[1] : "COMMON", icon: info ? info[4] : "",
       cls: info ? info[2] || "" : "", sub: info ? info[3] || "" : "",
-      chg, chg7, spark: t && t[2].length ? t[2] : null, sparkHouse,
+      chg, chg7, chg1, spark: t && t[2].length ? t[2] : null, sparkHouse,
     };
   });
   state.rowsAll.push(...variantRows(tIdx));
@@ -632,13 +633,14 @@ function variantRows(tIdx) {
     for (const key of keys) {
       const per = vIdx.map(i => i >= 0 && v.items[key] ? v.items[key][i] : null);
       const t = v.trends?.[key];
-      const chg = state.allHouses.map((h, i) => (t && tIdx[i] >= 0 && vIdx[i] >= 0 && t[0][vIdx[i]] != null) ? t[0][vIdx[i]] / 10 : null);
+      const tv = n => state.allHouses.map((h, i) => (t?.[n] && tIdx[i] >= 0 && vIdx[i] >= 0 && t[n][vIdx[i]] != null) ? t[n][vIdx[i]] / 10 : null);
+      const chg = tv(0), chg7 = tv(3), chg1 = tv(4);
       const sfx = suffixOf(key), dup = counts[sfx] > 1 ? ` · #${bonusOf(key)}` : "";
       rows.push({
         id: key, base: +base, bonus: bonusOf(key), suffix: sfx ? sfx + dup : "No suffix", per, units: per.reduce((s, p) => s + (p ? p[3] : 0), 0),
         name: `${info ? info[0] : `Item ${base}`}${sfx ? ` ${sfx}${dup}` : ""}`, quality: info ? info[1] : "COMMON", icon: info ? info[4] : "",
         cls: info ? info[2] || "" : "", sub: info ? info[3] || "" : "",
-        chg, spark: t && t[2].length ? t[2] : null, sparkHouse: t ? state.allHouses.find(h => vIdx[h.idx] === t[1]) : null,
+        chg, chg7, chg1, spark: t && t[2].length ? t[2] : null, sparkHouse: t ? state.allHouses.find(h => vIdx[h.idx] === t[1]) : null,
       });
     }
   }
@@ -744,7 +746,8 @@ function maskRow(r) {
   const on = new Set(state.houses.map(h => h.idx));
   const per = r.per.map((p, i) => on.has(i) ? p : null), chg = r.chg.map((c, i) => on.has(i) ? c : null);
   const chg7 = r.chg7 ? r.chg7.map((c, i) => on.has(i) ? c : null) : null;
-  return { ...r, per, chg, chg7, units: per.reduce((a, p) => a + (p ? p[3] : 0), 0),
+  const chg1 = r.chg1 ? r.chg1.map((c, i) => on.has(i) ? c : null) : null;
+  return { ...r, per, chg, chg7, chg1, units: per.reduce((a, p) => a + (p ? p[3] : 0), 0),
     sparkHouse: r.sparkHouse && on.has(r.sparkHouse.idx) ? r.sparkHouse : null, spark: r.sparkHouse && on.has(r.sparkHouse.idx) ? r.spark : null };
 }
 const marketName = hs => hs.length === state.allHouses.length ? "All houses" : hs.map(h => h.name).join(" + ");
@@ -998,12 +1001,14 @@ function secPrice(r, h) {
   if (others.length) x = Math.min(x, SANE_X * Math.min(...others));
   return x;
 }
+// Change windows: 1 hour (scan before the latest), 24 hours and 7 days, each weighted by market value.
+const SEC_CHG = [["1h", "chg1"], ["24h", "chg"], ["7d", "chg7"]];
 function sectorRows() {
   const hs = state.houses;
   const out = [];
   for (const r of sectorItems()) {
-    let units = 0, cap = 0, sold = 0, vol = 0, wchg = 0, wsum = 0, wthru = 0, tsum = 0;
-    const trend = SEC.period === "7d" ? r.chg7 || [] : r.chg;
+    let units = 0, cap = 0, sold = 0, vol = 0, wthru = 0, tsum = 0;
+    const trends = SEC_CHG.map(([, f]) => [r[f] || [], 0, 0]);   // per window: [changes, weighted sum, weight]
     for (const h of hs) {
       const p = r.per[h.idx];
       if (!p) continue;
@@ -1011,13 +1016,14 @@ function sectorRows() {
       units += p[3]; cap += px * p[3];
       const c = liqOf(r, h);
       if (c) { sold += c[0]; vol += c[0] * px; if (c[1] != null) { wthru += c[1] * c[0]; tsum += c[0]; } }
-      const ch = trend[h.idx];
-      if (ch != null) { wchg += ch * px * p[3]; wsum += px * p[3]; }
+      for (const t of trends) { const ch = t[0][h.idx]; if (ch != null) { t[1] += ch * px * p[3]; t[2] += px * p[3]; } }
     }
     if (!units) continue;
     out.push({ r, name: r.name, cls: r.cls || "Unclassified", sub: r.sub || r.cls || "Unclassified", units, cap, sold, vol, hour: sold / 24,
-      price: cap / units, chg: wsum ? wchg / wsum : null, thru: tsum ? wthru / tsum : null });
+      price: cap / units, thru: tsum ? wthru / tsum : null, ...Object.fromEntries(SEC_CHG.map(([k], i) => [k, trends[i][2] ? trends[i][1] / trends[i][2] : null])) });
   }
+  // chg: the window the map is coloured by.
+  for (const x of out) x.chg = x[SEC.period];
   return out;
 }
 function secTree(rs) {
@@ -1067,7 +1073,7 @@ function drawSectors(rs) {
   if (!W || !H) return;
   const m = document.getElementById("sec-size").value, { groups } = secTree(rs), depth = SEC.path.length;
   const sum = xs => xs.reduce((a, x) => a + x[m], 0);
-  const chgOf = xs => { const c = xs.reduce((a, x) => a + (x.chg != null ? x.cap : 0), 0); return c ? xs.reduce((a, x) => a + (x.chg ?? 0) * x.cap, 0) / c : null; };
+  const chgOf = (xs, f = "chg") => { const c = xs.reduce((a, x) => a + (x[f] != null ? x.cap : 0), 0); return c ? xs.reduce((a, x) => a + (x[f] ?? 0) * x.cap, 0) / c : null; };
   let html = "";
   for (const g of squarify([...groups].map(([name, kids]) => ({ name, kids, v: sum([...kids.values()].flat()) })), 0, 0, W, H)) {
     const head = g.h > 40 && g.w > 60 ? 18 : 0;
@@ -1083,12 +1089,12 @@ function drawSectors(rs) {
       const label = big ? `<text x="${k.x + k.w / 2}" y="${k.y + k.h / 2 - 2}" text-anchor="middle" class="t1" font-size="${fs}">${esc(secFit(k.name, k.w - 8, fs * .62))}</text><text x="${k.x + k.w / 2}" y="${k.y + k.h / 2 + fs * .95}" text-anchor="middle" class="t2" font-size="${Math.max(10, fs * .72)}">${k.chg == null ? "–" : `${k.chg >= 0 ? "+" : ""}${k.chg.toFixed(2)}%`}</text>` : "";
       const item = depth >= 1 && !k.other ? k.xs[0].r.id : null;
       const hl = SEC.hl != null && k.xs.some(x => secHit(x, SEC.hl)) ? ` class="hl"` : "";
-      html += `<g class="tile" data-g="${esc(g.name)}"${depth === 0 ? ` data-k="${esc(k.name)}"` : ""}${item != null ? ` data-open="${item}"` : ""} data-tip="${esc(JSON.stringify([k.name, k.v, k.chg, k.xs.length]))}" tabindex="0"><rect${hl} x="${k.x}" y="${k.y}" width="${Math.max(0, k.w)}" height="${Math.max(0, k.h)}" fill="${secColor(k.chg)}"/>${label}</g>`;
+      html += `<g class="tile" data-g="${esc(g.name)}"${depth === 0 ? ` data-k="${esc(k.name)}"` : ""}${item != null ? ` data-open="${item}"` : ""} data-tip="${esc(JSON.stringify([k.name, k.v, SEC_CHG.map(([f]) => chgOf(k.xs, f)), k.xs.length]))}" tabindex="0"><rect${hl} x="${k.x}" y="${k.y}" width="${Math.max(0, k.w)}" height="${Math.max(0, k.h)}" fill="${secColor(k.chg)}"/>${label}</g>`;
     }
   }
   svg.innerHTML = html;
 }
-const SEC_COLS = [["name", "Category / item"], ["price", "Price"], ["cap", "Mkt value"], ["vol", "Traded/day"], ["sold", "Sold/day"], ["hour", "Sold/h"], ["chg", "Δ"], ["thru", "Sell-thru"]];
+const SEC_COLS = [["name", "Category / item"], ["price", "Price"], ["cap", "Mkt value"], ["vol", "Traded/day"], ["sold", "Sold/day"], ["hour", "Sold/h"], ...SEC_CHG.map(([f]) => [f, `${f} <span class="delta">Δ</span>`]), ["thru", "Sell-thru"]];
 // The list is a tree under the map's current path: categories (item class), then subcategories
 // (subclass), then items. Each group row adds up its items: market value, gold traded and units
 // sold are sums, the change is weighted by market value and sell-through by units sold.
@@ -1101,13 +1107,14 @@ function secHit(x, key) {
   return x.cls === cls && (key[0] === "c" || x.sub === sub);
 }
 function secAgg(xs) {
-  let units = 0, cap = 0, sold = 0, vol = 0, wc = 0, ws = 0, wt = 0, ts = 0;
+  let units = 0, cap = 0, sold = 0, vol = 0, wt = 0, ts = 0;
+  const w = SEC_CHG.map(() => [0, 0]);
   for (const x of xs) {
     units += x.units; cap += x.cap; sold += x.sold; vol += x.vol;
-    if (x.chg != null) { wc += x.chg * x.cap; ws += x.cap; }
+    SEC_CHG.forEach(([f], i) => { if (x[f] != null) { w[i][0] += x[f] * x.cap; w[i][1] += x.cap; } });
     if (x.thru != null) { wt += x.thru * x.sold; ts += x.sold; }
   }
-  return { units, cap, sold, vol, hour: sold / 24, price: null, chg: ws ? wc / ws : null, thru: ts ? wt / ts : null };
+  return { units, cap, sold, vol, hour: sold / 24, price: null, thru: ts ? wt / ts : null, ...Object.fromEntries(SEC_CHG.map(([f], i) => [f, w[i][1] ? w[i][0] / w[i][1] : null])) };
 }
 function secSort(list) {
   const k = SEC.sort, dir = SEC.dir, v = x => x[k] ?? -Infinity;
@@ -1115,7 +1122,7 @@ function secSort(list) {
 }
 function secCells(x, dash) {
   return `<td class="num">${x.price == null ? dash : money(Math.round(x.price))}</td><td class="num">${secGold(x.cap)}</td><td class="num">${x.sold ? secGold(x.vol) : dash}</td>
-    <td class="num">${x.sold ? velText(x.sold) : dash}</td><td class="num">${x.sold ? velText(x.hour) : dash}</td><td class="num">${x.chg == null ? dash : chgText(x.chg)}</td>
+    <td class="num">${x.sold ? velText(x.sold) : dash}</td><td class="num">${x.sold ? velText(x.hour) : dash}</td>${SEC_CHG.map(([f]) => `<td class="num${f === SEC.period ? " sec-on" : ""}">${x[f] == null ? dash : chgText(x[f])}</td>`).join("")}
     <td class="num">${x.thru == null ? dash : Math.round(x.thru * 100) + "%"}</td>`;
 }
 function secListRows(xs, levels, cls, lv, dash) {
@@ -1123,7 +1130,7 @@ function secListRows(xs, levels, cls, lv, dash) {
     const items = secSort(xs.slice()), key = secKey(cls, xs[0]?.sub), all = SEC.more.has(key);
     const shown = all ? items : items.slice(0, SEC_ITEMS);
     return shown.map(x => `<tr class="sec-i lv${lv}" data-id="${x.r.id}" data-sec-hl="i:${x.r.id}"><td>${itemCell(x.r)}</td>${secCells(x, dash)}</tr>`).join("") +
-      (items.length > shown.length ? `<tr class="sec-more lv${lv}" data-sec-more="${esc(key)}" tabindex="0"><td colspan="8">Show all ${items.length.toLocaleString()} items</td></tr>` : "");
+      (items.length > shown.length ? `<tr class="sec-more lv${lv}" data-sec-more="${esc(key)}" tabindex="0"><td colspan="10">Show all ${items.length.toLocaleString()} items</td></tr>` : "");
   }
   const field = levels[0], groups = new Map();
   for (const x of xs) { const g = x[field]; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(x); }
@@ -1138,9 +1145,9 @@ function renderSectors() {
   if (state.view !== "sectors") return;
   const rs = sectorRows(), { inPath } = secTree(rs), k = SEC.sort, dir = SEC.dir, d = SEC.path.length;
   const t = document.getElementById("sec-table");
-  t.tHead.innerHTML = `<tr>${SEC_COLS.map(([key, label]) => `<th class="${key === "name" ? "" : "num"}" data-sec-sort="${key}"${key === k ? ` aria-sort="${dir > 0 ? "ascending" : "descending"}"` : ""}>${key === "chg" ? `${SEC.period} <span class="delta">Δ</span>` : label}${key === k ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
+  t.tHead.innerHTML = `<tr>${SEC_COLS.map(([key, label]) => `<th class="${key === "name" ? "" : "num"}${key === SEC.period ? " sec-on" : ""}" data-sec-sort="${key}"${key === k ? ` aria-sort="${dir > 0 ? "ascending" : "descending"}"` : ""}>${label}${key === k ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
   const dash = `<span class="dim">–</span>`;
-  t.tBodies[0].innerHTML = inPath.length ? secListRows(inPath, ["cls", "sub"].slice(d), SEC.path[0], 0, dash) : `<tr><td colspan="8" class="dim">No items listed in these houses.</td></tr>`;
+  t.tBodies[0].innerHTML = inPath.length ? secListRows(inPath, ["cls", "sub"].slice(d), SEC.path[0], 0, dash) : `<tr><td colspan="10" class="dim">No items listed in these houses.</td></tr>`;
   const ngroups = new Set(inPath.map(x => d === 0 ? x.cls : x.sub)).size;
   document.getElementById("sec-count").textContent = `${d < 2 ? `${ngroups.toLocaleString()} ${d === 0 ? "categories" : "subcategories"} · ` : ""}${inPath.length.toLocaleString()} items · ${secGold(inPath.reduce((a, x) => a + x.cap, 0))}`;
   document.getElementById("sec-crumbs").innerHTML = [`<button type="button" class="fk" data-sec-path="0">All sectors</button>`, ...SEC.path.map((p, i) => `<span class="dim">›</span><button type="button" class="fk" data-sec-path="${i + 1}">${esc(p)}</button>`)].join("");
@@ -1160,8 +1167,8 @@ function renderSectors() {
   svg.addEventListener("mousemove", e => {
     const t = e.target.closest("[data-tip]");
     if (!t) { tip.style.display = "none"; return; }
-    const [name, v, chg, n] = JSON.parse(t.dataset.tip), m = document.getElementById("sec-size").value;
-    tip.innerHTML = `<b>${esc(name)}</b><div><span>${m === "cap" ? "Market value" : "Traded a day"}</span><span>${secGold(v)}</span></div><div><span>${SEC.period}</span>${chg == null ? "–" : chgText(chg)}</div>${n > 1 ? `<div><span>Items</span><span>${n.toLocaleString()}</span></div>` : ""}`;
+    const [name, v, chgs, n] = JSON.parse(t.dataset.tip), m = document.getElementById("sec-size").value;
+    tip.innerHTML = `<b>${esc(name)}</b><div><span>${m === "cap" ? "Market value" : "Traded a day"}</span><span>${secGold(v)}</span></div>${SEC_CHG.map(([f], i) => `<div${f === SEC.period ? ` class="on"` : ""}><span>${f} change</span>${chgs[i] == null ? "–" : chgText(chgs[i])}</div>`).join("")}${n > 1 ? `<div><span>Items</span><span>${n.toLocaleString()}</span></div>` : ""}`;
     tip.style.display = "block";
     tip.style.left = Math.min(e.clientX + 14, innerWidth - 290) + "px"; tip.style.top = (e.clientY + 14) + "px";
   });
@@ -1566,7 +1573,7 @@ function renderInvest() {
     const cells = s ? `<td class="num">${money(s.now)}</td><td class="num">${pct(s.c7)}</td><td class="num hide-sm">${pct(s.c30)}</td>
       <td class="num hide-sm">${pct(s.peak)}</td><td class="num hide-sm">${pct(s.slope, 1)}</td><td class="num hide-sm">${pct(s.supply)}</td><td class="num hide-sm">${vsc}</td>
       <td><span class="call ${call.cls}" title="${esc(call.tip)}">${call.text}</span> <span class="dim conf" title="Confidence">${esc(s.conf[0].toUpperCase())}</span></td>`
-      : `<td class="num dim" colspan="8">Not listed in this house recently</td>`;
+      : `<td class="num dim" colspan="10">Not listed in this house recently</td>`;
     return `<tr data-id="${id}" title="${esc(it.note)}"><td>${itemCell(r)}</td><td class="dim hide-sm">${esc(GROUP_NAMES[it.group] || it.group)}</td>${cells}</tr>`;
   }).join("") || `<tr><td colspan="10" class="dim">No items in this group.</td></tr>`;
 

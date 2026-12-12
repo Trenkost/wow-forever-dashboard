@@ -76,3 +76,14 @@ class WeekChangeTest(unittest.TestCase):
         daily = {"h": [[now - 1, 100, 900, 5]], "d": [[(now - 7 * 24) // 24, 100, 1200, 5, 1]]}
         stale = {"h": [[now - 50, 100, 900, 5]]}
         self.assertEqual(c.week_changes({"114": hourly, "111": daily, "117": stale}, [114, 111, 117], now), [100, -250, None])
+
+
+class HourChangeTest(unittest.TestCase):
+    def test_hour_change_uses_previous_scan(self):
+        import collect as c
+        now = 24 * 1000 + 10
+        ok = {"h": [[now - 5, 100, 900, 5], [now - 1, 100, 1000, 5], [now, 100, 1020, 5]]}
+        gap = {"h": [[now - 6, 100, 1000, 5], [now, 100, 1100, 5]]}
+        one = {"h": [[now, 100, 1000, 5]]}
+        stale = {"h": [[now - 10, 100, 1000, 5], [now - 9, 100, 1100, 5]]}
+        self.assertEqual(c.hour_changes({"1": ok, "2": gap, "3": one, "4": stale}, [1, 2, 3, 4, 5], now), [20, None, None, None, None])
