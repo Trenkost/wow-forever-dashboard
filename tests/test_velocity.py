@@ -170,6 +170,18 @@ class Blend(unittest.TestCase):
         self.assertEqual(stats[5], [80, 110, 130, 40, 4, 120, 100, 20])
         self.assertEqual(stats[6], [10, 12, 12, 3, 1, 12, None, 0])     # no sales: listing value
 
+    def test_market_value_capped_at_listing_value(self):
+        # Deviate Scale, Horde, Dec 12 2026: sold at 2.62s then 1.60s, now listed from 92c with
+        # the cheapest 15% at 1.09s. Old sales must not hold market value above what it costs now.
+        import collect
+        hist = {i: {} for i in range(collect.SHARDS)}
+        row = lambda day, sold, value: [day, sold, value] + [0] * (v.ROW_LEN - 3)
+        hist[6470 % collect.SHARDS]["6470"] = {"114": {"v": [row(100, 298, 78216), row(101, 3724, 594812)]}}
+        stats = {6470: [92, 109, 175, 1699, 245]}
+        collect.blend_market(stats, hist, 114, 101)
+        self.assertEqual(stats[6470][1], 109)
+        self.assertEqual(stats[6470][5:], [109, 167, 4022])
+
 
     def test_day_far_above_listing_left_out(self):
         import collect
