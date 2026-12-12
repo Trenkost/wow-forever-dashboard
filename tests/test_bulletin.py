@@ -45,6 +45,14 @@ class Index(unittest.TestCase):
 
 
 class Ranking(unittest.TestCase):
+    def test_fresh_hotfixes_rank_near_the_top(self):
+        end = H(2026, 12, 12, 14)
+        note = {"d": "2026-12-12", "items": [[1, 1, 0.1, 114, 3000, None, None, 50000]]}   # +10%, 15,000g a day
+        fresh = bulletin.hotfix_score(note, end)
+        self.assertGreater(fresh, bulletin.mover_score([2, 50000, 75000, 0.5, 3000]))      # beats a +50% busy mover
+        old = bulletin.hotfix_score({**note, "d": "2026-12-10"}, end)
+        self.assertLess(old, fresh)
+
     def test_busy_markets_outrank_thin_big_moves(self):
         thin = [1, 1000, 2000, 1.0, 100]          # +100%, 100 sold a day at 10s: 10g a day
         busy = [2, 50000, 62500, 0.25, 3000]      # +25%, 3,000 a day at 5g: 15,000g a day

@@ -2487,17 +2487,23 @@ function seriesFor(hist, range) {
 }
 
 // Wilder's RSI over a series of points: null until `n` changes have been seen.
-const RSI_N = 14;
+// Moves are measured in percent (log returns), so a 1c tick on a 50c item counts as much as 1g on 50g.
+// RSI_CUSHION adds a small, equal amount of gain and loss to both averages: without it, a price that only
+// drifts by a copper or two in one direction (common when the market value barely moves for hours) reads
+// a flat 0 or 100, exactly like a crash. With it, only moves that are big next to ~0.5% over 14 points
+// push RSI towards the ends, and steady one-way crashes still read near 0 or 100.
+const RSI_N = 14, RSI_CUSHION = 0.005 / RSI_N;
 function rsi(pts, n = RSI_N) {
   const out = new Array(pts.length).fill(null);
   if (pts.length <= n) return out;
+  const chg = i => pts[i].mkt > 0 && pts[i - 1].mkt > 0 ? Math.log(pts[i].mkt / pts[i - 1].mkt) : 0;
   let g = 0, l = 0;
-  for (let i = 1; i <= n; i++) { const d = pts[i].mkt - pts[i - 1].mkt; d > 0 ? g += d : l -= d; }
+  for (let i = 1; i <= n; i++) { const d = chg(i); d > 0 ? g += d : l -= d; }
   g /= n; l /= n;
-  const val = () => l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l);
+  const val = () => 100 - 100 / (1 + (g + RSI_CUSHION) / (l + RSI_CUSHION));
   out[n] = val();
   for (let i = n + 1; i < pts.length; i++) {
-    const d = pts[i].mkt - pts[i - 1].mkt;
+    const d = chg(i);
     g = (g * (n - 1) + Math.max(d, 0)) / n;
     l = (l * (n - 1) + Math.max(-d, 0)) / n;
     out[i] = val();
@@ -2682,7 +2688,7 @@ function drawChart(hist, range) {
     } else {
       const thin = drawn.filter(d => d.low === "thin").map(d => d.name), unk = drawn.filter(d => d.low === "unknown").map(d => d.name);
       const list = a => a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0];
-      rsiNote = `RSI ${RSI_N} uses the last ${RSI_N} price changes in this range${range === "All" ? " (daily points before hourly scans began, hourly after)" : " (hourly)"}. Above 70 means the price rose fast, below 30 it fell fast.` +
+      rsiNote = `RSI ${RSI_N} uses the last ${RSI_N} price changes in this range${range === "All" ? " (daily points before hourly scans began, hourly after)" : " (hourly)"}. Above 70 means the price rose fast, below 30 it fell fast. Moves are in percent, and drifts of a fraction of a percent don't count as a trend, so a price that only ticks by a copper or two doesn't pin RSI at 0 or 100.` +
         (thin.length ? ` <b>Low confidence for ${esc(list(thin))}</b>: a thin market (under 2 sold a day, or under 30% of leaving listings bought), where one listing can move the price, so the line is faded.` : "") +
         (unk.length ? ` <b>Low confidence for ${esc(list(unk))}</b>: no sales data yet to judge demand, so the line is faded.` : "");
     }
