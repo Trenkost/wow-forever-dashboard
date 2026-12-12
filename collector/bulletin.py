@@ -64,6 +64,12 @@ SALES_MIN = 5
 # grows with the square root, so 100x the gold traded is 10x the weight, within WEIGHT_MIN..WEIGHT_MAX.
 WEIGHT_REF = 1000 * 10000       # 1,000 gold a day, in copper
 WEIGHT_MIN, WEIGHT_MAX = 0.1, 4.0
+# Blizzard hotfixes and patch notes that name items rank high in Top news: a fresh note scores
+# HOT_BASE (above most single-item moves), fading by HOT_FADE a day over the 3 days notes are shown,
+# plus its items' moves in the window weighted like movers. Up to HOT_STORIES notes get a story.
+HOT_BASE = 6.0
+HOT_FADE = 0.6
+HOT_STORIES = 2
 SUPPLY_CAP = 4                  # a supply story's size: listings x(1 + this) at most, before the weight
 SALES_PACE = 0.25
 SALES_GONE = 0.5
@@ -164,6 +170,22 @@ def supply_score(r: list) -> float:
     ratio = r[3] / max(r[2], 1)
     size = min(SUPPLY_CAP, max(ratio, 1 / max(ratio, 0.01)) - 1)
     return size * _weight((r[5] if len(r) > 5 else 0) * (r[6] if len(r) > 6 else 0))
+
+
+def _hot_gold(it: list) -> float:
+    """Copper a hotfix item trades a day, from its row [id, guess, change, house, sold a day, ..., market]."""
+    return (it[4] or 0) * ((it[7] if len(it) > 7 else None) or 0)
+
+
+def hotfix_score(note: dict, end: int) -> float:
+    """A hotfix story's rank: HOT_BASE fading with the note's age in days, plus its items' window moves
+    weighted by gold traded a day, like movers."""
+    try:
+        age = max(0, end // 24 - calendar.timegm(time.strptime(note["d"], "%Y-%m-%d")) // 86400)
+    except (KeyError, TypeError, ValueError):
+        age = 3
+    moves = sum(abs(it[2] or 0) * 2 * _weight(_hot_gold(it)) for it in note.get("items") or [])
+    return HOT_BASE * HOT_FADE ** age + moves
 
 
 def _chg(a: float, b: float) -> float:
@@ -328,7 +350,7 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
     dip_new.sort(key=lambda r: r[4])
     dip_open.sort(key=lambda r: r[4])
 
-    # Hotfix tie-ins: [id, guess, window change, house, sold a day, 3-day move, score]. The window change
+    # Hotfix tie-ins: [id, guess, window change, house, sold a day, 3-day move, score, market]. The window change
     # is the liquid-items blend where the item is liquid, else its market value in the house where it
     # sells most (any house it was listed in at both ends); None only when no house listed it both times.
     hot = []
@@ -339,7 +361,7 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
             px = max(hot_px.get(it["id"]) or [], key=lambda r: r[3], default=None)
             chg = round(im[0] / im[1] - 1, 4) if im and im[1] else round(px[2] / px[1] - 1, 4) if px else None
             its.append([it["id"], it.get("dir", 0), chg, px[0] if px else None, round(px[3], 1) if px else None,
-                        it.get("move"), it.get("score")])
+                        it.get("move"), it.get("score"), px[2] if px else None])
         hot.append({"d": n["d"], "text": n["text"], "items": its})
 
     ed = {"start": start, "end": end, "houses": house_out, "sectors": {"up": sec_up, "down": sec_dn},
@@ -521,11 +543,12 @@ def write_up(ed: dict, items: dict, hname: dict, say: Phraser) -> tuple[str, lis
     if sec["up"]:
         s0 = sec["up"][0]
         stories.append((s0["chg"] * 3, "sector", say("sector", s=secname(s0), p=_pct(s0["chg"])), None, None))
-    if ed["hotfix"]:
-        n = ed["hotfix"][0]
-        its = ", ".join(_tok(i[0], items) + (f" {_pct(i[2])}" if i[2] is not None else "") for i in n["items"])
-        lines.append(say("hotfix", x=n["text"], i=its))
-        stories.append((0.05, "hotfix", f"Hotfix: {n['text']}", n["items"][0][0] if n["items"] else None, None))
+    for k, n in enumerate(ed["hotfix"][:HOT_STORIES]):
+        if k == 0:
+            its = ", ".join(_tok(i[0], items) + (f" {_pct(i[2])}" if i[2] is not None else "") for i in n["items"])
+            lines.append(say("hotfix", x=n["text"], i=its))
+        lead = max(n["items"], key=_hot_gold, default=None)   # chart the item that trades the most gold
+        stories.append((hotfix_score(n, ed["end"]), "hotfix", f"Hotfix: {n['text']}", lead[0] if lead else None, None))
 
     stories.sort(key=lambda s: -s[0])
     if houses:
