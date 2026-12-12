@@ -856,6 +856,8 @@ def main() -> int:
     ap.add_argument("--max-recipe-calls", type=int, default=int(os.environ.get("MAX_RECIPE_CALLS", "1500")))
     ap.add_argument("--wait-for-fresh", type=float, default=float(os.environ.get("WAIT_FOR_FRESH_MINUTES", "0")),
                     help="minutes to keep re-checking a house that Blizzard hasn't republished yet")
+    ap.add_argument("--remarket-dir", default=os.environ.get("REMARKET_DIR"),
+                    help="folder with listing.json from collector/remarket.py: rebuild past market values")
     ap.add_argument("--gapfill-dir", default=os.environ.get("GAPFILL_DIR"),
                     help="folder with points.json from collector/gapfill.py to merge into history")
     args = ap.parse_args()
@@ -884,6 +886,13 @@ def main() -> int:
         from gapfill import merge_gapfill
         added = merge_gapfill(history, json.loads(gap_points.read_text()), SHARDS)
         print(f"Gap fill: merged {added} hourly points from Umbral Market.")
+
+    # Past market values recomputed with today's formula (remarket.py, from remarket.yml).
+    remarket_file = Path(args.remarket_dir) / "listing.json" if args.remarket_dir else None
+    if remarket_file and remarket_file.exists():
+        from remarket import apply_remarket
+        changed = apply_remarket(history, json.loads(remarket_file.read_text()), SHARDS)
+        print(f"Market value rebuild: {changed} past hourly points recomputed.")
 
     client_id = os.environ.get("BLIZZARD_CLIENT_ID")
     client_secret = os.environ.get("BLIZZARD_CLIENT_SECRET")
