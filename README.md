@@ -51,11 +51,13 @@ The workflow runs again by itself when `sync-worker/` changes. If the token is m
 
 The site sends cookieless visitor stats to [Umami Cloud](https://cloud.umami.is) (site id in `site/index.html`). Each F-key tab counts as its own page (`/wow-forever-dashboard/invest` and so on) and opening an item window sends an "Item opened" event with the item's name. Nothing from the watchlist, portfolio, trades or sync code is sent.
 
-To see the stats inside the dashboard, open `https://trenkost.github.io/wow-forever-dashboard/#admin` and enter the admin passcode. Nothing on the site links there, and the numbers come through the sync server, which holds the Umami API key and only answers with the right passcode (10 wrong tries per 10 minutes per visitor). Unlocking also stops Umami counting that browser's own visits. One-time setup, after the sync server above is set up:
+To see the stats inside the dashboard, open `https://trenkost.github.io/wow-forever-dashboard/#admin` and enter the admin passcode. Nothing on the site links there. The window shows Umami's share page for the site, and the share link comes from the sync server, which only hands it out with the right passcode (10 wrong tries per 10 minutes per visitor), so it never appears in the page source. Unlocking also stops Umami counting that browser's own visits. This works on Umami's free plan, which has no API access. One-time setup, after the sync server above is set up:
 
-1. In Umami Cloud: *Settings → API keys → Create key*. Copy the key.
-2. In this repo: *Settings → Secrets and variables → Actions*, add `UMAMI_API_KEY` (the key) and `ADMIN_PASSCODE` (a long passcode of your choice).
+1. In Umami Cloud: open the website's *Edit* / settings page, turn on *Share URL*, and copy the link.
+2. In this repo: *Settings → Secrets and variables → Actions*, add `UMAMI_SHARE_URL` (the link) and `ADMIN_PASSCODE` (a long passcode of your choice).
 3. *Actions → Deploy sync server → Run workflow*. It copies both secrets to the worker.
+
+Anyone who has the share link itself can read the stats, so don't post it anywhere. If it leaks, turn the share URL off and on again in Umami to get a new one, update the secret and rerun the workflow.
 
 ## Seeding past price history (one-off)
 

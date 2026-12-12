@@ -13,9 +13,9 @@
 //
 // One Durable Object holds every code, which keeps codes unique and writes ordered. It is tiny per user.
 //
-//   GET    /v1/admin/stats?range=24h|7d|30d   -> visitor stats from Umami, for the site owner's Admin window.
-//          Needs "Authorization: Bearer <ADMIN_PASSCODE>". The Umami API key stays here (secret UMAMI_API_KEY),
-//          never in the page. 10 wrong passcodes per IP per 10 minutes, then 429.
+//   GET    /v1/admin          -> { share }  the Umami share link for the site owner's Admin window.
+//          Needs "Authorization: Bearer <ADMIN_PASSCODE>". The link stays here (secret UMAMI_SHARE_URL), never
+//          in the page, since anyone holding it can read the stats. 10 wrong passcodes per IP per 10 minutes, then 429.
 
 const MAX_DATA = 1_500_000, TRIES = 20, TRY_WINDOW = 10 * 60e3, NEW_PER_IP = 20, ADMIN_TRIES = 10;
 
@@ -32,7 +32,7 @@ export default {
     const p = new URL(req.url).pathname;
     let res;
     if (p === "/" || p === "/v1") res = json({ ok: true, app: "wf-ah-sync" });
-    else if (p === "/v1/admin/stats") res = await adminStats(req, env);
+    else if (p === "/v1/admin") res = await admin(req, env);
     else if (p === "/v1/new" || /^\/v1\/s\/\d{6}$/.test(p)) {
       const fwd = new Request(req.url, { method: req.method, headers: { "Content-Type": "application/json", "X-IP": req.headers.get("CF-Connecting-IP") || "?" }, body: ["PUT", "POST"].includes(req.method) ? await req.text() : undefined });
       try { res = await env.STORE.get(env.STORE.idFromName("store")).fetch(fwd); } catch { res = json({ error: "server error" }, 500); }
@@ -43,9 +43,7 @@ export default {
   },
 };
 
-// ---------- owner stats (Umami) ----------
-const RANGES = { "24h": 864e5, "7d": 7 * 864e5, "30d": 30 * 864e5 };
-
+// ---------- owner stats (Umami share link) ----------
 async function sameSecret(a, b) {   // compares hashes, so the time taken says nothing about the passcode
   const h = async s => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
   const [x, y] = await Promise.all([h(a), h(b)]);
@@ -54,41 +52,17 @@ async function sameSecret(a, b) {   // compares hashes, so the time taken says n
   return d === 0;
 }
 
-async function adminStats(req, env) {
+async function admin(req, env) {
   if (req.method !== "GET") return json({ error: "method" }, 405);
-  if (!env.ADMIN_PASSCODE || !env.UMAMI_API_KEY || !env.UMAMI_WEBSITE_ID) return json({ error: "Admin stats aren't set up on the server yet." }, 503);
+  const share = (env.UMAMI_SHARE_URL || "").trim();
+  if (!env.ADMIN_PASSCODE || !/^https:\/\//.test(share)) return json({ error: "Admin stats aren't set up on the server yet." }, 503);
   const given = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   const ok = given.length > 0 && await sameSecret(given, env.ADMIN_PASSCODE);
   // The Durable Object counts wrong passcodes per IP, so they can't be guessed one after another.
   const guard = await env.STORE.get(env.STORE.idFromName("store")).fetch(new Request("https://store/admin-guard", {
     method: "POST", headers: { "X-IP": req.headers.get("CF-Connecting-IP") || "?", "X-OK": ok ? "1" : "0" } }));
   if (guard.status !== 200) return guard;
-
-  const range = RANGES[new URL(req.url).searchParams.get("range")] ? new URL(req.url).searchParams.get("range") : "7d";
-  const endAt = Date.now(), startAt = endAt - RANGES[range];
-  const base = `${env.UMAMI_API || "https://api.umami.is/v1"}/websites/${env.UMAMI_WEBSITE_ID}`;
-  const get = async (path, q = {}) => {
-    const u = new URL(base + path);
-    for (const [k, v] of Object.entries({ startAt, endAt, ...q })) u.searchParams.set(k, v);
-    const r = await fetch(u, { headers: { "x-umami-api-key": env.UMAMI_API_KEY, Accept: "application/json" } });
-    if (!r.ok) throw Object.assign(new Error(`Umami answered ${r.status} for ${path}`), { status: r.status });
-    return r.json();
-  };
-  const soft = p => p.catch(() => null);   // one missing list shouldn't blank the whole window
-  try {
-    const [stats, active, pages, items, referrers, countries, devices] = await Promise.all([
-      get("/stats"),
-      soft(get("/active")),
-      soft(get("/metrics", { type: "path", limit: 20 }).catch(() => get("/metrics", { type: "url", limit: 20 }))),
-      soft(get("/event-data/values", { eventName: "Item opened", propertyName: "item" })),
-      soft(get("/metrics", { type: "referrer", limit: 10 })),
-      soft(get("/metrics", { type: "country", limit: 10 })),
-      soft(get("/metrics", { type: "device", limit: 5 })),
-    ]);
-    return json({ range, startAt, endAt, stats, active, pages, items, referrers, countries, devices });
-  } catch (e) {
-    return json({ error: e.status === 401 || e.status === 403 ? "Umami refused the API key. Check UMAMI_API_KEY." : `Couldn't read stats from Umami (${e.message}).` }, 502);
-  }
+  return json({ share });
 }
 
 export class Store {

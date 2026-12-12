@@ -65,14 +65,14 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ steps.acct.outputs.account }}
-          UMAMI_API_KEY: ${{ secrets.UMAMI_API_KEY }}
+          UMAMI_SHARE_URL: ${{ secrets.UMAMI_SHARE_URL }}
           ADMIN_PASSCODE: ${{ secrets.ADMIN_PASSCODE }}
         run: |
-          if [ -z "$UMAMI_API_KEY" ] || [ -z "$ADMIN_PASSCODE" ]; then
-            echo "::notice::UMAMI_API_KEY or ADMIN_PASSCODE isn't set, so the Admin window has no stats. See README 'Visitor stats'."
+          if [ -z "$UMAMI_SHARE_URL" ] || [ -z "$ADMIN_PASSCODE" ]; then
+            echo "::notice::UMAMI_SHARE_URL or ADMIN_PASSCODE isn't set, so the Admin window has no stats. See README 'Visitor stats'."
             exit 0
           fi
-          printf %s "$UMAMI_API_KEY" | npx --yes wrangler@4 secret put UMAMI_API_KEY
+          printf %s "$UMAMI_SHARE_URL" | npx --yes wrangler@4 secret put UMAMI_SHARE_URL
           printf %s "$ADMIN_PASSCODE" | npx --yes wrangler@4 secret put ADMIN_PASSCODE
 
       - name: Check the server answers
