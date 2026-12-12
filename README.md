@@ -25,7 +25,7 @@ are missing where Forever AH missed a scan (gaps of 1.25 to 4 h occur).
 | item_id | item id |
 | ts | snapshot time, Unix seconds UTC (Forever AH's scan time, not on the hour) |
 | min_unit | lowest buyout per unit, copper |
-| p10_unit | 10th percentile unit buyout (by units), copper |
+| p10_unit | 10th percentile unit buyout, copper (as Forever AH computes it) |
 | median_unit | median unit buyout, copper |
 | mean_unit | mean unit buyout, copper (may be blank) |
 | quantity | units listed |
