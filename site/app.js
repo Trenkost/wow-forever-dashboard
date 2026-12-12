@@ -1314,7 +1314,20 @@ function sortRows(rows, sort) {
 function filteredRows() {
   const q = document.getElementById("search").value.trim().toLowerCase();
   const tests = filterTests(), words = q.split(/[\s'()-]+/).filter(Boolean);
-  return state.rows.filter(r => (!q || acRank(r, q, words) >= 0) && tests.every(t => t(r)));
+  return state.rows.filter(r => (!q || acRank(r, q, words) >= 0 || catMatch(r, q, words)) && tests.every(t => t(r)));
+}
+// The search box also finds a whole category or type by name: "bags", "container", "herb bag",
+// "potions". Every word must start a word of the item's category or type (a plural matches too).
+function catMatch(r, q, words) {
+  if (q.length < 3 || !r.cls) return false;
+  const cw = `${r.cls} ${r.sub}`.toLowerCase().split(/[\s&'()-]+/).filter(Boolean);
+  return words.every(w => cw.some(x => wordMatch(x, w)));
+}
+// A typed word matches a word that starts with it, or with it minus a plural "s"/"es" ("bags" → "bag").
+function wordMatch(x, w) {
+  if (x.startsWith(w)) return true;
+  if (w.length < 4 || !w.endsWith("s")) return false;
+  return x === w.slice(0, -1) || (w.endsWith("es") && x === w.slice(0, -2));
 }
 
 // ---------- research filters ----------
@@ -1436,13 +1449,29 @@ function renderPrices() {
   table.tHead.innerHTML = priceHeader();
   const rows = sortRows(filteredRows(), state.sort);
   table.tBodies[0].innerHTML = rows.slice(0, state.shown).map(priceRow).join("") ||
-    `<tr><td colspan="${3 + priceHouses().length * PRICE_COLS}" class="dim">No items match.</td></tr>`;
+    `<tr><td colspan="${3 + priceHouses().length * PRICE_COLS}" class="dim">${noMatchText()}</td></tr>`;
   document.getElementById("price-count").textContent =
     `${Math.min(rows.length, state.shown).toLocaleString()} of ${rows.length.toLocaleString()}`;
   const more = document.getElementById("more");
   more.hidden = rows.length <= state.shown;
   more.textContent = `Show more (${(rows.length - state.shown).toLocaleString()} left)`;
 }
+const FILTER_NAMES = { "f-house": "House", "f-class": "Category", "f-sub": "Type", "f-quality": "Quality", "f-all": "Listed in every house",
+  "f-pmin": "Price", "f-pmax": "Price", "f-qmin": "Qty", "f-qmax": "Qty", "f-lmin": "Listings", "f-cmin": "24h %", "f-cmax": "24h %",
+  "f-spread": "Spread", "f-flip": "Flippable" };
+// An empty table says what is hiding the items: the search text, or filters left on from before.
+function noMatchText() {
+  const q = document.getElementById("search").value.trim();
+  const on = FILTER_IDS.filter(id => { const v = fVal(id); return v !== "" && v !== false && !(id === "f-house" && v === "any"); })
+    .map(id => FILTER_NAMES[id]).filter((n, i, a) => a.indexOf(n) === i);
+  const why = [q && `the search “${esc(q)}”`, on.length && `${on.length === 1 ? "a filter" : `${on.length} filters`} (${esc(on.join(", "))})`].filter(Boolean);
+  return why.length ? `No items match ${why.join(" and ")}. <button type="button" class="fk" id="f-clear-all">Clear ${why.length > 1 ? "both" : q ? "search" : "filters"}</button>` : "No items match.";
+}
+document.getElementById("price-table").addEventListener("click", e => {
+  if (!e.target.closest("#f-clear-all")) return;
+  document.getElementById("search").value = "";
+  setFilters({});
+});
 // Watchlist: a sidebar on the left that folds to a strip (W toggles it; the choice is saved).
 // One price per item: the cheapest of the houses shown, in the Price setting, with that house's 24h change.
 function renderWatch() {
@@ -3315,7 +3344,7 @@ function acRank(r, q, words) {
   if (id === q) return 0;
   if (n.startsWith(q)) return 1;
   const nw = n.split(/[\s'()-]+/);
-  if (words.every(w => nw.some(x => x.startsWith(w)))) return 2;
+  if (words.every(w => nw.some(x => wordMatch(x, w)))) return 2;
   return n.includes(q) || id.startsWith(q) ? 3 : -1;
 }
 function acMatches(q) {
