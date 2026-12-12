@@ -1,0 +1,57 @@
+name: Export one house (called by hourly-export.yml)
+
+on:
+  workflow_call:
+    inputs:
+      house:
+        type: number
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  pass:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        pass: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Get saved data
+        run: |
+          mkdir -p hourly-data
+          git fetch -q origin hourly-data
+          git branch -f hourly-src FETCH_HEAD
+          git archive hourly-src | tar -x -C hourly-data
+
+      - name: Export house ${{ inputs.house }}, pass ${{ matrix.pass }}
+        env:
+          PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: python collector/hourly_export.py --house ${{ inputs.house }} --out hourly-data --minutes 320
+
+      - name: Save to the hourly-data branch
+        if: always()
+        run: |
+          H="${{ inputs.house }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            git fetch -q origin hourly-data
+            git checkout -q -f -B hourly-data FETCH_HEAD
+            rm -rf "$H" && mkdir -p "$H"
+            cp -r "hourly-data/$H/." "$H/" 2>/dev/null || true
+            git add -A "$H"
+            git commit -q -m "Hourly export: house $H" || { echo "nothing new"; exit 0; }
+            git push -q origin hourly-data && exit 0
+            sleep $((attempt * 7))
+          done
+          exit 1

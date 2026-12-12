@@ -8,7 +8,7 @@ request a second as their API page asks, and writes compressed CSV parts:
 
     <out>/<house_id>/part-000.csv.gz, part-001.csv.gz, ...
     <out>/<house_id>/progress.json        (items done, so a re-run resumes)
-    <out>/items.csv                       (item names and classes)
+    <out>/<house_id>/items.csv            (item names and classes)
 
 It does not touch the dashboard's own data files.
 
@@ -123,11 +123,12 @@ def main() -> int:
                 "todo": todo, "done": 0, "parts": 0, "rows": 0, "empty": [], "failed": []}
         print(f"House {args.house}: {len(listed)} items listed now, {len(todo)} including ones seen before.")
 
-    items_path = Path(args.out) / "items.csv"
+    items_path = d / "items.csv"
     known = {}
-    if items_path.exists():
-        with items_path.open() as fh:
-            known = {int(r["item_id"]): r for r in csv.DictReader(fh)}
+    for src in (Path(args.out) / "items.csv", items_path):  # older runs wrote one shared file
+        if src.exists():
+            with src.open() as fh:
+                known.update({int(r["item_id"]): r for r in csv.DictReader(fh)})
 
     todo = prog["todo"]
     batch: list[list] = []
