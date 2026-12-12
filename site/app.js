@@ -2130,12 +2130,12 @@ async function openDetail(id, { keep = false } = {}) {
           <div class="legend" role="group" aria-label="Show houses">${state.houses.map(h => `<button class="toggle" data-series="${h.id}" aria-pressed="${!state.chartHidden.has(String(h.id))}" title="${esc(houseTitle(h))}"><i style="border-color:${HOUSE_STYLE[h.name]?.color}"></i>${esc(h.name)}</button>`).join("")}${classicRef(id).length ? `<button class="toggle" data-series="classic" aria-pressed="${!state.chartHidden.has("classic")}"><i class="classic-key"></i>Classic</button>` : ""}</div>
           <div class="seg" role="group" aria-label="Range">${["1d", "7d", "14d", "All"].map((k, i) => `<button class="fk" data-range="${k}" aria-pressed="${k === chartRangePref()}">${k}</button>`).join("")}</div>
         </div>
-        <div class="line-key" aria-label="Line key"><span><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke-width="2" stroke-dasharray="7 5"/></svg>Market value</span><span><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke-width="1.75"/></svg>Lowest buyout</span><span><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke-width="1.5" stroke-dasharray="1 4" stroke-linecap="round"/></svg>Highest bid</span><span class="dim">Colour = house</span></div>
+        <div class="line-key" aria-label="Line key"><span><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke-width="2" stroke-dasharray="7 5"/></svg>Market value</span><span><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke-width="1.75"/></svg>Lowest buyout</span><span id="bid-key" hidden><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke-width="1.5" stroke-dasharray="1 4" stroke-linecap="round"/></svg>Highest bid</span><span class="dim">Colour = house</span></div>
         <div class="chart-controls pane-controls">
           <div class="legend" role="group" aria-label="Extra panes">
             <button class="toggle" data-pane="volume" aria-pressed="${!!state.chartPanes.volume}" title="Bars under the price lines: units listed at each scan, stacked by house"><i class="vol-key"></i>Volume</button>
 <button class="toggle" data-pane="low" aria-pressed="${!!state.chartPanes.low}" title="Solid lines: the cheapest single unit listed in each house at each scan. Dashed lines are market value, which blends recent sale prices with the cheapest 15% of listings."><i class="low-key"></i>Lowest buyout</button>
-            <button class="toggle" data-pane="bids" aria-pressed="${!!state.chartPanes.bids}" title="Dotted lines with dots: the highest current bid on this item's auctions in each house, each hourly scan. A bid is on one seller's auction (gear only); there are no buy orders."><i class="bid-key"></i>Bids</button>
+            <button class="toggle" data-pane="bids" id="bid-toggle" hidden aria-pressed="${!!state.chartPanes.bids}" title="Dotted lines with dots: the highest current bid on this item's auctions in each house, each hourly scan. A bid is on one seller's auction (gear only); there are no buy orders."><i class="bid-key"></i>Bids</button>
             <button class="toggle" data-pane="rsi" aria-pressed="${!!state.chartPanes.rsi}" title="Relative Strength Index, 14 points: average gains vs average losses in market value, 0 to 100. Above 70 the price has risen fast (overbought), below 30 it has fallen fast (oversold)"><i class="rsi-key"></i>RSI 14</button>
           </div>
         </div>
@@ -2545,9 +2545,15 @@ function drawChart(hist, range) {
   // Classic on the same day after its own launch, placed on Forever's timeline.
   const ref = state.chartHidden.has("classic") ? [] : classicRef(state.detailId).filter(p => p.t >= t0 - 86400 && p.t <= t1 + 86400);
   // Highest current bid per house at each scan (collector/bids.py), as dotted lines.
-  const bidSeries = !panes.bids ? [] : series.map(s => ({ house: s.house,
+  // Only items with bids in this range get the Bids toggle and key; stackable goods never do.
+  const bidAll = series.map(s => ({ house: s.house,
     pts: (hist[s.house.id]?.bh || []).map(r => ({ t: r[0] * 3600, mkt: r[1], med: r[2], n: r[3] })).filter(p => p.t >= t0 - 3600 && p.t <= t1 + 3600) }))
     .filter(s => s.pts.length);
+  const bidSeries = panes.bids ? bidAll : [];
+  for (const [elId, show] of [["bid-toggle", bidAll.length], ["bid-key", bidSeries.length]]) {
+    const e = document.getElementById(elId);
+    if (e) e.hidden = !show;
+  }
   const vals = withLead.map(p => p.mkt).concat(panes.low ? withLead.map(p => p.min).filter(v => v > 0) : [], ref.map(p => p.mkt), bidSeries.flatMap(s => s.pts.map(p => p.mkt)));
   const vMin = Math.min(...vals), vMax = Math.max(...vals);
   const step = niceStep(((vMax - vMin) || vMax || 1) * 1.2 / 4);
