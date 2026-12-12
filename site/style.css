@@ -1003,6 +1003,8 @@ figure.sp-fig { margin: 10px 0 4px; }
 .lc-line { fill: none; stroke: var(--amber); stroke-width: 2; stroke-linejoin: round; }
 .lc-line.up { stroke: var(--good); } .lc-line.down { stroke: #ff6b5b; }
 .lc-area { fill: var(--amber); opacity: .12; stroke: none; } .lc-area.up { fill: var(--good); } .lc-area.down { fill: #ff6b5b; }
+.lc-bar { fill: var(--amber); opacity: .35; }
+.sp-bar { fill: var(--amber); opacity: .4; }
 .lc-low { fill: none; stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; opacity: .75; }
 .lc-xh { stroke: var(--text-primary); stroke-width: 1; stroke-dasharray: 2 2; }
 .lc-dot { fill: var(--text-primary); stroke: #000; stroke-width: 2; }
