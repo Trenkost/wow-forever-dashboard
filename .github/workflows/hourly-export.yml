@@ -1,0 +1,60 @@
+name: Export hourly history from Forever AH (one-off)
+
+# Pulls Forever AH's hourly price history for every item in the three Normal
+# houses, one house at a time at ~1 request/second, for flip backtests.
+# Results are committed to the "hourly-data" branch; the dashboard's own data
+# is not touched. Runs on a push to the hourly-export branch, or by hand.
+
+on:
+  push:
+    branches: [hourly-export]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hourly-export
+  cancel-in-progress: false
+
+jobs:
+  house:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        house: [114, 111, 117]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Get saved data
+        run: |
+          mkdir -p hourly-data
+          git fetch -q origin hourly-data
+          git branch -f hourly-src FETCH_HEAD
+          git archive hourly-src | tar -x -C hourly-data
+
+      - name: Export house ${{ matrix.house }}
+        env:
+          PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: python collector/hourly_export.py --house ${{ matrix.house }} --out hourly-data --minutes 320
+
+      - name: Save to the hourly-data branch
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q origin hourly-data
+          git checkout -q -f -B hourly-data FETCH_HEAD
+          rm -rf "${{ matrix.house }}" && mkdir -p "${{ matrix.house }}"
+          cp -r "hourly-data/${{ matrix.house }}/." "${{ matrix.house }}/" 2>/dev/null || true
+          cp hourly-data/items.csv . 2>/dev/null || true
+          git add "${{ matrix.house }}" items.csv
+          git commit -q -m "Hourly export: house ${{ matrix.house }}" || echo "nothing new"
+          git push -q origin hourly-data
