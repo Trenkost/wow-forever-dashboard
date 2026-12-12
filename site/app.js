@@ -2053,6 +2053,7 @@ async function openDetail(id, { keep = false } = {}) {
   const raw = state.rows.find(x => x.id === id) || state.rowsAll.find(x => x.id === id);
   if (!raw) return;
   const r = maskRow(raw);
+  if (!keep) umamiDo(u => u.track("Item opened", { item: raw.name || String(id), id: String(id), tab: state.view }));
   const info = state.items[baseOf(id)];
   const sub = info ? [info[2], info[3]].filter(Boolean).join(" · ") : "Name not in Blizzard's Forever item data yet";
   const idText = isVariant(id) ? (bonusOf(id) ? `${baseOf(id)} · suffix bonus ${bonusOf(id)}` : `${baseOf(id)} · no suffix`) : id;
@@ -3237,8 +3238,23 @@ document.getElementById("detail").addEventListener("click", e => {
 });
 // Phones: start with the filters folded so the table is on the first screen.
 if (window.matchMedia?.("(max-width: 700px)").matches) document.getElementById("filters").open = false;
+// ---------- visitor stats (Umami) ----------
+// Umami sees one page, so each tab is sent as its own page (/wow-forever-dashboard/invest and so on) and opening an
+// item window as an "Item opened" event with the item's name. Nothing from the watchlist, portfolio, trades or sync
+// code is sent. If the script is blocked or slow to load, calls wait for it or are dropped.
+function umamiDo(fn) {
+  const ready = () => typeof window.umami?.track === "function";
+  if (ready()) { try { fn(window.umami); } catch {} return; }
+  document.getElementById("umami-js")?.addEventListener("load", () => { if (ready()) try { fn(window.umami); } catch {} }, { once: true });
+}
+function statsPage(btn) {
+  const view = btn.dataset.view, base = location.pathname.replace(/[^/]*$/, "");
+  const label = btn.textContent.replace(/^F\d+/, "").trim();
+  umamiDo(u => u.track(p => ({ ...p, url: `${base}${view}`, title: `${btn.querySelector("b")?.textContent || ""} ${label} · WoW Forever AH`.trim() })));
+}
 const tabButtons = document.querySelectorAll('.tabs [role="tab"]');
 function showView(btn) {
+  if (btn.dataset.view !== state.view) statsPage(btn);
   tabButtons.forEach(x => x.setAttribute("aria-selected", x === btn));
   document.querySelectorAll("#mbar [data-mview]").forEach(x => x.setAttribute("aria-current", x.dataset.mview === btn.dataset.view ||
     (x.dataset.mview === "more" && ["gaps", "craft", "invest", "sectors"].includes(btn.dataset.view)) ? "page" : "false"));
@@ -3256,6 +3272,8 @@ function showView(btn) {
   if (btn.dataset.view === "news") renderNews();
 }
 tabButtons.forEach(b => b.onclick = () => showView(b));
+// The landing pageview: the tab the page opens on (News).
+statsPage([...tabButtons].find(b => b.dataset.view === state.view) || tabButtons[0]);
 // Phones: a bottom bar in place of the F-key tabs. More opens the rest of the views.
 document.getElementById("mbar")?.addEventListener("click", e => {
   const b = e.target.closest("[data-mview]");
