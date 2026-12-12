@@ -741,6 +741,7 @@ dialog#trade-dlg { width: min(640px, 96vw); max-height: 92vh; overflow-y: auto; 
 
 /* banner: a strip under the header for a few seconds. */
 .live-banner { display: flex; gap: 14px; align-items: center; padding: 5px 12px; background: #0e1a10; border-bottom: 1px solid var(--good); color: var(--text-primary); font-size: 12px; letter-spacing: .03em; }
+.live-banner[hidden] { display: none; }
 .live-banner b { color: var(--good); }
 .live-banner .lb-x { margin-left: auto; background: none; border: 0; color: var(--text-secondary); font: inherit; font-size: 15px; cursor: pointer; line-height: 1; }
 .live-banner.lv-in { animation: lv-in .35s ease-out; }
