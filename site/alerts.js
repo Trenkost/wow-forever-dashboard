@@ -22,7 +22,10 @@ function alLoad() {
   try { const r = JSON.parse(localStorage.getItem(AL_KEY) || "[]"); AL.list = Array.isArray(r) ? r : []; } catch { AL.list = []; }
   try { Object.assign(AL.prefs, JSON.parse(localStorage.getItem(AL_PREF_KEY) || "{}")); } catch {}
 }
-function alSave() { localStorage.setItem(AL_KEY, JSON.stringify(AL.list)); localStorage.setItem(AL_PREF_KEY, JSON.stringify(AL.prefs)); }
+function alSave() {
+  localStorage.setItem(AL_KEY, JSON.stringify(AL.list)); localStorage.setItem(AL_PREF_KEY, JSON.stringify(AL.prefs));
+  if (typeof refreshBuyCheck === "function") refreshBuyCheck();  // the item window lists this item's alerts
+}
 alLoad();
 // Other tabs of the dashboard share the rules: pick up their changes.
 window.addEventListener("storage", e => { if (e.key === AL_KEY || e.key === AL_PREF_KEY) { alLoad(); alMarks(); if (alDlg().open) renderAlertDlg(); } });

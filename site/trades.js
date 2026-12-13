@@ -166,6 +166,7 @@ function trItemCell(id, name) {
 
 // ---------- render ----------
 function renderTrades() {
+  if (typeof refreshBuyCheck === "function") refreshBuyCheck();  // the item window's position block
   if (!document.getElementById("view-trades") || !state.allHouses?.length) return;
   renderPortfolio();
   nwAutoSnap(); renderNetWorth();

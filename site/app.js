@@ -2212,8 +2212,8 @@ async function openDetail(id, { keep = false } = {}) {
         <details class="table-view"><summary>Show as table</summary><div class="scroll" id="chart-table"></div></details>
       </section>
       <section class="panel">
-        <h3 class="panel-head">Flip calc <span>after cut</span></h3>
-        ${flipCalc(r)}
+        <h3 class="panel-head" title="${esc(BUY_CHECK_TIP)}">Buy check <span id="buy-check-sub">${r.combined ? "every suffix" : "and your position"}</span></h3>
+        <div id="buy-check" class="bc"><p class="note">Loading…</p></div>
       </section>
     </div>
     <section class="panel detail-wide" id="pn-detail" hidden></section>
@@ -2263,6 +2263,8 @@ async function openDetail(id, { keep = false } = {}) {
   document.getElementById("velocity").innerHTML = velocityPanel(hist);
   fillSalesRates(hist);
   document.getElementById("listings").innerHTML = listingsPanel(hist, r);
+  state.buyCheck = { id, hist, r };
+  refreshBuyCheck();
   initItemHeat(hist, r);
   initSalesHeat(hist, r);
   // range: "1d" | "7d" | "14d" | "All", or { t0, t1 } after a drag to zoom. Double-click or Reset zoom
@@ -2499,25 +2501,93 @@ function launchNote(id) {
     ${launchPanel(id)}`;
 }
 
-// Best route for this item (always through Blackwater), plus the best Horde ↔ Blackwater one if different.
-function flipCalc(r) {
-  const best = route => computeGaps(route, 1).find(g => g.r.id === r.id);
-  const any = best("all"), horde = best("horde");
-  if (!any) return `<p class="note">No profitable route between houses right now.</p>`;
-  const block = (g, title) => `
-    <div class="flip">
-      <div class="line"><span>${title}</span><span></span></div>
-      <div class="line"><span>Buy · ${esc(g.b.name)} lowest</span><span>${money(g.buy)}</span></div>
-      <div class="line"><span>Sell · ${esc(g.s.name)} ${gapSellAt() === "mkt" ? "market" : "lowest"}</span><span>${money(g.sell / (1 - g.s.cut))}</span></div>
-      <div class="line"><span>− ${esc(g.s.name)} cut ${Math.round(g.s.cut * 100)}%</span><span>−${money(g.sell / (1 - g.s.cut) * g.s.cut)}</span></div>
-      <div class="line total"><span>Net per unit</span><span class="good">+${money(g.profit)} · ${Math.round(g.margin * 100)}%</span></div>
-      <div class="line"><span>${esc(g.s.name)} sells / day</span><span${g.liqSrc === "few" ? ` title="${esc(FEW_TIP(g.fewN))}"` : ""}>${g.liqSrc === "few" ? "too few sales yet" : g.soldDay == null ? "no data" : num1(g.soldDay)}</span></div>
-      <div class="line"><span>Sell-through</span><span>${g.through == null ? "no data" : Math.round(g.through * 100) + "%"}</span></div>
-      <div class="line total" title="Profit per unit × units a day (${Math.round((state.liq?.share ?? 0.1) * 100)}% of the sell house's daily sales, capped by what's listed to buy) × sell-through"><span>Expected / day</span><span class="${g.perDay > 0 ? "good" : "dim"}">${g.perDay > 0 ? "+" + money(Math.round(g.perDay)) : "–"}${illiquidTag(g)}</span></div>
+// Buy check (item window, beside the chart): per house, where the lowest buyout sits in its last 7 days,
+// against its usual low (median of the daily lows) and RSI 14. With units of this item in F8 Trades, your
+// position on top and, per house, what selling them all there at the lowest buyout would make.
+const BUY_CHECK_TIP = "Cheap / Fair / Pricey: where the lowest buyout now sits among this house's lowest buyouts of the last 7 days (bottom quarter, middle half, top quarter). Usual low: the median of the daily lows. RSI 14 on market value: under 30 it fell fast, over 70 it rose fast.";
+const signedMoney = c => `<span class="${c > 0 ? "good" : c < 0 ? "loss" : "dim"}">${c > 0 ? "+" : c < 0 ? "−" : ""}${money(Math.abs(Math.round(c)))}</span>`;
+const pctSigned = x => x == null || !isFinite(x) ? "–" : `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(Math.round(x * 100))}%`;
+function buyCheckHouse(hist, r, h) {
+  const p = r.per[h.idx], e = hist[h.id];
+  if (!p) return { h, listed: false };
+  const now = Date.now() / 1000;
+  const hourly = (e?.h || []).map(q => ({ t: q[0] * 3600, min: q[1], mkt: q[2] }));
+  const first = hourly.length ? hourly[0].t : Infinity;
+  const pts = (e?.d || []).map(q => ({ t: q[0] * 86400 + 43200, min: q[1], mkt: q[2] })).filter(q => q.t < first).concat(hourly);
+  const week = pts.filter(q => q.t > now - 7 * 86400 && q.min > 0);
+  const out = { h, listed: true, now: p[0] };
+  if (week.length < 6) return out;  // too little history to say cheap or dear
+  const lows = week.map(q => q.min).sort((a, b) => a - b);
+  const byDay = new Map();
+  for (const q of week) { const d = Math.floor(q.t / 86400); byDay.set(d, Math.min(byDay.get(d) ?? Infinity, q.min)); }
+  const days = [...byDay.values()].sort((a, b) => a - b);
+  out.lo = lows[0]; out.hi = lows[lows.length - 1];
+  out.usual = days[Math.floor((days.length - 1) / 2)];
+  out.pctile = lows.filter(x => x < p[0]).length / lows.length;
+  out.rsi = rsi(pts).filter(x => x != null).at(-1) ?? null;
+  out.call = out.pctile <= 0.25 ? ["good", "Cheap"] : out.pctile >= 0.75 ? ["bad", "Pricey"] : ["warn", "Fair"];
+  return out;
+}
+// Redrawn when a trade is logged or an alert changes while the item window is open.
+function refreshBuyCheck() {
+  const el = document.getElementById("buy-check"), b = state.buyCheck;
+  if (el && b && b.id === state.detailId) el.innerHTML = buyCheck(b.hist, b.r);
+}
+function buyCheck(hist, r) {
+  const v = state.vendor?.[String(baseOf(r.id))] ?? null;
+  const rows = state.houses.map(h => buyCheckHouse(hist, r, h));
+  const listed = rows.filter(x => x.listed);
+  if (!listed.length) return `<p class="note">Not listed in ${esc(marketLabel())} right now.</p>`;
+  // Your position: open lots of this item. Each lot sells in the house it was bought in, or a house that
+  // trades with it (Horde or Alliance with Blackwater); a lot with no house logged can go anywhere.
+  const held = !r.combined && typeof trLedger === "function" ? trLedger().held.find(x => String(x.item) === String(r.id)) : null;
+  if (held) for (const x of listed) {
+    let qty = 0, cost = 0;
+    for (const l of held.lots) {
+      const own = trHouse(l.house);
+      if (own && own.id !== x.h.id && !canTrade(own, x.h)) continue;
+      qty += l.left; cost += l.left * l.each;
+    }
+    x.qty = qty;
+    if (qty) { x.net = x.now * (1 - x.h.cut); x.pl = qty * x.net - cost; x.ret = x.pl / cost; }
+  }
+  const cheapest = listed.reduce((a, b) => b.now < a.now ? b : a);
+  const sellable = listed.filter(x => x.qty);
+  const best = sellable.length ? sellable.reduce((a, b) => b.pl > a.pl ? b : a) : null;
+  let top = "";
+  if (held) {
+    const avg = held.cost / held.qty, als = typeof alOf === "function" ? alOf(r.id) : [];
+    const boughtIn = [...new Set(held.lots.map(l => trHouseName(l.house)))].join(", ");
+    top = `<div class="bc-box bc-pos">
+      <div class="line"><span>You hold</span><span>${held.qty.toLocaleString()} × ${money(Math.round(avg))}</span></div>
+      <div class="line sub"><span>Bought in ${esc(boughtIn)} · cost ${moneyText(Math.round(held.cost))}</span><span></span></div>
+      ${best ? `<div class="line total" title="Every unit you can sell there, at its lowest buyout, after its ${Math.round(best.h.cut * 100)}% cut, minus what those units cost"><span>Best: ${esc(best.h.name)}</span><span>${signedMoney(best.pl)}</span></div>
+      <div class="line sub"><span>Return${best.qty < held.qty ? ` on ${best.qty.toLocaleString()} of ${held.qty.toLocaleString()}` : ""}</span><span>${pctSigned(best.ret)}</span></div>` : `<div class="line sub"><span>Not listed anywhere you can sell it right now</span><span></span></div>`}
+      ${als.length ? als.map(a => `<div class="line sub${a.off ? " dim" : ""}"><span>${esc(AL_KINDS[a.kind].name)} ${a.op === "le" ? "≤" : "≥"}</span><span>${esc(alFmt(a.kind, a.v))}${a.off ? " (paused)" : ""}</span></div>`).join("") : ""}
+      <div class="bc-btns">${logBtn({ type: "sell", item: r.id, house: (best || cheapest).h.id, qty: (best || { qty: held.qty }).qty || held.qty, price: (best || cheapest).now }, "Log sell")}<button type="button" class="fk tr-mini" data-alerts="${esc(String(r.id))}">${als.length ? "Edit alerts" : "Set alert"}</button>${logBtn({ auto: 1, item: r.id }, "+ Log buy")}</div>
     </div>`;
-  const sameRoute = horde && horde.b === any.b && horde.s === any.s;
-  return block(any, "Best route") + (horde && !sameRoute ? block(horde, "Horde ↔ Blackwater") : "") +
-    `<p class="note">Horde and Alliance can't trade directly, so routes only run through Blackwater. The best route is the one with the most expected profit a day. Deposits aren't counted.</p>`;
+  } else if (!r.combined) {
+    top = `<div class="bc-box">
+      <div class="line"><span>Not holding any</span><span>cheapest ${swatch(cheapest.h)}${esc(cheapest.h.name)} ${money(cheapest.now)}</span></div>
+      <div class="bc-btns">${logBtn({ type: "buy", item: r.id, house: cheapest.h.id, qty: 1, price: cheapest.now }, "+ Log buy")}<button type="button" class="fk tr-mini" data-alerts="${esc(String(r.id))}">Set price alert</button></div>
+    </div>`;
+  }
+  const house = x => {
+    if (!x.listed) return `<div class="bc-box"><div class="line"><span>${swatch(x.h)}${esc(x.h.name)}</span><span class="dim">not listed</span></div></div>`;
+    const pos = x.call && x.hi > x.lo ? Math.min(Math.max((x.now - x.lo) / (x.hi - x.lo), 0), 1) : null;
+    const sell = held ? (x.qty ? `<div class="line"><span>${x.qty < held.qty ? `Sell your ${x.qty.toLocaleString()} here` : "If you sell here"}</span><span>${signedMoney(x.pl)}</span></div>`
+      : `<div class="line sub"><span>Can't sell yours here</span><span></span></div>`)
+      : `<div class="line sub"><span>Nets after ${Math.round(x.h.cut * 100)}% cut</span><span>${money(Math.round(x.now * (1 - x.h.cut)))}</span></div>`;
+    return `<div class="bc-box">
+      <div class="line"><span>${swatch(x.h)}${esc(x.h.name)}${x.call ? ` <span class="call ${x.call[0]}" title="${esc(`Lowest buyout is at the ${Math.round(x.pctile * 100)}th percentile of this house's last 7 days`)}">${x.call[1]}</span>` : ""}</span><span>${money(x.now)}</span></div>
+      ${pos != null ? `<div class="bc-rng" title="Lowest buyout over the last 7 days: ${esc(moneyText(x.lo))} to ${esc(moneyText(x.hi))}"><div class="bar"><i style="left:${(pos * 100).toFixed(1)}%"></i></div>
+        <div class="ends"><span>${money(x.lo)}</span><span class="dim">7-day low range</span><span>${money(x.hi)}</span></div></div>
+      <div class="line sub"><span>vs usual low <b class="${x.now < x.usual ? "good" : x.now > x.usual ? "loss" : ""}">${pctSigned(x.now / x.usual - 1)}</b> · RSI ${x.rsi == null ? "–" : Math.round(x.rsi)}${v != null && x.now < v ? ` · <span class="good" title="${esc(`Vendor pays ${moneyText(v)}`)}">below vendor</span>` : ""}</span><span></span></div>`
+        : `<div class="line sub"><span>Not enough history yet to rate the price</span><span></span></div>`}
+      ${sell}
+    </div>`;
+  };
+  return top + rows.map(house).join("");
 }
 
 const CHART_RANGES = ["1d", "7d", "14d", "All"];
