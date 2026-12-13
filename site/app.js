@@ -16,7 +16,7 @@ const state = {
   houseSel: (() => { try { return JSON.parse(localStorage.getItem("houses") || "null") ?? JSON.parse(localStorage.getItem("tabHouses") || "{}").prices ?? null; } catch { return null; } })(),
   view: "news", allHouses: [], rowsAll: [],
   // Extra panes under the item price chart: listing volume (on by default) and RSI (off by default).
-  chartPanes: { bids: true, low: true, ...JSON.parse(localStorage.getItem("chartPanes") || '{"volume":true,"rsi":false}') },
+  chartPanes: { bids: true, low: true, left: true, ...JSON.parse(localStorage.getItem("chartPanes") || '{"volume":true,"rsi":false}') },
   profs: new Set(JSON.parse(localStorage.getItem("profs") || "[]")), craft: null,
 };
 
@@ -2202,6 +2202,7 @@ async function openDetail(id, { keep = false } = {}) {
         <div class="chart-controls pane-controls">
           <div class="legend" role="group" aria-label="Extra panes">
             <button class="toggle" data-pane="volume" aria-pressed="${!!state.chartPanes.volume}" title="Bars under the price lines: units listed at each scan, stacked by house"><i class="vol-key"></i>Volume</button>
+<button class="toggle" data-pane="left" aria-pressed="${!!state.chartPanes.left}" title="Bars under the price lines: units that left the auction house each hour in the houses shown, stacked as expired, sold and cancelled. Faint bands are daily averages per hour, for days before hourly counts were kept."><i class="left-key"></i>Left the AH</button>
 <button class="toggle" data-pane="low" aria-pressed="${!!state.chartPanes.low}" title="Solid lines: the cheapest single unit listed in each house at each scan. Dashed lines are market value, which blends recent sale prices with the cheapest 15% of listings."><i class="low-key"></i>Lowest buyout</button>
             <button class="toggle" data-pane="bids" id="bid-toggle" hidden aria-pressed="${!!state.chartPanes.bids}" title="Dotted lines with dots: the highest current bid on this item's auctions in each house, each hourly scan. A bid is on one seller's auction (gear only); there are no buy orders."><i class="bid-key"></i>Bids</button>
             <button class="toggle" data-pane="rsi" aria-pressed="${!!state.chartPanes.rsi}" title="Relative Strength Index, 14 points: average gains vs average losses in market value, 0 to 100. Above 70 the price has risen fast (overbought), below 30 it has fallen fast (oversold)"><i class="rsi-key"></i>RSI 14</button>
@@ -2582,6 +2583,43 @@ function unitsShort(v) {
   return v >= 1e6 ? `${+(v / 1e6).toFixed(1)}M` : v >= 1e4 ? `${Math.round(v / 1e3)}k` : v >= 1e3 ? `${+(v / 1e3).toFixed(1)}k` : `${Math.round(v)}`;
 }
 
+// "Left the AH" pane: units that left each house each hour, from velocity.py's hourly rows ("s" sold, "x" expired
+// and cancelled) for every hour in meta "vhours" since meta "xsince" (when hourly expiries began; an hour scanned
+// with no row means none). Days before that have only daily totals ("v" rows, 8 days kept), shown as that day's
+// average per hour (day total / hours scanned, meta "velocity") so the bars on either side compare.
+const LEFT_KINDS = [{ key: "exp", name: "Expired", c: "var(--amber)" }, { key: "sold", name: "Sold", c: "var(--good)" }, { key: "canc", name: "Cancelled", c: "#6f6a5e" }];
+const LEFT_AVG_OPACITY = .35;
+function leftByHour(hist, series, t0, t1) {
+  const xs = state.meta?.xsince, vh = state.meta?.vhours || {}, cov = state.meta?.velocity || {};
+  const hours = new Map(), dayMap = new Map();
+  const add = (o, hid, v) => { o.sold += v[0]; o.exp += v[1]; o.canc += v[2]; o.by.set(hid, v); };
+  const blank = () => ({ sold: 0, exp: 0, canc: 0, by: new Map() });
+  for (const s of series) {
+    const hid = s.house.id, e = hist[hid] || {};
+    const sold = new Map((e.s || []).map(r => [r[0], r[1]])), gone = new Map((e.x || []).map(r => [r[0], r]));
+    if (xs != null) for (const [H] of vh[hid] || []) {
+      const t = H * 3600;
+      if (H < xs || t < t0 || t > t1) continue;
+      add(hours.get(t) || hours.set(t, blank()).get(t), hid, [sold.get(H) || 0, gone.get(H)?.[1] || 0, gone.get(H)?.[2] || 0]);
+    }
+    const scanned = new Map((cov[hid] || []).map(r => [r[0], r[1]]));
+    for (const r of e.v || []) {
+      const d = r[0], n = scanned.get(d);
+      const end = Math.min((d + 1) * 86400, xs != null ? xs * 3600 : Infinity);
+      if (!n || end <= d * 86400 || end <= t0 || d * 86400 >= t1) continue;
+      const o = dayMap.get(d) || dayMap.set(d, { ...blank(), t0: d * 86400, t1: end }).get(d);
+      add(o, hid, [r[1] / n, r[4] / n, r[5] / n]);
+    }
+  }
+  return { hours, days: [...dayMap.values()].sort((a, b) => a.t0 - b.t0) };
+}
+function leftAt(left, hid, t) {
+  const v = left.hours.get(t)?.by.get(hid);
+  if (v) return { v };
+  const d = left.days.find(o => t >= o.t0 && t < o.t1)?.by.get(hid);
+  return d ? { v: d, avg: true } : null;
+}
+const leftShort = v => v > 0 && v < 10 && v % 1 ? v.toFixed(1) : unitsShort(v);
 function drawChart(hist, range) {
   const el = document.getElementById("chart");
   const series = seriesFor(hist, range).filter(s => !state.chartHidden.has(String(s.house.id)));
@@ -2605,9 +2643,10 @@ function drawChart(hist, range) {
   // drawn larger there (K) to stay readable: about 9px on a phone, never smaller than on desktop.
   const K = Math.min(1.9, Math.max(1, 560 / (el.clientWidth || 800)));
   // Panes stack under the price lines and share its time axis; each has its own y scale.
-  const pB = m.t + (panes.volume || panes.rsi ? 220 : 240);           // price pane bottom
+  const pB = m.t + (panes.volume || panes.left || panes.rsi ? 220 : 240);  // price pane bottom
   const vT = pB + 16, vB = panes.volume ? vT + 64 : pB;               // volume pane
-  const rT = vB + 16, rB = panes.rsi ? rT + 76 : vB;                  // RSI pane
+  const lT = vB + 16, lB = panes.left ? lT + 70 : vB;                  // "Left the AH" pane
+  const rT = lB + 16, rB = panes.rsi ? rT + 76 : lB;                  // RSI pane
   const bottom = rB, H = bottom + m.b;
   const zoom = typeof range === "object" ? range : null;
   const t1 = zoom ? zoom.t1 : Math.max(...withLead.map(p => p.t), span ? Date.now() / 1000 : -Infinity);
@@ -2741,6 +2780,44 @@ function drawChart(hist, range) {
     });
     svg += `</g>`;
   }
+  // Left the AH: units that left each hour in the houses shown, expired at the base, then sold, then cancelled.
+  const leftAH = panes.left ? leftByHour(hist, series, t0, t1) : null;
+  if (leftAH) {
+    const kinds = LEFT_KINDS;
+    const tot = o => o.exp + o.sold + o.canc;
+    const big = Math.max(1, ...[...leftAH.hours.values()].map(tot), ...leftAH.days.map(tot));
+    const lStep = niceStep(big / 2), lMax = Math.max(lStep, Math.ceil(big / lStep) * lStep);
+    const ly = v => lB - v / lMax * (lB - lT);
+    let gap = Infinity;
+    const hts = [...leftAH.hours.keys()].sort((a, b) => a - b);
+    for (let i = 1; i < hts.length; i++) gap = Math.min(gap, x(hts[i]) - x(hts[i - 1]));
+    const bw = Math.max(1, Math.min(10, (isFinite(gap) ? gap : x(3600) - x(0)) - 1));
+    svg += `<g class="axis"><line class="gridline" x1="${m.l}" x2="${W - m.r}" y1="${lT}" y2="${lT}"/><line class="baseline" x1="${m.l}" x2="${W - m.r}" y1="${lB}" y2="${lB}"/>
+      <text x="${m.l - 8}" y="${lT + 4}" text-anchor="end">${unitsShort(lMax)}</text><text x="${m.l - 8}" y="${lB}" text-anchor="end">0</text>
+      <text class="pane-label" x="${W - m.r + 6}" y="${lT + 9}">Left the AH</text>` +
+      kinds.map((k, i) => `<rect x="${W - m.r + 6}" y="${lT + 16 + i * 12}" width="8" height="8" rx="1" fill="${k.c}"/><text class="pane-label" x="${W - m.r + 18}" y="${lT + 24 + i * 12}">${k.name}</text>`).join("") +
+      (leftAH.days.length ? `<rect x="${W - m.r + 6}" y="${lT + 52}" width="8" height="8" rx="1" fill="${kinds[0].c}" opacity="${LEFT_AVG_OPACITY}"/><text class="pane-label" x="${W - m.r + 18}" y="${lT + 60}">daily avg</text>` : "") +
+      `</g><g clip-path="url(#plot-clip)">`;
+    const stack = (o, x0, w, op) => {
+      let base = 0, out = "";
+      for (const k of kinds) {
+        const v = o[k.key];
+        if (!v) continue;
+        const y0 = ly(base), y1 = ly(base + v);
+        out += `<rect x="${x0.toFixed(1)}" y="${y1.toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(0.5, y0 - y1 - (base && y0 - y1 > 3 ? 1 : 0)).toFixed(1)}" fill="${k.c}" opacity="${op}"/>`;
+        base += v;
+      }
+      return out;
+    };
+    for (const d of leftAH.days) {
+      const a = x(Math.max(d.t0, t0)), b = x(Math.min(d.t1, t1));
+      if (b - a > 1) svg += stack(d, a + 1, b - a - 2, LEFT_AVG_OPACITY);
+    }
+    for (const t of hts) svg += stack(leftAH.hours.get(t), x(t) - bw / 2, bw, .9);
+    svg += `</g>`;
+    if (!hts.length && !leftAH.days.length)
+      svg += `<text class="pane-empty" x="${(m.l + W - m.r) / 2}" y="${(lT + lB) / 2 + 4}" text-anchor="middle">No sales or expiry counts in this range yet.</text>`;
+  }
   // RSI: per visible house, over the points in this range. Needs RSI_N + 1 points to start.
   const rsiBy = new Map(), depth = new Map(state.houses.map(h => [h.id, marketDepth(hist, h)]));
   let rsiNote = "";
@@ -2806,10 +2883,12 @@ function drawChart(hist, range) {
       const rv = rsiBy.get(s.house.id)?.get(t);
       // Units listed at this scan (the house's volume bar), when the Volume pane is on.
       const q = panes.volume ? byT.get(s.house.id).get(t)?.qty : null;
-      rows += `<div class="row" title="${esc(s.house.name)}"><i style="background:${c}"></i><span>${moneyText(p.mkt)}</span>${p.min ? `<span class="dim">/ ${moneyText(p.min)}</span>` : ""}${q != null ? `<span class="dim">· ${unitsShort(q)}</span>` : ""}${rv != null ? `<span class="dim">RSI ${Math.round(rv)}${depth.get(s.house.id) !== "real" ? "*" : ""}</span>` : ""}</div>`;
+      // What left this house in the hour up to this scan (or that day's average per hour, before hourly counts).
+      const lv = leftAH ? leftAt(leftAH, s.house.id, t) : null;
+      rows += `<div class="row" title="${esc(s.house.name)}"><i style="background:${c}"></i><span>${moneyText(p.mkt)}</span>${p.min ? `<span class="dim">/ ${moneyText(p.min)}</span>` : ""}${q != null ? `<span class="dim">· ${unitsShort(q)}</span>` : ""}${lv ? `${lv.avg ? `<span class="dim">· avg/h</span>` : ""}<span class="dim">· ${leftShort(lv.v[0])} sold</span><span class="amber">· ${leftShort(lv.v[1])} exp</span>${lv.v[2] ? `<span class="dim">· ${leftShort(lv.v[2])} canc</span>` : ""}` : ""}${rv != null ? `<span class="dim">RSI ${Math.round(rv)}${depth.get(s.house.id) !== "real" ? "*" : ""}</span>` : ""}</div>`;
     }
     dots.innerHTML = dotSvg;
-    tip.innerHTML = `<div class="tip-when">${new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: t1 - t0 > 20 * 86400 ? undefined : "numeric" })} <span class="dim">· value / low${panes.volume ? " · units" : ""}</span></div>${rows || `<div class="dim">no data</div>`}${rows.includes("*</span>") ? `<div class="tip-when">* RSI on thin data</div>` : ""}`;
+    tip.innerHTML = `<div class="tip-when">${new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: t1 - t0 > 20 * 86400 ? undefined : "numeric" })} <span class="dim">· value / low${panes.volume ? " · units" : ""}${leftAH ? " · left" : ""}</span></div>${rows || `<div class="dim">no data</div>`}${rows.includes("*</span>") ? `<div class="tip-when">* RSI on thin data</div>` : ""}`;
     tip.hidden = false;
     const k = box.width / W, cx = x(t) * k, tw = tip.offsetWidth, th = tip.offsetHeight;
     const left = Math.max(4, Math.min(cx > box.width / 2 ? cx - tw - 12 : cx + 12, box.width - tw - 4));
@@ -2876,9 +2955,9 @@ function drawChart(hist, range) {
       const sp = bid != null && ask ? spreadText(ask, bid) : "–";
       bidCells += `<td class="num">${bid != null ? money(bid) : "–"}</td><td class="num dim">${sp}</td>`;
     }
-    return `<td class="num">${p ? money(p.mkt) : "–"}</td>${bidCells}<td class="num dim">${p ? p.qty.toLocaleString() : ""}</td>${panes.rsi ? `<td class="num dim">${rv != null ? Math.round(rv) : ""}</td>` : ""}`;
+    return `<td class="num">${p ? money(p.mkt) : "–"}</td>${bidCells}<td class="num dim">${p ? p.qty.toLocaleString() : ""}</td>${leftAH ? (() => { const v = leftAH.hours.get(t)?.by.get(s.house.id); return `<td class="num dim">${v ? v.map(n => n.toLocaleString()).join(" / ") : ""}</td>`; })() : ""}${panes.rsi ? `<td class="num dim">${rv != null ? Math.round(rv) : ""}</td>` : ""}`;
   }).join("")}</tr>`).join("");
-  tableEl.innerHTML = `<table class="grid"><thead><tr><th>Time</th>${series.map(s => `<th class="num" title="${esc(MV_NOTE)}">${esc(s.house.name)} market</th><th class="num" title="Lowest buyout per unit (the ask): the cheapest single unit listed">Lowest</th>${hasBids.get(s.house.id) ? `<th class="num" title="Highest current bid per unit on a gear auction">Bid</th><th class="num" title="Lowest buyout minus highest bid, and that as a share of the buyout">Spread</th>` : ""}<th class="num">Qty</th>${panes.rsi ? `<th class="num">RSI</th>` : ""}`).join("")}</tr></thead><tbody>${rowsByT}</tbody></table>`;
+  tableEl.innerHTML = `<table class="grid"><thead><tr><th>Time</th>${series.map(s => `<th class="num" title="${esc(MV_NOTE)}">${esc(s.house.name)} market</th><th class="num" title="Lowest buyout per unit (the ask): the cheapest single unit listed">Lowest</th>${hasBids.get(s.house.id) ? `<th class="num" title="Highest current bid per unit on a gear auction">Bid</th><th class="num" title="Lowest buyout minus highest bid, and that as a share of the buyout">Spread</th>` : ""}<th class="num">Qty</th>${leftAH ? `<th class="num" title="Units sold / expired / cancelled in the hour up to this scan">Sold / exp / canc</th>` : ""}${panes.rsi ? `<th class="num">RSI</th>` : ""}`).join("")}</tr></thead><tbody>${rowsByT}</tbody></table>`;
 }
 function niceStep(v) {
   const p = Math.pow(10, Math.floor(Math.log10(v)));

@@ -34,6 +34,12 @@ meta.json's "vhours" lists, per house, every such hour with the house's totals
 "scanned, none sold" and an hour missing from vhours means "not scanned".
 `hour` is the snapshot's hour: sales between the previous scan (~HH-1:30 UTC)
 and this one (~HH:30).
+
+Hourly expiries, for the item chart's "Left the AH" pane: likewise "x":
+[[hour, units expired, units cancelled], ...] for the one-hour diffs where any
+listing of the item expired or was cancelled, kept as long as "s". meta.json's
+"xsince" is the first hour these were recorded: an hour from then on that is in
+vhours but has no "x" row means "scanned, none expired or cancelled".
 """
 
 from __future__ import annotations
@@ -221,24 +227,27 @@ def merge_rows(entry: dict, day: int, flow: list) -> None:
         rows.pop(0)
 
 
-def merge_hourly(entry: dict, hour: int, sold: int) -> None:
-    """Record one scanned hour's units sold for an item ("s" rows; zero hours are left out)."""
-    if sold <= 0:
-        return
-    rows = entry.setdefault("s", [])
-    if rows and rows[-1][0] == hour:
-        rows[-1][1] = sold
-    elif not rows or rows[-1][0] < hour:
-        rows.append([hour, sold])
+def merge_hourly(entry: dict, hour: int, sold: int, expired: int = 0, cancelled: int = 0) -> None:
+    """Record one scanned hour's units sold ("s" rows) and units expired and cancelled ("x" rows)
+    for an item. Hours with none are left out."""
+    for key, vals in (("s", [sold]), ("x", [expired, cancelled])):
+        if not any(v > 0 for v in vals):
+            continue
+        rows = entry.setdefault(key, [])
+        if rows and rows[-1][0] == hour:
+            rows[-1][1:] = vals
+        elif not rows or rows[-1][0] < hour:
+            rows.append([hour] + vals)
     prune_hourly(entry, hour)
 
 
 def prune_hourly(entry: dict, hour: int) -> None:
-    rows = entry.get("s")
-    while rows and rows[0][0] <= hour - SALES_KEEP_HOURS:
-        rows.pop(0)
-    if rows is not None and not rows:
-        del entry["s"]
+    for key in ("s", "x"):
+        rows = entry.get(key)
+        while rows and rows[0][0] <= hour - SALES_KEEP_HOURS:
+            rows.pop(0)
+        if rows is not None and not rows:
+            del entry[key]
 
 
 def add_hour(hours: dict, house: int, hour: int, flows: dict[int, list]) -> None:
