@@ -226,11 +226,20 @@ details.table-view .scroll { max-height: 320px; overflow: auto; margin-top: 6px;
    The gutter reserves room for classic scrollbars; the padding covers overlay scrollbars
    (Firefox on Windows 11, macOS, Linux), which take no layout space and draw over the content. */
 .book-scroll, details.table-view .scroll { scrollbar-gutter: stable; padding-right: 12px; }
-.flip { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
-.flip .line { display: flex; justify-content: space-between; gap: 8px; }
-.flip .line > span:first-child { color: var(--text-secondary); text-transform: uppercase; }
-.flip .total { border-top: 1px solid var(--border); padding-top: 6px; font-size: 14px; font-weight: 600; }
-.flip .total > span:first-child { color: var(--amber); }
+.bc { padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+.bc .bc-box { border: 1px solid var(--border); padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+.bc .bc-pos { border-color: var(--good); }
+.bc .line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.bc .line > span:first-child { color: var(--text-secondary); text-transform: uppercase; }
+.bc .line > span:last-child { white-space: nowrap; text-align: right; }
+.bc .line.sub > span:first-child { text-transform: none; font-size: 11px; }
+.bc .line .call { margin-left: 4px; }
+.bc .total { border-top: 1px solid var(--border); padding-top: 4px; font-size: 13px; font-weight: 600; }
+.bc .total > span:first-child { color: var(--amber); }
+.bc .bc-rng .bar { position: relative; height: 6px; margin: 2px 0; background: linear-gradient(90deg, rgba(95, 211, 141, .5), rgba(255, 176, 0, .35), rgba(255, 122, 107, .5)); }
+.bc .bc-rng .bar i { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--text-primary, #fff); transform: translateX(-1px); }
+.bc .bc-rng .ends { display: flex; justify-content: space-between; gap: 6px; font-size: 10px; }
+.bc .bc-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 /* How long gaps last (item window): one block per route, hourly strip oldest left. */
 .gh-routes { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .gh-route { padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); }
