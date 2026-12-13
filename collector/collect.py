@@ -579,7 +579,7 @@ def track_velocity(history: dict, cache: dict, coverage: dict, hid: int, auction
         entry = history[shard_of(item_id)].setdefault(str(item_id), {}).setdefault(str(hid), {})
         velocity.merge_rows(entry, day, flow)
         if one_hour:
-            velocity.merge_hourly(entry, snap, flow[0])
+            velocity.merge_hourly(entry, snap, flow[0], flow[3], flow[4])
     print(f"House {hid}: velocity for {len(flows)} {what} "
           f"({sum(f[0] for f in flows.values()):,} units sold, {sum(f[3] for f in flows.values()):,} expired).")
 
@@ -924,6 +924,7 @@ def main() -> int:
     coverage = dict(meta.get("velocity") or {})
     market = dict(meta.get("market") or {})
     vhours = dict(meta.get("vhours") or {})
+    xsince = meta.get("xsince") or hour   # first hour hourly expiries ("x" rows) were recorded
     ladders_by_house: dict[int, dict] = {}
     spreads_by_house: dict[int, dict] = {}
     bids_by_house: dict[int, dict] = {}
@@ -1035,7 +1036,7 @@ def main() -> int:
         meta = {
             "region": args.region, "ruleset": args.ruleset, "updatedAt": now,
             "houses": [house_meta[h] for h, _ in houses if h in house_meta],
-            "shards": SHARDS, "velocity": coverage, "market": market, "vhours": vhours,
+            "shards": SHARDS, "velocity": coverage, "market": market, "vhours": vhours, "xsince": xsince,
         }
         set_listings(history, ladders_by_house)
         set_listings(vhistory, vladders)
@@ -1230,7 +1231,7 @@ def main() -> int:
                     velocity.prune_hourly(house_entry, hour)
     # A suffix variant with nothing left in any house leaves the files.
     for shard in vhistory.values():
-        for key in [k for k, e in shard.items() if not any(x.get("h") or x.get("d") or x.get("v") or x.get("s") or x.get("l") for x in e.values())]:
+        for key in [k for k, e in shard.items() if not any(x.get("h") or x.get("d") or x.get("v") or x.get("s") or x.get("x") or x.get("l") for x in e.values())]:
             del shard[key]
 
     trends = {}

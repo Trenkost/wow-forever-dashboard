@@ -201,6 +201,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); cursor: pointer; }  /* click o
 .pane-controls { padding-top: 0; justify-content: flex-start; }
 .legend .vol-key { width: 8px; height: 10px; border: 0; background: var(--text-secondary); }
 .legend .rsi-key { width: 18px; height: 0; border-top: 2px solid var(--text-secondary); }
+.legend .left-key { width: 8px; height: 10px; border: 0; background: linear-gradient(to top, var(--amber) 0 45%, var(--good) 45% 80%, #6f6a5e 80%); }
 .chart-wrap .axis .baseline { stroke: var(--border); stroke-width: 1; }
 .chart-wrap .axis .rsi-band { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; opacity: .5; }
 .chart-wrap .axis .pane-label { fill: var(--text-secondary); font-size: 10.5px; }
@@ -216,6 +217,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); cursor: pointer; }  /* click o
 }
 .tip .tip-when { color: var(--text-secondary); font-size: 10px; }
 .tip .row { display: flex; gap: 6px; align-items: center; }
+.tip .amber { color: var(--amber); }
 .tip i { display: inline-block; width: 7px; height: 7px; }
 details.table-view { padding: 0 8px 8px; font-size: 12px; }
 details.table-view summary { cursor: pointer; color: var(--amber); text-transform: uppercase; }
