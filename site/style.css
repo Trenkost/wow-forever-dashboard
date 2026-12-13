@@ -1071,3 +1071,34 @@ dialog#admin-dlg.ad-open { height: 94vh; }
 }
 /* Bids toggle and key show only for items with bids in the chart's range. */
 .legend .toggle[hidden], .line-key span[hidden] { display: none; }
+
+/* Best hours to buy (F3) or open a cross-house flip (F4), US Central, from the backtests. */
+.buy-window { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 8px; padding: 8px 10px; border: 1px solid var(--border); font-size: 12px; color: var(--text-secondary); }
+.buy-window:empty { display: none; }
+.buy-window b { color: var(--text-primary); }
+.buy-window.on { border-color: var(--good); }
+.buy-window.on b { color: var(--good); }
+.bw-bar { display: inline-flex; gap: 1px; margin-left: auto; }
+.bw-bar i { width: 7px; height: 12px; background: #3a3f4a; }
+.bw-bar i.w { background: var(--good); }
+.bw-bar i.f { background: #2a2e36; }
+.bw-bar i.now { outline: 2px solid var(--amber); outline-offset: -1px; }
+/* F3 backtest grade, in front of the item name. */
+.item-graded { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.grade { flex: none; display: inline-block; width: 20px; text-align: center; font-weight: 700; font-size: 12px; border: 1px solid currentColor; line-height: 18px; }
+.grade.g-A { color: var(--good); }
+.grade.g-B { color: var(--amber); }
+.grade.g-C { color: #ff8a3d; }
+.grade.g-D { color: var(--horde); }
+.grade.g-U { color: var(--text-secondary); }
+.mini .grade { width: 16px; font-size: 10px; line-height: 14px; margin-right: 2px; }
+#spread-table td.amber, #spread-table td.warn, .why-open .amber { color: var(--amber); }
+#spread-table td.warn { color: #ff8a3d; }
+#spread-table td.bad, .why-open .bad:not(.call) { color: var(--horde); }
+.why-open { white-space: nowrap; }
+.why-open .good:not(.call) { color: var(--good); }
+/* The grade and Why open colours carry the backtest's verdict: keep them on illiquid rows too. */
+#spread-table tr.illiquid td.sig .call.good, #gap-table tr.illiquid td.why-open .call.good { color: var(--good); }
+#spread-table tr.illiquid td.sig .call.amber, #gap-table tr.illiquid td.why-open .call.amber { color: var(--amber); }
+#spread-table tr.illiquid td.sig .call.warn { color: #ff8a3d; }
+#spread-table tr.illiquid td.sig .call.dim { color: var(--text-secondary); }
