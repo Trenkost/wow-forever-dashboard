@@ -1102,3 +1102,12 @@ dialog#admin-dlg.ad-open { height: 94vh; }
 #spread-table tr.illiquid td.sig .call.amber, #gap-table tr.illiquid td.why-open .call.amber { color: var(--amber); }
 #spread-table tr.illiquid td.sig .call.warn { color: #ff8a3d; }
 #spread-table tr.illiquid td.sig .call.dim { color: var(--text-secondary); }
+/* Short explainer bullets that expand for the detail (F3 Flips). */
+.explain { list-style: none; margin: 0; padding: 4px 8px 8px; font-size: 12px; color: var(--text-secondary); }
+.explain li { margin: 2px 0; }
+.explain summary { cursor: pointer; list-style: none; padding: 2px 0; }
+.explain summary::-webkit-details-marker { display: none; }
+.explain summary::before { content: "▸"; display: inline-block; width: 14px; color: var(--amber); }
+.explain details[open] > summary::before { content: "▾"; }
+.explain summary b { color: var(--text-primary); }
+.explain p { margin: 2px 0 6px 14px; }
