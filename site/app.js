@@ -1707,10 +1707,12 @@ function scoreRoute(g) {
   g.illiquid = !c || g.through == null || g.through < (L?.min_through ?? 0.5) || c[0] < (L?.min_sold_day ?? 100);
   return g;
 }
-function liqCells(g) {
+// hourly: F3 adds a Sells / h cell (the same 7-day rate ÷ 24) before Sells / day.
+function liqCells(g, hourly = false) {
   const tt = g.liqSrc && g.liqSrc !== "own" ? ` title="From WoWAuctions (this house, last 7 days) until our own tracking has 72 h"` : "";
-  if (g.liqSrc === "few") return fewCell(g.fewN) + `<td class="num dim">–</td>`;
-  return `<td class="num"${tt}>${g.soldDay == null ? `<span class="dim">–</span>` : num1(g.soldDay)}</td>
+  if (g.liqSrc === "few") return (hourly ? `<td class="num dim">–</td>` : "") + fewCell(g.fewN) + `<td class="num dim">–</td>`;
+  const hr = hourly ? `<td class="num"${tt}>${g.soldDay == null ? `<span class="dim">–</span>` : num1(g.soldDay / 24)}</td>` : "";
+  return `${hr}<td class="num"${tt}>${g.soldDay == null ? `<span class="dim">–</span>` : num1(g.soldDay)}</td>
     <td class="num">${g.through == null ? `<span class="dim">–</span>` : Math.round(g.through * 100) + "%"}</td>`;
 }
 const illiquidTag = g => g.illiquid ? ` <span class="call bad" title="${esc(illiquidWhy(g))}">Illiquid</span>` : "";
@@ -2077,7 +2079,7 @@ function renderSpreads() {
   const side = document.getElementById("side-flips");
   if (!state.spreads?.items) {
     side.innerHTML = `<div class="empty">Same-house flips appear after the next hourly update.</div>`;
-    document.querySelector("#spread-table tbody").innerHTML = `<tr><td colspan="10" class="dim">Same-house flips appear after the next hourly update.</td></tr>`;
+    document.querySelector("#spread-table tbody").innerHTML = `<tr><td colspan="14" class="dim">Same-house flips appear after the next hourly update.</td></tr>`;
     return;
   }
   const rank = (x, y) => x.illiquid - y.illiquid || y.perDay - x.perDay || y.profit - x.profit;
@@ -2100,11 +2102,11 @@ function renderSpreads() {
       <td>${swatch(g.s)}${esc(g.s.name)}</td><td>${spreadKind(g)}</td>
       <td class="num">${money(g.buy)}</td><td class="num" title="${esc(`${moneyText(g.net)} after the ${Math.round(g.s.cut * 100)}% cut`)}">${money(g.sell)}</td>
       <td class="num ${g.perDay > 0 ? "good" : "dim"}" title="${esc(g.dep != null ? `${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day` : `${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day × ${g.through == null ? "?" : Math.round(g.through * 100) + "%"} sell-through (no vendor price yet, so no deposits)`)}">${g.perDay > 0 ? money(Math.round(g.perDay)) : "–"}${g.illiquid ? ` <span class="call bad" title="${esc(spreadWhy(g))}">${g.loses ? "Deposits" : g.spiking ? "Spiking" : "Illiquid"}</span>` : ""}</td>
-      <td class="num" title="${esc(`${moneyText(g.gross)} before deposits`)}">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g)}
+      <td class="num" title="${esc(`${moneyText(g.gross)} before deposits`)}">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g, true)}
       <td class="num" title="${esc(g.relists == null ? "Needs sell-through" : `Sold by the 3rd listing ${Math.round((1 - Math.pow(1 - Math.min(Math.max(g.through, 0.01), 1), 3)) * 100)}% of the time`)}">${g.relists == null ? `<span class="dim">–</span>` : g.relists.toFixed(1)}</td>
       <td class="num" title="${esc(g.vendor == null ? "No vendor price yet" : `Vendor price ${moneyText(g.vendor)}; ${Math.round(depositRate(g.s) * 100)}% of it per 24-hour listing in ${g.s.name}`)}">${g.dep == null ? `<span class="dim">–</span>` : g.dep ? money(g.dep) : "0"}</td>
       <td class="tr-act">${logBtn({ type: "buy", item: g.r.id, house: g.s.id, qty: 1, price: g.buy, strat: "flip", note: `Relist at ${moneyText(g.sell)}` })}</td></tr>`).join("") ||
-    `<tr><td colspan="13" class="dim">No same-house flips with these filters right now.</td></tr>`;
+    `<tr><td colspan="14" class="dim">No same-house flips with these filters right now.</td></tr>`;
 }
 
 // ---------- item detail ----------
