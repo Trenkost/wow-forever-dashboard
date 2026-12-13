@@ -2587,6 +2587,9 @@ function drawChart(hist, range) {
   }
   const panes = state.chartPanes;
   const W = 800, m = { l: 70, r: 84, t: 12, b: 28 };
+  // The SVG scales to the box, so on narrow screens its text shrinks. The end-of-line value boxes are
+  // drawn larger there (K) to stay readable: about 9px on a phone, never smaller than on desktop.
+  const K = Math.min(1.9, Math.max(1, 560 / (el.clientWidth || 800)));
   // Panes stack under the price lines and share its time axis; each has its own y scale.
   const pB = m.t + (panes.volume || panes.rsi ? 220 : 240);           // price pane bottom
   const vT = pB + 16, vB = panes.volume ? vT + 64 : pB;               // volume pane
@@ -2604,6 +2607,11 @@ function drawChart(hist, range) {
     pts: (hist[s.house.id]?.bh || []).map(r => ({ t: r[0] * 3600, mkt: r[1], med: r[2], n: r[3] })).filter(p => p.t >= t0 - 3600 && p.t <= t1 + 3600) }))
     .filter(s => s.pts.length);
   const bidSeries = panes.bids ? bidAll : [];
+  // Right gutter: wide enough for the longest current value in the end-of-line boxes.
+  const lastOf = (pts, k) => { for (let i = pts.length - 1; i >= 0; i--) if (pts[i][k] > 0 && !pts[i].lead) return pts[i][k]; return 0; };
+  const labelLen = Math.max(0, ...series.flatMap(s => [lastOf(s.pts, "mkt"), panes.low ? lastOf(s.pts, "min") : 0]),
+    ...bidSeries.map(s => lastOf(s.pts, "mkt"))) ;
+  m.r = Math.max(84, Math.ceil((moneyShort(labelLen).length * END_CW + 30) * K));
   for (const [elId, show] of [["bid-toggle", bidAll.length], ["bid-key", bidSeries.length]]) {
     const e = document.getElementById(elId);
     if (e) e.hidden = !show;
@@ -2662,7 +2670,7 @@ function drawChart(hist, range) {
     svg += `<path class="mkt-line" clip-path="url(#plot-clip)" d="${d}" fill="none" stroke="${st.color}" stroke-width="2" stroke-linejoin="round" stroke-dasharray="7 5"/>`;
     const last = s.pts[s.pts.length - 1];
     if (s.pts.length === 1 || s.pts.every(p => p === last)) svg += `<circle cx="${x(last.t)}" cy="${y(last.mkt)}" r="4" fill="${st.color}"/>`;
-    ends.push({ y: y(last.mkt), x: x(last.t), name: `${s.house.name[0]} mkt` });
+    ends.push({ y: y(last.mkt), house: s.house.name, c: st.color, v: last.mkt, kind: "mkt" });
   }
   // Lowest buyout per house: solid lines in the house colour.
   if (panes.low) for (const s of series) {
@@ -2673,7 +2681,7 @@ function drawChart(hist, range) {
     for (const p of pts) { d += `${prev && joined(prev, p) ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.min).toFixed(1)}`; prev = p; }
     svg += `<path class="low-line" clip-path="url(#plot-clip)" d="${d}" fill="none" stroke="${st.color}" stroke-width="1.75" stroke-linejoin="round"/>`;
     const last = pts[pts.length - 1];
-    ends.push({ y: y(last.min), x: x(last.t), name: `${s.house.name[0]} low` });
+    ends.push({ y: y(last.min), house: s.house.name, c: st.color, v: last.min, kind: "low" });
   }
   for (const s of bidSeries) {
     const st = HOUSE_STYLE[s.house.name] || { color: "var(--accent)" };
@@ -2682,7 +2690,7 @@ function drawChart(hist, range) {
     svg += `<g class="bid-line" clip-path="url(#plot-clip)"><path d="${d}" fill="none" stroke="${st.color}" stroke-width="1.5" stroke-dasharray="1 4" stroke-linecap="round"/>` +
       s.pts.map(p => `<circle cx="${x(p.t).toFixed(1)}" cy="${y(p.mkt).toFixed(1)}" r="2.5" fill="${st.color}"><title>${esc(s.house.name)} highest bid ${moneyText(p.mkt)} · median ${moneyText(p.med)} · ${p.n} auction${p.n === 1 ? "" : "s"} with a bid · ${fmtTime(p.t, 86400)}</title></circle>`).join("") + `</g>`;
     const last = s.pts[s.pts.length - 1];
-    ends.push({ y: y(last.mkt), x: x(last.t), name: `${s.house.name[0]} bid` });
+    ends.push({ y: y(last.mkt), house: s.house.name, c: st.color, v: last.mkt, kind: "bid" });
   }
   if (ref.length) {
     const cx = p => x(Math.min(Math.max(p.t, t0), t1));
@@ -2690,7 +2698,7 @@ function drawChart(hist, range) {
     svg += ref.map(p => `<g class="classic-pt"><rect x="${cx(p) - 4}" y="${y(p.mkt) - 4}" width="8" height="8" transform="rotate(45 ${cx(p)} ${y(p.mkt)})"/>
       <title>Classic, day ${p.day} after launch: ${moneyText(p.mkt)} (${p.source})</title></g>`).join("");
     const last = ref[ref.length - 1];
-    ends.push({ y: y(last.mkt), x: cx(last), name: last.source === "write-up" ? "Classic*" : "Classic" });
+    ends.push({ y: y(last.mkt), name: last.source === "write-up" ? "Classic*" : "Classic" });
   }
   // Listing volume: units listed at each scan, stacked by house in fixed house order.
   const times = [...new Set(all.map(p => p.t))].sort((a, b) => a - b);
@@ -2753,10 +2761,7 @@ function drawChart(hist, range) {
         (unk.length ? ` <b>Low confidence for ${esc(list(unk))}</b>: no sales data yet to judge demand, so the line is faded.` : "");
     }
   }
-  // Direct labels at line ends, nudged apart so they never overlap.
-  ends.sort((a, b) => a.y - b.y);
-  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
-  svg += ends.map(e => `<text x="${W - m.r + 6}" y="${e.y + 4}" font-size="11" fill="var(--text-primary)">${esc(e.name)}</text>`).join("");
+  svg += endLabels(ends, { W, m, pB, K });
   svg += `<line id="xh" y1="${m.t}" y2="${bottom}" stroke="var(--text-secondary)" stroke-width="1" opacity="0"/>`;
   svg += `<rect id="zoom-band" class="zoom-band" x="0" y="${m.t}" width="0" height="${bottom - m.t}"/>`;
   svg += `<g id="xh-dots"></g><rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${bottom - m.t}" fill="transparent" id="hit"/></svg><div class="tip" hidden></div>`;
@@ -2867,6 +2872,52 @@ function niceStep(v) {
   return 10 * p;
 }
 // Axis labels: the two largest units only, e.g. "42g 50s", "18s", "25c".
+// Present value at the right end of each line in the item chart: one box per house, in its colour, with a
+// row per line (market value dashed, lowest buyout solid, highest bid dotted, each with a key in that
+// style). Boxes sit in the right gutter at the average height of their lines, pushed apart so they never
+// overlap, with a thin leader from each line's end to its row. Classic keeps a plain text label.
+const END_CW = 6.1;   // character width of the 10px chart font, in SVG units
+function endLabels(ends, { W, m, pB, K = 1 }) {
+  const gx = W - m.r, x0 = gx + 10 * K, fs = 10 * K, row = 11 * K, padY = 4 * K, gap = 3 * K;
+  const order = { mkt: 0, low: 1, bid: 2 }, by = new Map();
+  for (const e of ends) if (e.house) (by.has(e.house) ? by.get(e.house) : by.set(e.house, []).get(e.house)).push(e);
+  const boxes = [...by.values()].map(list => {
+    list.sort((a, b) => order[a.kind] - order[b.kind]);
+    const hh = list.length * row + padY;
+    return { list, c: list[0].c, hh, y: list.reduce((a, e) => a + e.y, 0) / list.length };
+  }).sort((a, b) => a.y - b.y);
+  // Push apart downwards, then back up if the last box would leave the price pane.
+  for (let i = 1; i < boxes.length; i++) {
+    const need = (boxes[i - 1].hh + boxes[i].hh) / 2 + gap;
+    if (boxes[i].y - boxes[i - 1].y < need) boxes[i].y = boxes[i - 1].y + need;
+  }
+  for (let i = boxes.length - 1; i >= 0; i--) {
+    const lim = i === boxes.length - 1 ? pB - boxes[i].hh / 2 : boxes[i + 1].y - (boxes[i].hh + boxes[i + 1].hh) / 2 - gap;
+    if (boxes[i].y > lim) boxes[i].y = lim;
+  }
+  const keyDash = { mkt: "3 1.5", low: "", bid: "1 2" };
+  let out = `<g class="end-labels">`;
+  for (const b of boxes) {
+    const top = b.y - b.hh / 2, w = Math.max(...b.list.map(e => moneyShort(e.v).length)) * END_CW * K + 20 * K;
+    for (const e of b.list) {
+      const ty = Math.min(Math.max(e.y, top + 3 * K), top + b.hh - 3 * K);
+      out += `<path d="M${gx},${e.y.toFixed(1)}L${gx + 4 * K},${e.y.toFixed(1)}L${x0},${ty.toFixed(1)}" fill="none" stroke="${b.c}" stroke-width="1" opacity=".7"/>`;
+    }
+    out += `<rect x="${x0}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${b.hh.toFixed(1)}" rx="2" fill="var(--surface-1)" stroke="${b.c}" stroke-width="1"/>` +
+      `<rect x="${x0}" y="${top.toFixed(1)}" width="${3 * K}" height="${b.hh.toFixed(1)}" fill="${b.c}"/>`;
+    b.list.forEach((e, i) => {
+      const ty = top + padY / 2 + row * (i + 0.8), ky = ty - 3.5 * K;
+      out += `<line x1="${x0 + 6 * K}" x2="${x0 + 13 * K}" y1="${ky.toFixed(1)}" y2="${ky.toFixed(1)}" stroke="${b.c}" stroke-width="1.5"${keyDash[e.kind] ? ` stroke-dasharray="${keyDash[e.kind]}"` : ""}/>` +
+        `<text x="${x0 + 16 * K}" y="${ty.toFixed(1)}" font-size="${fs}" fill="${e.kind === "mkt" ? "var(--text-primary)" : b.c}" font-weight="${e.kind === "mkt" ? 600 : 400}">` +
+        `<title>${esc(e.house)} ${{ mkt: "market value", low: "lowest buyout", bid: "highest bid" }[e.kind]}: ${moneyText(e.v)}</title>${esc(moneyShort(e.v))}</text>`;
+    });
+  }
+  // Labels without a house (Classic): plain text, nudged clear of each other.
+  const rest = ends.filter(e => !e.house).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < rest.length; i++) if (rest[i].y - rest[i - 1].y < 14) rest[i].y = rest[i - 1].y + 14;
+  out += rest.map(e => `<text x="${gx + 6}" y="${e.y + 4}" font-size="11" fill="var(--text-primary)">${esc(e.name)}</text>`).join("");
+  return out + `</g>`;
+}
 function moneyShort(c) {
   c = Math.round(c);
   const g = Math.floor(c / 10000), s = Math.floor((c % 10000) / 100), cu = c % 100;
