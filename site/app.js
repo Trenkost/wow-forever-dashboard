@@ -422,18 +422,19 @@ const splashAgoText = ed => `${timeAgo(ed.at)} · ${ed.id === "rolling" ? "last 
 const splashAgo = ed => ed?.at ? `<span class="sp-ago" data-ed="${esc(ed.id)}">${esc(splashAgoText(ed))}</span>` : "";
 function splashLead(st, ed, nb, fallback, house = true) {
   const chart = st?.[4]?.length > 1
-    ? `${liveChart({ kind: "item", id: st[2], house: st[3], pts: st[4], range: "48h", bars: st[0] === "supply" })}<figcaption>${esc(state.items[st[2]]?.[0] || "")}, ${esc(nwHouse(st[3])?.name || "")}: market value (solid) and lowest buyout (dashed)${st[0] === "supply" ? ", units listed (bars)" : ""}. Hover for prices, drag to zoom, double-click to reset.</figcaption>`
+    ? `${liveChart({ kind: "item", id: st[2], house: st[3], pts: st[4], range: ed?.id === "rolling" ? "6h" : "24h", bars: st[0] === "supply" })}<figcaption>${esc(state.items[st[2]]?.[0] || "")}, ${esc(nwHouse(st[3])?.name || "")}: market value (solid) and lowest buyout (dashed)${st[0] === "supply" ? ", units listed (bars)" : ""}. Hover for prices, drag to zoom, double-click to reset.</figcaption>`
     : fallback;
   return `<div class="sp-lead-txt">${splashAgo(ed)}${st ? splashKicker(st, house) + splashHead(st, "h2") : `<h2 class="sp-hl">${esc(ed.headline)}</h2>`}</div>
     <figure class="sp-fig">${chart}</figure>`;
 }
 // ---------- live charts on the News front page ----------
 // A lead story's chart, drawn at the box's real width (no stretching), redrawn on resize and with
-// every data refresh. Item charts: 24H / 48H from the bulletin, 7D / 14D from the item's hourly history
+// every data refresh. Item charts: 6H / 24H / 48H from the bulletin (story charts open on 6H for the
+// hourly "last 6 hours" page, 24H for the named editions), 7D / 14D from the item's hourly history
 // (loaded on first use). Index charts: each house's 24-hour liquid-items index. Hover or touch for a
 // crosshair and readout, drag across to zoom in, double-click (or the Reset button) to zoom out.
 // The line is green when the range shown went up, red when down, gold when flat (±0.5%).
-const LIVE_RANGES = [["24h", 24], ["48h", 48], ["7d", 168], ["14d", 336]];
+const LIVE_RANGES = [["6h", 6], ["24h", 24], ["48h", 48], ["7d", 168], ["14d", 336]];
 function liveChart(spec) {
   (state.liveCharts ||= []).push({ range: "48h", ...spec });
   return `<div class="live-chart" data-live="${state.liveCharts.length - 1}"></div>`;
