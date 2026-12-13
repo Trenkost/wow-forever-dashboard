@@ -5867,6 +5867,8 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 19440,Powerful Anti-Venom,COMMON,Consumable,Other,58,0,500
 19441,Huge Venom Sac,COMMON,Trade Goods,Other,1,0,1500
 19483,Peeling the Onion,COMMON,Miscellaneous,Junk,1,0,0
+19484,The Frostwolf Artichoke,COMMON,Miscellaneous,Junk,1,0,0
+19808,Rockhide Strongfish,UNCOMMON,Weapon,One-Handed Maces,45,40,15556
 19933,Glowing Scorpid Blood,COMMON,Miscellaneous,Junk,1,0,1180
 19934,Large Scorpid Claw,POOR,Miscellaneous,Junk,1,0,1400
 19935,Empty Venom Sac,POOR,Miscellaneous,Junk,1,0,830
@@ -5878,6 +5880,7 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 20075,Recipe: Heavy Crocolisk Stew,COMMON,Recipe,Cooking,30,0,500
 20295,Blue Dragonscale Leggings,RARE,Armor,Mail,60,55,31083
 20296,Green Dragonscale Gauntlets,RARE,Armor,Mail,56,51,12590
+20394,Twilight Lexicon - Chapter 1,COMMON,Quest,Quest,1,0,0
 20395,Twilight Lexicon - Chapter 2,COMMON,Quest,Quest,1,0,0
 20396,Twilight Lexicon - Chapter 3,COMMON,Quest,Quest,1,0,0
 20404,Encrypted Twilight Text,COMMON,Quest,Quest,1,0,0
@@ -5888,14 +5891,19 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 20500,Light Silithid Carapace,COMMON,Trade Goods,Leather,55,0,2000
 20501,Heavy Silithid Carapace,COMMON,Trade Goods,Leather,55,0,2000
 20520,Dark Rune,UNCOMMON,Trade Goods,Other,55,0,2000
+20537,Runed Stygian Boots,RARE,Armor,Cloth,63,58,17736
 20539,Runed Stygian Belt,RARE,Armor,Cloth,63,58,11908
 20541,Decoded Twilight Text,COMMON,Quest,Quest,1,0,500
 20545,Decoded Twilight Text,COMMON,Quest,Quest,1,0,500
+20547,Pattern: Runed Stygian Boots,RARE,Recipe,Tailoring,62,0,10000
+20548,Pattern: Runed Stygian Belt,RARE,Recipe,Tailoring,62,0,10000
 20549,Darkrune Gauntlets,RARE,Armor,Plate,63,58,11484
 20550,Darkrune Breastplate,RARE,Armor,Plate,63,58,23051
 20551,Darkrune Helm,RARE,Armor,Plate,63,58,17352
 20552,Decoded Twilight Text,COMMON,Quest,Quest,1,0,500
 20553,Plans: Darkrune Gauntlets,RARE,Recipe,Blacksmithing,63,0,15000
+20554,Plans: Darkrune Breastplate,RARE,Recipe,Blacksmithing,63,0,15000
+20555,Plans: Darkrune Helm,RARE,Recipe,Blacksmithing,63,0,15000
 20575,Black Whelp Tunic,UNCOMMON,Armor,Leather,20,15,743
 20576,Pattern: Black Whelp Tunic,COMMON,Recipe,Leatherworking,20,0,350
 20676,Decoded Twilight Text,COMMON,Quest,Quest,1,0,500
@@ -5917,6 +5925,7 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 20763,Broken Weapon,POOR,Miscellaneous,Junk,1,0,312
 20769,Disgusting Oozeling,COMMON,Miscellaneous,Pet,55,0,2500
 20770,Bubbling Green Ichor,POOR,Miscellaneous,Junk,1,0,450
+21030,Darnassus Kimchi Pie,COMMON,Consumable,Food & Drink,45,35,100
 21071,Raw Sagefish,COMMON,Trade Goods,Cooking,20,10,25
 21072,Smoked Sagefish,COMMON,Consumable,Food & Drink,20,10,40
 21099,Recipe: Smoked Sagefish,COMMON,Recipe,Cooking,15,0,125
@@ -5926,6 +5935,8 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 21177,Symbol of Kings,COMMON,Miscellaneous,Reagent,60,0,37
 21217,Sagefish Delight,COMMON,Consumable,Food & Drink,55,30,125
 21219,Recipe: Sagefish Delight,COMMON,Recipe,Cooking,35,0,1250
+21277,Tranquil Mechanical Yeti,COMMON,Miscellaneous,Pet,60,0,1250
+21278,Stormshroud Gloves,RARE,Armor,Leather,62,57,13212
 21340,Soul Pouch,UNCOMMON,Container,Soul Bag,52,0,5000
 21341,Felcloth Bag,RARE,Container,Soul Bag,57,0,20000
 21358,Pattern: Soul Pouch,COMMON,Recipe,Tailoring,52,0,3000
@@ -5939,12 +5950,15 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 22251,Cenarion Herb Bag,UNCOMMON,Container,Herb Bag,55,0,10000
 22307,Pattern: Enchanted Mageweave Pouch,COMMON,Recipe,Tailoring,45,0,1500
 22308,Pattern: Enchanted Runecloth Bag,COMMON,Recipe,Tailoring,55,0,5000
+22309,Pattern: Big Bag of Enchantment,UNCOMMON,Recipe,Tailoring,65,0,12500
 22389,Plans: Sageblade,EPIC,Recipe,Blacksmithing,64,0,20000
 22390,Plans: Persuader,EPIC,Recipe,Blacksmithing,63,0,20000
 22393,Codex: Prayer of Shadow Protection,RARE,Recipe,Book,60,60,14750
 22728,Steam Tonk Controller,UNCOMMON,Miscellaneous,Other,55,0,5000
 23197,Idol of the Moon,RARE,Armor,Idol,65,60,18717
 23199,Totem of the Storm,RARE,Armor,Totem,65,60,18858
+23203,Libram of Fervor,RARE,Armor,Libram,65,60,19138
+24222,The Shadowfoot Stabber,RARE,Weapon,Daggers,57,52,44210
 24231,Coarse Snuff,POOR,Miscellaneous,Junk,1,0,52
 24232,Shabby Knot,POOR,Miscellaneous,Junk,1,0,225
 24281,Carved Ivory Bone,POOR,Miscellaneous,Junk,1,0,302
@@ -5966,6 +5980,7 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 213548,Scroll of Liminal Passage,COMMON,Consumable,Scrolls,40,0,37
 213564,Scroll of Minor Evocation,COMMON,Consumable,Scrolls,15,0,37
 215365,Invoker's Mantle,UNCOMMON,Armor,Cloth,30,25,1371
+215366,Invoker's Cord,UNCOMMON,Armor,Cloth,30,25,864
 215369,Pattern: Invoker's Cord,UNCOMMON,Recipe,Tailoring,30,0,175
 215370,Pattern: Invoker's Mantle,UNCOMMON,Recipe,Tailoring,30,0,175
 215373,Silver Hand Training Hammer,COMMON,Weapon,Two-Handed Maces,31,26,1257
@@ -6050,7 +6065,9 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 249866,Royal Tea,COMMON,Consumable,Food & Drink,15,5,1
 249867,Root Tea,COMMON,Consumable,Food & Drink,25,15,1
 249868,Triage Tea,COMMON,Consumable,Food & Drink,35,25,1
+249869,Sunny Tea,COMMON,Consumable,Food & Drink,45,35,1
 249870,Sage's Tea,COMMON,Consumable,Food & Drink,55,45,1
+249871,Venomous Smoothie,COMMON,Consumable,Food & Drink,5,1,1
 249872,Slimy Smoothie,COMMON,Consumable,Food & Drink,15,5,1
 249873,Mrrggl Smrrthle,COMMON,Consumable,Food & Drink,25,15,1
 249874,Calcified Smoothie,COMMON,Consumable,Food & Drink,35,25,1
@@ -6100,14 +6117,25 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 250354,Elixir of Intellect,COMMON,Consumable,Elixirs,45,45,75
 250363,Recipe: Potion of Predatory Senses,COMMON,Recipe,Alchemy,1,1,0
 250366,Recipe: Minor Cleric's Elixir,COMMON,Recipe,Alchemy,1,1,0
+250368,Recipe: Cleric's Elixir,COMMON,Recipe,Alchemy,1,1,0
 250370,Recipe: Elixir of Fortitude,COMMON,Recipe,Alchemy,1,1,0
+250375,Recipe: Minor Mageblood Elixir,COMMON,Recipe,Alchemy,1,1,0
+250380,Recipe: Elixir of Minor Spirit,COMMON,Recipe,Alchemy,1,1,0
 250382,Recipe: Elixir of Spirit,COMMON,Recipe,Alchemy,1,1,0
 250389,Recipe: Elixir of Intellect,COMMON,Recipe,Alchemy,1,1,0
+250483,Sterling Silver Boots,UNCOMMON,Armor,Mail,25,20,1267
+250484,Sterling Silver Leggings,UNCOMMON,Armor,Mail,26,21,1908
+250487,Sterling Silver Breastplate,UNCOMMON,Armor,Mail,30,25,485
 250533,Hard Gold Cuirass,UNCOMMON,Armor,Mail,34,29,3929
 250535,Hard Gold Bracers,UNCOMMON,Armor,Mail,37,32,2634
 250536,Hard Gold Leggings,UNCOMMON,Armor,Mail,38,33,5711
+250537,Hard Gold Coif,UNCOMMON,Armor,Mail,40,35,5036
 250538,Hard Gold Gauntlet,UNCOMMON,Armor,Mail,40,35,3354
 250539,Hard Gold Pauldrons,UNCOMMON,Armor,Mail,40,35,5073
+250540,Shining Mithril Breastplate,UNCOMMON,Armor,Plate,45,40,11586
+250541,Shining Mithril Pauldrons,UNCOMMON,Armor,Plate,45,40,8704
+250543,Shining Mithril Helm,UNCOMMON,Armor,Plate,48,43,10255
+250544,Shining Mithril Pants,UNCOMMON,Armor,Plate,49,44,14716
 250545,Shining Mithril Gauntlet,UNCOMMON,Armor,Plate,49,44,7428
 250586,Blessed Plate Pauldrons,UNCOMMON,Armor,Plate,52,47,13467
 250587,Blessed Plate Boots,UNCOMMON,Armor,Plate,52,47,13517
@@ -6118,9 +6146,12 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 250592,Blessed Plate Belt,UNCOMMON,Armor,Plate,59,54,14148
 250593,Blessed Plate Helm,UNCOMMON,Armor,Plate,60,55,22196
 250594,Blessed Plate Chest,UNCOMMON,Armor,Plate,61,56,31247
+250599,Stalwart Helm,EPIC,Armor,Plate,61,56,38092
 250602,Brass Knuckles,UNCOMMON,Weapon,Fist Weapons,21,16,1562
 250603,Bronze Dory,UNCOMMON,Weapon,Polearms,25,20,488
 250605,Steel Spear,UNCOMMON,Weapon,Polearms,37,32,2501
+250607,Mithril Shortsword,UNCOMMON,Weapon,Daggers,41,36,11906
+250608,Mithril Warhammer,UNCOMMON,Weapon,Two-Handed Maces,43,38,4356
 250615,Thorium Poleaxe,RARE,Weapon,Polearms,57,52,54752
 250932,Minor Spellblasting Potion,COMMON,Consumable,Potions,45,5,1
 250933,Lesser Spellblasting Potion,COMMON,Consumable,Potions,5,15,25
@@ -6134,6 +6165,7 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 250941,Greater Frenzy Potion,COMMON,Consumable,Potions,45,35,1
 250942,Superior Frenzy Potion,COMMON,Consumable,Potions,55,45,1
 250943,Major Frenzy Potion,COMMON,Consumable,Potions,55,55,1
+250944,Minor Mender's Potion,COMMON,Consumable,Potions,55,5,1
 250945,Lesser Mender's Potion,COMMON,Consumable,Potions,55,15,1
 250946,Mender's Potion,COMMON,Consumable,Potions,5,25,1
 250947,Greater Mender's Potion,COMMON,Consumable,Potions,25,35,1
@@ -6145,48 +6177,66 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 250954,Potion of Elemental Purging,COMMON,Consumable,Potions,55,40,1
 250955,Potion of Beast Slaying,COMMON,Consumable,Potions,55,40,1
 250976,Recipe: Minor Spellblasting Potion,COMMON,Recipe,Alchemy,1,1,100
+250977,Recipe: Lesser Spellblasting Potion,COMMON,Recipe,Alchemy,1,1,0
 250980,Recipe: Superior Spellblasting Potion,COMMON,Recipe,Alchemy,1,1,0
 250982,Recipe: Minor Frenzy Potion,COMMON,Recipe,Alchemy,1,1,0
+250983,Recipe: Lesser Frenzy Potion,COMMON,Recipe,Alchemy,1,1,0
 250986,Recipe: Superior Frenzy Potion,COMMON,Recipe,Alchemy,1,1,0
+250988,Recipe: Minor Mender's Potion,COMMON,Recipe,Alchemy,1,1,0
 250989,Recipe: Lesser Mender's Potion,COMMON,Recipe,Alchemy,1,1,0
+250992,Recipe: Superior Mender's Potion,COMMON,Recipe,Alchemy,1,1,0
 251290,Legionite Bar,UNCOMMON,Trade Goods,Metal & Stone,60,0,5000
 251291,Heavy Thorium Bar,UNCOMMON,Trade Goods,Metal & Stone,60,0,1500
 251524,Whimsyfin,COMMON,Trade Goods,Other,15,0,4
 251525,Savory Whimsyfin Delight,COMMON,Consumable,Other,10,1,5
 251526,Recipe: Savory Whimsyfin Delight,UNCOMMON,Recipe,Cooking,18,0,115
 251931,Depleted Windstone,POOR,Miscellaneous,Junk,1,0,4
+251932,,,,,,,
 252022,Galestrider Jerky,COMMON,Consumable,Food & Drink,5,1,1
 252023,Zaalanarr Sharp,COMMON,Consumable,Food & Drink,5,1,1
 252027,Gustberry Juice,COMMON,Consumable,Food & Drink,15,5,5
 252028,Fresh Gustberry Bread,COMMON,Consumable,Food & Drink,5,1,1
+252030,Pungent Skycheddar,COMMON,Consumable,Food & Drink,15,5,6
 252031,Crisp Spring Water,COMMON,Consumable,Food & Drink,5,1,1
+252032,Red Delicious Stormapple,COMMON,Consumable,Food & Drink,15,5,30
+252436,Mystic Medium Armor Kit,UNCOMMON,Consumable,Permanent,15,15,0
 252437,Forceful Medium Armor Kit,UNCOMMON,Consumable,Permanent,15,15,0
 252449,Hillman's Leather Boots,UNCOMMON,Armor,Leather,27,22,0
 252452,Mystic Heavy Armor Kit,UNCOMMON,Consumable,Permanent,30,30,0
 252453,Forceful Heavy Armor Kit,UNCOMMON,Consumable,Permanent,30,30,0
+252462,Mystic Thick Armor Kit,UNCOMMON,Consumable,Permanent,40,40,0
 252463,Forceful Thick Armor Kit,UNCOMMON,Consumable,Permanent,40,40,0
 252467,Blue Suede Shoes,UNCOMMON,Armor,Leather,52,47,0
 252478,Blue Suede Pants,UNCOMMON,Armor,Leather,56,51,0
+252479,Wicked Leather Boots,UNCOMMON,Armor,Leather,57,52,0
 252480,Blue Suede Armor,UNCOMMON,Armor,Leather,58,53,0
 252482,Blue Suede Hat,UNCOMMON,Armor,Leather,61,56,0
 252483,Dawn Armor,EPIC,Armor,Leather,61,56,0
+252486,Ironfeather Leggings,EPIC,Armor,Leather,61,56,0
 252487,Mystic Rugged Armor Kit,UNCOMMON,Consumable,Permanent,50,50,0
 252488,Forceful Rugged Armor Kit,UNCOMMON,Consumable,Permanent,50,50,0
+252544,Tooled Leather Belt,UNCOMMON,Armor,Leather,52,47,0
 252545,Tooled Leather Boots,UNCOMMON,Armor,Leather,53,48,0
 252546,Blue Suede Gloves,UNCOMMON,Armor,Leather,53,48,0
 252554,Blue Suede Shoulders,UNCOMMON,Armor,Leather,57,52,0
 252555,Tooled Leather Crown,UNCOMMON,Armor,Leather,58,53,0
 252557,Tooled Leather Bracers,UNCOMMON,Armor,Leather,59,54,0
 252559,Blue Suede Bracers,UNCOMMON,Armor,Leather,60,55,0
+252560,Tooled Leather Pants,UNCOMMON,Armor,Leather,61,56,0
 252574,Supple Scorpid Boots,UNCOMMON,Armor,Mail,51,46,0
 252575,Charged Scorpid Belt,UNCOMMON,Armor,Mail,51,46,0
+252580,Supple Scorpid Leggings,UNCOMMON,Armor,Mail,53,48,0
 252581,Charged Scorpid Helm,UNCOMMON,Armor,Mail,53,48,0
+252582,Supple Scorpid Bracers,UNCOMMON,Armor,Mail,55,50,0
 252583,Charged Scorpid Shoulders,UNCOMMON,Armor,Mail,55,50,0
 252592,Supple Scorpid Shoulders,UNCOMMON,Armor,Mail,56,51,0
 252593,Charged Scorpid Bracers,UNCOMMON,Armor,Mail,56,51,0
 252594,Heavy Scorpid Boots,UNCOMMON,Armor,Mail,56,51,0
+252595,Supple Scorpid Belt,UNCOMMON,Armor,Mail,56,51,0
 252596,Charged Scorpid Gauntlets,UNCOMMON,Armor,Mail,56,51,0
+252597,Supple Scorpid Helm,UNCOMMON,Armor,Mail,57,52,0
 252598,Charged Scorpid Vest,UNCOMMON,Armor,Mail,57,52,0
+252599,Supple Scorpid Vest,UNCOMMON,Armor,Mail,59,54,0
 252600,Charged Scorpid Leggings,UNCOMMON,Armor,Mail,59,54,0
 252601,Supple Scorpid Sabatons,UNCOMMON,Armor,Mail,61,56,0
 252602,Charged Scorpid Boots,UNCOMMON,Armor,Mail,61,56,0
@@ -6211,11 +6261,13 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 252795,Pattern: Totemic Leather Pants,RARE,Recipe,Leatherworking,25,0,400
 252796,Pattern: Stormrider's Leather Pants,RARE,Recipe,Leatherworking,25,0,400
 252797,Pattern: Wisdom's Leather Pants,RARE,Recipe,Leatherworking,25,0,400
+252804,Pattern: Hillman's Leather Boots,UNCOMMON,Recipe,Leatherworking,27,0,500
 252811,Pattern: Mystic Heavy Armor Kit,UNCOMMON,Recipe,Leatherworking,30,0,500
 252812,Pattern: Forceful Heavy Armor Kit,UNCOMMON,Recipe,Leatherworking,30,0,500
 252814,Pattern: Brawler's Leather Helm,RARE,Recipe,Leatherworking,30,0,500
 252815,Pattern: Trapper's Leather Helm,RARE,Recipe,Leatherworking,30,0,500
 252816,Pattern: Defender's Leather Helm,RARE,Recipe,Leatherworking,30,0,500
+252817,Pattern: Totemic Leather Helm,RARE,Recipe,Leatherworking,30,0,500
 252818,Pattern: Stormrider's Leather Helm,RARE,Recipe,Leatherworking,30,0,500
 252819,Pattern: Wisdom's Leather Helm,RARE,Recipe,Leatherworking,30,0,500
 252826,Pattern: Prowler's Leather Belt,RARE,Recipe,Leatherworking,35,0,500
@@ -6241,12 +6293,22 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 252871,Pattern: Mender's Leather Gauntlets,RARE,Recipe,Leatherworking,55,0,4000
 252878,Pattern: Blue Suede Pants,UNCOMMON,Recipe,Leatherworking,56,0,5000
 252879,Pattern: Wicked Leather Boots,UNCOMMON,Recipe,Leatherworking,57,0,5000
+252880,Pattern: Tooled Leather Gauntlets,UNCOMMON,Recipe,Leatherworking,57,0,5000
+252881,Pattern: Blue Suede Shoulders,UNCOMMON,Recipe,Leatherworking,57,0,5000
 252882,Pattern: Tooled Leather Crown,UNCOMMON,Recipe,Leatherworking,58,0,5500
+252884,Pattern: Wicked Leather Shoulders,UNCOMMON,Recipe,Leatherworking,59,0,6250
 252886,Pattern: Blue Suede Belt,UNCOMMON,Recipe,Leatherworking,59,0,6250
+252887,Pattern: Tooled Leather Epaulets,UNCOMMON,Recipe,Leatherworking,60,0,7500
+252888,Pattern: Blue Suede Bracers,UNCOMMON,Recipe,Leatherworking,60,0,7500
+252889,Pattern: Tooled Leather Pants,UNCOMMON,Recipe,Leatherworking,60,0,7500
 252890,Pattern: Blue Suede Hat,UNCOMMON,Recipe,Leatherworking,60,0,7500
 252891,Pattern: Living Crown,EPIC,Recipe,Leatherworking,60,0,7500
 252892,Pattern: Dawn Armor,EPIC,Recipe,Leatherworking,60,0,7500
+252893,Pattern: Timbermaw Tunic,EPIC,Recipe,Leatherworking,60,0,7500
+252894,Pattern: Warbear Helm,EPIC,Recipe,Leatherworking,60,0,7500
+252895,Pattern: Ironfeather Leggings,EPIC,Recipe,Leatherworking,60,0,7500
 252896,Pattern: Stalker's Mail Boots,RARE,Recipe,Leatherworking,45,0,1125
+252897,Pattern: Skycaller's Mail Boots,RARE,Recipe,Leatherworking,45,0,1125
 252898,Pattern: Skirmisher's Mail Boots,RARE,Recipe,Leatherworking,45,0,1125
 252899,Pattern: Mender's Mail Boots,RARE,Recipe,Leatherworking,45,0,1125
 252908,Pattern: Supple Scorpid Boots,UNCOMMON,Recipe,Leatherworking,51,0,3000
@@ -6254,6 +6316,7 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 252914,Pattern: Supple Scorpid Leggings,UNCOMMON,Recipe,Leatherworking,53,0,3000
 252915,Pattern: Charged Scorpid Helm,UNCOMMON,Recipe,Leatherworking,53,0,3000
 252916,Pattern: Supple Scorpid Bracers,UNCOMMON,Recipe,Leatherworking,55,0,4000
+252917,Pattern: Charged Scorpid Shoulders,UNCOMMON,Recipe,Leatherworking,55,0,4000
 252918,Pattern: Stalker's Mail Gauntlets,RARE,Recipe,Leatherworking,55,0,4000
 252919,Pattern: Skycaller's Mail Gauntlets,RARE,Recipe,Leatherworking,55,0,4000
 252920,Pattern: Skirmisher's Mail Gauntlets,RARE,Recipe,Leatherworking,55,0,4000
@@ -6265,7 +6328,11 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 252930,Pattern: Charged Scorpid Gauntlets,UNCOMMON,Recipe,Leatherworking,56,0,5000
 252931,Pattern: Supple Scorpid Helm,UNCOMMON,Recipe,Leatherworking,57,0,5000
 252932,Pattern: Charged Scorpid Vest,UNCOMMON,Recipe,Leatherworking,57,0,5000
+252934,Pattern: Charged Scorpid Leggings,UNCOMMON,Recipe,Leatherworking,59,0,6250
 252935,Pattern: Supple Scorpid Sabatons,UNCOMMON,Recipe,Leatherworking,60,0,7500
+252936,Pattern: Charged Scorpid Boots,UNCOMMON,Recipe,Leatherworking,60,0,7500
+252937,Pattern: Red Dragonscale Leggings,EPIC,Recipe,Leatherworking,60,0,7500
+252938,Pattern: Blue Dragonscale Helm,EPIC,Recipe,Leatherworking,60,0,7500
 252939,Pattern: Black Dragonscale Helm,EPIC,Recipe,Leatherworking,60,0,7500
 252940,Pattern: Pristine Scorpid Leggings,EPIC,Recipe,Leatherworking,60,0,7500
 252942,Pattern: Forceful Rugged Armor Kit,UNCOMMON,Recipe,Leatherworking,50,0,1375
@@ -6285,6 +6352,7 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 253944,Pattern: Filigreed Shadow Leggings,RARE,Recipe,Tailoring,25,1,175
 253946,Pattern: Filigreed Pearly Leggings,RARE,Recipe,Tailoring,25,1,175
 253948,Pattern: Filigreed Shining Leggings,RARE,Recipe,Tailoring,25,1,175
+253973,Silk Reagent Bag,COMMON,Container,Reagent Bag,25,0,200
 253976,Pattern: Filigreed Pristine Circlet,RARE,Recipe,Tailoring,30,1,250
 253978,Pattern: Filigreed Silky Circlet,RARE,Recipe,Tailoring,30,1,250
 253980,Pattern: Filigreed Flame Circlet,RARE,Recipe,Tailoring,30,1,250
@@ -6294,6 +6362,7 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 253999,Earthen Leggings,UNCOMMON,Armor,Cloth,35,30,2990
 254000,Pattern: Earthen Leggings,UNCOMMON,Recipe,Tailoring,35,1,275
 254013,Earthen Silk Slippers,UNCOMMON,Armor,Cloth,36,31,2351
+254014,Pattern: Earthen Silk Slippers,UNCOMMON,Recipe,Tailoring,36,1,295
 254015,Earthen Silk Hood,UNCOMMON,Armor,Cloth,37,32,2675
 254016,Pattern: Earthen Silk Hood,UNCOMMON,Recipe,Tailoring,37,1,315
 254017,Earthen Silk Gloves,UNCOMMON,Armor,Cloth,39,34,2095
@@ -6303,6 +6372,7 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 254021,Gilded Handwraps,RARE,Armor,Cloth,40,35,2754
 254022,Pattern: Gilded Handwraps,RARE,Recipe,Tailoring,40,1,375
 254033,Earthen Silk Shoulders,UNCOMMON,Armor,Cloth,41,36,3613
+254034,Pattern: Earthen Silk Shoulders,UNCOMMON,Recipe,Tailoring,41,1,375
 254035,Mageweave Reagent Bag,COMMON,Container,Reagent Bag,35,0,200
 254038,Pattern: Gilded Cord,RARE,Recipe,Tailoring,45,1,1500
 254040,Pattern: Frothing Cord,RARE,Recipe,Tailoring,45,1,1500
@@ -6329,26 +6399,32 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 254120,Pattern: Earthenweave Mantle,UNCOMMON,Recipe,Tailoring,57,1,5000
 254121,Earthenweave Vest,UNCOMMON,Armor,Cloth,59,54,15262
 254122,Pattern: Earthenweave Vest,UNCOMMON,Recipe,Tailoring,59,1,6250
+254123,Runecloth Cuffs,UNCOMMON,Armor,Cloth,57,52,7688
 254125,Earthenweave Leggings,UNCOMMON,Armor,Cloth,58,53,14756
 254126,Pattern: Earthenweave Leggings,UNCOMMON,Recipe,Tailoring,58,1,6250
 254127,Ghostweave Mantle,UNCOMMON,Armor,Cloth,59,54,12020
+254128,Pattern: Ghostweave Mantle,UNCOMMON,Recipe,Tailoring,59,1,6250
 254129,Ghostweave Boots,UNCOMMON,Armor,Cloth,60,55,12714
 254130,Pattern: Ghostweave Boots,UNCOMMON,Recipe,Tailoring,60,1,7500
 254131,Earthenweave Cuffs,UNCOMMON,Armor,Cloth,60,55,8536
 254132,Pattern: Earthenweave Cuffs,UNCOMMON,Recipe,Tailoring,60,1,7500
 254133,Mooncloth Reagent Bag,COMMON,Container,Reagent Bag,60,0,200
 254135,Ghostweave Hood,UNCOMMON,Armor,Cloth,61,56,13637
+254136,Pattern: Ghostweave Hood,UNCOMMON,Recipe,Tailoring,61,1,7500
 254137,Earthenweave Crown,UNCOMMON,Armor,Cloth,61,56,12426
 254138,Pattern: Earthenweave Crown,UNCOMMON,Recipe,Tailoring,61,1,7500
 254139,Bottomless Reagent Bag,COMMON,Container,Reagent Bag,62,0,200
 254140,Pattern: Bottomless Reagent Bag,UNCOMMON,Recipe,Tailoring,60,1,7500
 254432,Carved Centaur Totem,UNCOMMON,Miscellaneous,Junk,1,1,0
+254681,Pattern: Stormcloth Pants,UNCOMMON,Recipe,Tailoring,44,1,1375
 254684,Pattern: Stormcloth Headband,UNCOMMON,Recipe,Tailoring,48,1,1875
 254685,Pattern: Stormcloth Shoulders,UNCOMMON,Recipe,Tailoring,49,1,2000
 254686,Pattern: Stormcloth Boots,UNCOMMON,Recipe,Tailoring,50,1,2125
 255007,Golem Isospring,COMMON,Trade Goods,Parts,1,0,22
 255645,Swollen Venom Sac,COMMON,Trade Goods,Other,1,0,370
 255663,Windstone,COMMON,Consumable,Other,1,0,4
+255715,Potent Anti-Venom,COMMON,Trade Goods,Other,36,0,125
+255716,Simple Poultice,COMMON,Trade Goods,Other,16,0,28
 255717,Clever Poultice,COMMON,Trade Goods,Other,26,0,62
 255718,Superior Poultice,COMMON,Trade Goods,Other,36,0,125
 255719,Powerful Poultice,COMMON,Trade Goods,Other,58,0,500
@@ -6370,10 +6446,14 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 260629,Spectral Spirits,COMMON,Consumable,Food & Drink,1,1,12
 260631,Arcane Wine,COMMON,Consumable,Food & Drink,15,0,37
 260632,Slushberry Brandy,COMMON,Consumable,Food & Drink,15,0,30
+260784,SAF-T Tabs,COMMON,Trade Goods,Parts,5,1,4
+260792,SAF-T Dynamite,COMMON,Consumable,Explosives,25,1,75
+260793,SAF-T Copper Bomb,COMMON,Consumable,Explosives,19,1,60
 260794,EZ-Thro Wrap,COMMON,Trade Goods,Parts,15,1,150
 260795,EZ-Thro Copper Bomb XL,COMMON,Consumable,Explosives,31,1,175
 260796,No Slip SAF-T Padding,COMMON,Trade Goods,Parts,29,1,200
 260798,SAF-T Jumbo Dynamite,COMMON,Consumable,Explosives,35,1,350
+260800,Shafety Sheep,COMMON,Consumable,Explosives,35,1,1000
 260801,EZ-Thro Fireproof Fuse,COMMON,Trade Goods,Parts,39,1,300
 260802,EZ-Thro Bronze Mortar,COMMON,Armor,Miscellaneous,39,1,2000
 260803,EZ-Thro Grenade,COMMON,Consumable,Explosives,40,1,350
@@ -6381,6 +6461,8 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 260805,SAF-T Bomb,COMMON,Consumable,Explosives,48,1,750
 260807,Compact Critter Carrier,COMMON,Consumable,Other,45,40,200
 260808,EZ-Thro Tru-Trigger,COMMON,Trade Goods,Parts,48,1,1100
+260809,Tru-Trigger Frag Bomb,COMMON,Consumable,Explosives,48,1,750
+260810,SAF-T Disposable Parachute,COMMON,Armor,Cloth,50,1,4696
 260813,SAF-T Tube,COMMON,Trade Goods,Parts,55,1,1500
 260814,SAF-T Clever Dynamite,COMMON,Consumable,Explosives,50,1,500
 260815,EZ-Thro Shell,COMMON,Trade Goods,Parts,57,1,2000
@@ -6388,14 +6470,18 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 260817,EZ-Thro Dark Bomb,COMMON,Consumable,Explosives,60,1,1250
 260818,EZ-Thro Mana Bomb,COMMON,Consumable,Explosives,60,1,4000
 260819,EZ-Thro Field Transporter: Gadgetzan,UNCOMMON,Armor,Miscellaneous,60,55,5000
+260820,SAF-T Emergency Ripper: Everlook,UNCOMMON,Armor,Miscellaneous,60,55,5000
 260821,EZ and SAF Field Transporter: Mt. Hyjal,UNCOMMON,Armor,Miscellaneous,60,60,5000
 260823,Dimensional Transporter - Mt. Hyjal,UNCOMMON,Miscellaneous,Other,60,60,5000
 262888,Sealed Journeyman's Writ,RARE,Consumable,Other,1,10,0
 262889,Sealed Expert's Writ,RARE,Consumable,Other,1,10,0
 262890,Sealed Artisan's Writ,RARE,Consumable,Other,1,10,0
+263016,,,,,,,
 263017,,,,,,,
+263509,Skywall Souffle,COMMON,Consumable,Food & Drink,15,5,100
 263511,Recipe: Skywall Souffle,COMMON,Recipe,Cooking,15,0,50
 263512,Pincer Bites,COMMON,Consumable,Food & Drink,15,5,100
+263513,Recipe: Pincer Bites,COMMON,Recipe,Cooking,15,0,50
 264011,Craftsman's Writ: Elixir of Ogre's Strength,RARE,Consumable,Other,1,10,1
 264012,Craftsman's Writ: Elixir of Wisdom,RARE,Consumable,Other,1,10,1
 264013,Craftsman's Writ: Lesser Mana Potion,RARE,Consumable,Other,1,10,1
@@ -6546,19 +6632,30 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 264158,Craftsman's Writ: Shadoweave Mask,RARE,Consumable,Other,1,10,1
 264159,Craftsman's Writ: Ghostweave Vest,RARE,Consumable,Other,1,10,1
 264160,Craftsman's Writ: Soul Pouch,RARE,Consumable,Other,1,10,1
+264201,Schematic: SAF-T Tabs,COMMON,Recipe,Engineering,5,0,125
 264202,Schematic: SAF-T Dynamite,COMMON,Recipe,Engineering,5,0,125
+264203,Schematic: SAF-T Copper Bomb,COMMON,Recipe,Engineering,11,0,275
 264204,Schematic: EZ-Thro Wrap,COMMON,Recipe,Engineering,20,0,500
 264205,Schematic: EZ-Thro Copper Bomb XL,COMMON,Recipe,Engineering,26,0,650
+264206,Schematic: No Slip SAF-T Padding,COMMON,Recipe,Engineering,29,0,725
+264207,Schematic: SAF-T Bronze Bomb,COMMON,Recipe,Engineering,29,0,375
 264208,Schematic: SAF-T Jumbo Dynamite,COMMON,Recipe,Engineering,30,0,450
 264210,Schematic: Shafety Sheep,COMMON,Recipe,Engineering,35,0,500
+264211,Schematic: EZ-Thro Fireproof Fuse,COMMON,Recipe,Engineering,38,0,950
 264212,Schematic: EZ-Thro Bronze Mortar,COMMON,Recipe,Engineering,38,0,600
+264213,Schematic: EZ-Thro Grenade,COMMON,Recipe,Engineering,40,0,675
 264214,Schematic: SAF-T Casing,COMMON,Recipe,Engineering,43,0,800
 264215,Schematic: SAF-T Bomb,COMMON,Recipe,Engineering,43,0,800
 264218,Schematic: EZ-Thro Tru-Trigger,COMMON,Recipe,Engineering,48,0,950
 264219,Schematic: Tru-Trigger Frag Bomb,COMMON,Recipe,Engineering,48,0,950
+264223,Schematic: SAF-T Tube,COMMON,Recipe,Engineering,55,0,4000
 264224,Schematic: SAF-T Clever Dynamite,COMMON,Recipe,Engineering,50,0,4000
+264225,Schematic: EZ-Thro Shell,COMMON,Recipe,Engineering,57,0,5000
+264226,Schematic: EZ-Thro Thorium Grenade,COMMON,Recipe,Engineering,57,0,5000
 264227,Schematic: EZ-Thro Dark Bomb,COMMON,Recipe,Engineering,60,0,6000
 264228,Schematic: EZ-Thro Mana Bomb,COMMON,Recipe,Engineering,60,0,6000
+264229,Schematic: EZ-Thro Field Transporter: Gadgetzan,COMMON,Recipe,Engineering,60,0,6000
+264230,Schematic: SAF-T Emergency Ripper: Everlook,COMMON,Recipe,Engineering,60,0,6000
 264231,Schematic: EZ and SAF Field Transporter: Mt. Hyjal,COMMON,Recipe,Engineering,60,0,6000
 267341,Sweetpaw Jam,COMMON,Consumable,Food & Drink,60,55,200
 267474,Galeswept Forestshroom,COMMON,Consumable,Food & Drink,5,1,1
@@ -6577,13 +6674,22 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 271647,Once Used Shoe,POOR,Miscellaneous,Junk,1,0,7
 271648,Ogre Tooth Cleaner,POOR,Miscellaneous,Junk,1,0,7
 271655,Thendal Apprentice's Shirt,COMMON,Armor,Miscellaneous,1,0,1
+271658,Thendal Apprentice's Pants,POOR,Armor,Cloth,1,1,1
+271659,Thendal Apprentice's Boots,COMMON,Armor,Cloth,1,0,1
 271661,Thendal Novice's Boots,COMMON,Armor,Cloth,1,0,1
+271662,Thendal Novice's Pants,POOR,Armor,Cloth,1,1,1
+271663,Thendal Novice's Shirt,COMMON,Armor,Miscellaneous,1,0,1
 271665,Thendal Survivalist's Boots,COMMON,Armor,Cloth,1,0,1
+271666,Thendal Survivalist's Pants,POOR,Armor,Cloth,1,1,1
 271668,Thendal Survivalist's Shirt,COMMON,Armor,Miscellaneous,1,0,1
+271669,Thendal Warrior's Shirt,COMMON,Armor,Miscellaneous,1,0,1
+271671,Thendal Warrior's Boots,COMMON,Armor,Cloth,1,0,1
+271672,Thendal Warrior's Pants,POOR,Armor,Cloth,1,1,1
 271673,Grove Scoundrel's Boots,COMMON,Armor,Cloth,1,0,1
 271674,Grove Scoundrel's Pants,POOR,Armor,Cloth,1,1,1
 271675,Grove Scoundrel's Shirt,COMMON,Armor,Miscellaneous,1,0,1
 271893,Bad Rock,POOR,Miscellaneous,Junk,1,0,1
+272124,Translated Tale of I'lalai,COMMON,Miscellaneous,Junk,1,0,0
 273050,Blackmaw Pouch,COMMON,Miscellaneous,Junk,1,0,200
 273085,Blueprint: Fermenter,UNCOMMON,Recipe,Alchemy,25,0,375
 273086,Blueprint: Anvil,UNCOMMON,Recipe,Blacksmithing,25,0,375
@@ -6620,26 +6726,33 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 273295,Seasonal Fish Steaks,COMMON,Trade Goods,Cooking,45,35,7
 273636,Chef's Knife,COMMON,Trade Goods,Other,45,35,60
 273815,Airy Windseeker's Shirt,COMMON,Armor,Miscellaneous,1,0,162
+274030,Malleable Essence of Nature,EPIC,Trade Goods,Enchanting,60,1,0
+274048,,,,,,,
 274077,Mason's Note,COMMON,Quest,Quest,1,0,0
 274273,Flask of Natural Accuracy,UNCOMMON,Consumable,Flasks,60,55,5000
 274274,Flask of Natural Aggression,UNCOMMON,Consumable,Flasks,60,55,5000
 274275,Flask of Natural Precision,UNCOMMON,Consumable,Flasks,60,55,5000
 274276,Flask of Natural Swiftness,UNCOMMON,Consumable,Flasks,60,55,5000
 274387,Swiftfeather Arrow,EPIC,Projectile,Arrow,65,60,0
+274388,Swiftstrike Shot,EPIC,Projectile,Bullet,65,60,0
 274490,Centaur Hoofwarmers,UNCOMMON,Armor,Leather,40,35,7110
+274517,,,,,,,
 274947,Scroll of Imbue Lesser Flame,UNCOMMON,Consumable,Scrolls,15,5,75
 274971,Briny Seafood Stew,COMMON,Consumable,Food & Drink,35,25,12
 274976,Plain Ol' Paletusk,COMMON,Consumable,Food & Drink,35,25,75
 275067,Scroll of Imbue Chillknife,UNCOMMON,Consumable,Scrolls,15,5,75
 275069,Scroll of Rat Familiar,COMMON,Consumable,Scrolls,15,5,75
+275604,Venomspew Gloves,RARE,Armor,Cloth,58,53,9017
 275606,Venomspew Footpads,RARE,Armor,Cloth,58,53,13626
 275609,Swarmtender's Footpads,RARE,Armor,Cloth,58,53,13774
 275682,Excitable Slime,COMMON,Miscellaneous,Pet,1,0,1
 275724,Hexed Pendant,UNCOMMON,Trade Goods,Enchanting,10,0,18
+275893,Searing Gourd,COMMON,Miscellaneous,Junk,1,0,45
 275894,Ghastly Cloth,POOR,Miscellaneous,Junk,1,0,112
 275895,Fading Echo,POOR,Miscellaneous,Junk,1,0,66
 276101,Zizplink's Grocery List,POOR,Miscellaneous,Junk,1,0,0
 276158,Crystallized Shard,POOR,Miscellaneous,Junk,1,0,740
+276160,Mana Fragment,POOR,Miscellaneous,Junk,1,0,450
 276992,Cloudy Skyforged Chainmail,UNCOMMON,Armor,Mail,12,7,0
 276993,Cloudy Skyforged Wristguards,UNCOMMON,Armor,Mail,10,5,0
 276994,Cloudy Skyforged Gauntlets,UNCOMMON,Armor,Mail,11,6,0
@@ -6703,6 +6816,9 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 277052,Azure Windraveled Cover,UNCOMMON,Armor,Leather,35,30,0
 277053,Azure Windraveled Drapes,UNCOMMON,Armor,Leather,35,30,0
 277054,Azure Stormsewn Cowl,UNCOMMON,Armor,Cloth,35,30,0
+277064,,,,,,,
+277067,,,,,,,
+277077,,,,,,,
 277483,Scroll of Frog Familiar,COMMON,Consumable,Scrolls,25,16,75
 277485,Scroll of Imbue Frost,UNCOMMON,Consumable,Scrolls,25,16,75
 277486,Scroll of Imbue Striking,UNCOMMON,Consumable,Scrolls,25,16,75
@@ -6722,8 +6838,12 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 277502,Scroll of Imbue Precision,UNCOMMON,Consumable,Scrolls,55,46,75
 277508,Prairie Wolf Pup Carrier,COMMON,Miscellaneous,Pet,20,0,1500
 277533,Fel Tainted Journal,COMMON,Miscellaneous,Junk,1,1,0
+277672,Rough Copper Chain Boots,UNCOMMON,Armor,Mail,10,4,49
+277715,Light Leather Reagent Bag,COMMON,Container,Reagent Bag,5,0,100
 278029,Dark Purple Berries,POOR,Miscellaneous,Junk,1,0,0
+278265,Nutritious Slime Sludge,COMMON,Consumable,Food & Drink,5,1,1
 279046,Cracked Crab Pincer,POOR,Miscellaneous,Junk,1,0,390
+279247,Steadfast Libram,EPIC,Armor,Libram,65,60,18929
 279254,Elderwild Pants,EPIC,Armor,Leather,65,60,5252
 279255,Eternity Pauldrons,EPIC,Armor,Mail,65,60,22503
 279258,Wild Leather Armor Kit,RARE,Consumable,Permanent,65,60,5000
@@ -6734,18 +6854,23 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 279269,Fel Cape,EPIC,Armor,Cloth,65,60,9999
 279270,Cloak of Earth and Sky,EPIC,Armor,Cloth,65,60,9999
 279271,Felblood Soul Bag,EPIC,Container,Soul Bag,65,60,80000
+279272,SAF-T Ultra Precision Scope,RARE,Consumable,Device,65,60,25000
 279276,Mathystral Amulet Fragment,COMMON,Consumable,Other,1,0,0
 279277,Mathystral Amulet,COMMON,Consumable,Other,1,1,0
 279450,Fractured Insignia,UNCOMMON,Miscellaneous,Other,1,40,0
 279537,,,,,,,
 279938,Trapper's Workbench,COMMON,Consumable,Other,60,0,0
+279940,Toxin Study,COMMON,Consumable,Other,28,0,0
 279941,Tanning Rack,COMMON,Consumable,Other,28,0,0
+279943,Spinning Wheel,COMMON,Consumable,Other,28,0,0
 279944,Sharpening Wheel,COMMON,Consumable,Other,4,0,0
 279945,Sewing Machine,COMMON,Consumable,Other,60,0,0
 279948,Rock Garden,COMMON,Consumable,Other,28,0,0
 279949,Repair Bot,COMMON,Consumable,Other,28,0,0
 279950,Reagent Bot,COMMON,Consumable,Other,4,0,0
 279951,Plague Doctor's Laboratory,COMMON,Consumable,Other,60,0,0
+279952,Molten Foundry,COMMON,Consumable,Other,60,0,0
+279955,Master Forge,COMMON,Consumable,Other,60,0,0
 279956,Mana Well,COMMON,Consumable,Other,4,0,0
 279957,Cookie's Feast,COMMON,Consumable,Other,28,0,0
 279959,Loom,COMMON,Consumable,Other,60,0,0
@@ -6760,6 +6885,7 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 279969,Field Guide,COMMON,Consumable,Other,28,0,0
 279970,Fermenter,COMMON,Consumable,Other,28,0,0
 279972,Faction Banner,COMMON,Consumable,Other,4,0,0
+279973,Faction Banner,COMMON,Consumable,Other,4,0,0
 279974,Expert Campfire Kit,COMMON,Consumable,Other,40,0,0
 279976,Enchanted Lute,COMMON,Consumable,Other,4,0,0
 279978,Camp Tent,COMMON,Consumable,Other,4,0,0
@@ -6786,59 +6912,142 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 281017,Scroll: KEEP CLEF FOCI,COMMON,Consumable,Scrolls,50,1,15
 281018,Scroll: RARE SERVICHI RADAR,COMMON,Consumable,Scrolls,50,1,15
 281282,A Little Somethin',COMMON,Consumable,Food & Drink,47,0,20000
+281598,,,,,,,
+281661,,,,,,,
+281666,,,,,,,
+281676,,,,,,,
+281750,,,,,,,
+281891,,,,,,,
 281896,,,,,,,
+281925,,,,,,,
 281926,,,,,,,
 281927,Boulderheart Band,UNCOMMON,Armor,Miscellaneous,27,22,903
+282003,,,,,,,
+282019,,,,,,,
+282020,,,,,,,
+282023,,,,,,,
 282046,Gnome Skull,POOR,Miscellaneous,Junk,1,0,250
 282070,,,,,,,
+282074,,,,,,,
 282080,Flame Seared Signet,UNCOMMON,Armor,Miscellaneous,57,52,17157
+282088,,,,,,,
+282094,,,,,,,
+282568,,,,,,,
+282631,,,,,,,
+282632,,,,,,,
 282703,,,,,,,
 282711,,,,,,,
 282712,,,,,,,
 282713,,,,,,,
+282716,,,,,,,
+282721,,,,,,,
+283253,,,,,,,
+283254,,,,,,,
+283255,,,,,,,
 283389,Skonk's List,COMMON,Quest,Quest,1,0,0
+283460,,,,,,,
+283462,,,,,,,
+283471,,,,,,,
+284050,,,,,,,
 284061,,,,,,,
+284063,,,,,,,
+284065,,,,,,,
 284104,,,,,,,
+284158,,,,,,,
 284199,,,,,,,
+284228,,,,,,,
 284230,,,,,,,
+284262,,,,,,,
 284268,,,,,,,
 284382,,,,,,,
+284587,,,,,,,
+284712,,,,,,,
 284847,,,,,,,
+284850,,,,,,,
+284859,,,,,,,
+284866,,,,,,,
 284869,Unsanctified Grenade,COMMON,Consumable,Explosives,52,0,1500
 284870,Schematic: Unsanctified Grenade,COMMON,Recipe,Engineering,52,0,3000
+284871,Recipe: Transmute Legionite,COMMON,Recipe,Alchemy,55,0,12500
 285043,,,,,,,
+285047,,,,,,,
+285089,,,,,,,
+285094,,,,,,,
 285095,,,,,,,
+285100,,,,,,,
+285192,,,,,,,
+285255,,,,,,,
+285274,,,,,,,
+285282,,,,,,,
+285283,,,,,,,
+285351,,,,,,,
 285362,,,,,,,
+286152,Plated Armorfish,COMMON,Consumable,Food & Drink,45,35,8
+286533,,,,,,,
+286534,,,,,,,
+286536,,,,,,,
 286537,,,,,,,
+286540,,,,,,,
 286541,,,,,,,
 286569,,,,,,,
+286570,,,,,,,
+286571,,,,,,,
+286572,,,,,,,
+286597,,,,,,,
 286619,,,,,,,
+286749,,,,,,,
+286751,,,,,,,
+286755,,,,,,,
 286977,,,,,,,
 286978,,,,,,,
 286979,,,,,,,
 286980,,,,,,,
 286981,,,,,,,
 286982,,,,,,,
+286985,,,,,,,
+286986,,,,,,,
 286987,,,,,,,
+286988,,,,,,,
+286991,,,,,,,
 286992,,,,,,,
+286993,,,,,,,
 286995,,,,,,,
 286996,,,,,,,
+286997,,,,,,,
 286998,,,,,,,
 286999,,,,,,,
+287000,,,,,,,
+287001,,,,,,,
 287002,,,,,,,
+287003,,,,,,,
+287004,,,,,,,
 287005,,,,,,,
+287006,,,,,,,
 287007,,,,,,,
 287008,,,,,,,
 287009,,,,,,,
 287010,,,,,,,
+287011,,,,,,,
 287012,,,,,,,
 287013,,,,,,,
 287014,,,,,,,
+287015,,,,,,,
+287016,,,,,,,
 287017,,,,,,,
+287018,,,,,,,
+287019,,,,,,,
 287020,,,,,,,
+287021,,,,,,,
+287022,,,,,,,
 287023,,,,,,,
+287024,,,,,,,
 287025,,,,,,,
 287030,,,,,,,
 287031,,,,,,,
+287034,,,,,,,
+287036,,,,,,,
+287037,,,,,,,
+287043,,,,,,,
+287063,,,,,,,
 287070,,,,,,,
 288206,,,,,,,
