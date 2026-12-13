@@ -1349,7 +1349,14 @@ def main() -> int:
                 dips = dips_mod.build(history, house_ids, hour // 24)
             except Exception as e:
                 print(f"Dips failed: {e}", file=sys.stderr)
-            write_json(out / "spreads.json", spreads.build(spreads_by_house, house_ids, hour, dips))
+            sig = None
+            try:  # lone snipes and 24h medians for F3 and F4 (signals.py)
+                import signals
+                sig = signals.build(history, house_ids, hour)
+                write_json(out / "refs.json", {"houses": house_ids, "hour": hour, "items": sig["refs"]})
+            except Exception as e:
+                print(f"Signals failed: {e}", file=sys.stderr)
+            write_json(out / "spreads.json", spreads.build(spreads_by_house, house_ids, hour, dips, sig and sig["snipes"]))
         except Exception as e:
             print(f"Spreads failed: {e}", file=sys.stderr)
     # Market bulletin (bulletin.py): a rolling "last 6 hours" edition every run, plus the morning,

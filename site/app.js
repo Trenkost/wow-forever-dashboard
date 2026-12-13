@@ -94,6 +94,7 @@ function loadLate() {
   })
     .catch(() => { state.news = state.news || { missing: true }; renderNews(); });
   // How long faction gaps last (collector/gap_history.py): a few MB, so it loads after the tables.
+  getJSON("data/refs.json").then(rf => { state.refs = rf; renderGaps(); }).catch(() => { state.refs = { items: {}, houses: [] }; renderGaps(); });
   getJSON("data/gap_history.json").then(gh => {
     state.gapHist = gh; renderGaps();
     if (state.detailId != null) renderGapHist(state.detailId);
@@ -1024,7 +1025,7 @@ function sameHouseFlips() {
   const map = new Map();
   for (const [hid, d] of Object.entries(state.spreads?.items || {})) {
     const set = new Set();
-    for (const row of [...(d?.under || []), ...(d?.bids || []), ...(d?.dips || [])]) { const id = toId(row[0]); set.add(id); set.add(baseOf(id)); }
+    for (const row of [...(d?.under || []), ...(d?.bids || []), ...(d?.dips || []), ...(d?.snipes || [])]) { const id = toId(row[0]); set.add(id); set.add(baseOf(id)); }
     map.set(+hid, set);
   }
   state.flipSets = { src: state.spreads, map };
@@ -1863,10 +1864,11 @@ function fillGapDir() {
 const GAP_COLS = {
   name: g => g.r.name.toLowerCase(), b: g => g.b.name, buy: g => g.buy, s: g => g.s.name, sell: g => g.sell,
   qty: g => g.qty, cost: g => g.cost, total: g => g.total, day: g => g.perDay, each: g => g.profit,
-  margin: g => g.margin, sold: g => g.soldDay, thru: g => g.through,
+  margin: g => g.margin, why: g => g.why ? GAP_BT[`${g.b.name}>${g.s.name}`]?.[g.why]?.[0] ?? null : null, bdev: g => g.bDev, sdev: g => g.sDev,
+  sold: g => g.soldDay, thru: g => g.through,
   open: g => g.openFor, lasts: g => g.typical, days: g => g.dayShare,
 };
-const GAP_KEYS = ["name", "b", "buy", "s", "sell", "qty", "cost", "total", "day", "each", "margin", "sold", "thru", "open", "lasts", "days"];
+const GAP_KEYS = ["name", "b", "buy", "s", "sell", "why", "bdev", "sdev", "qty", "cost", "total", "day", "each", "margin", "sold", "thru", "open", "lasts", "days"];
 function gapHeads() {
   document.querySelectorAll("#gap-table thead th").forEach((th, i) => {
     const key = GAP_KEYS[i];
@@ -1966,6 +1968,45 @@ function renderGapHist(id) {
   el.innerHTML = `<div class="gh-routes">${blocks.join("") || `<p class="note">No profitable hour or day on any route in the stored history.</p>`}</div>` +
     `<p class="note">At the F4 Sell at price (${gapSellAt() === "mkt" ? "market value" : "lowest buyout"}), after the cut. Strip: hourly scans, oldest left, green = open. ${state.gapHist.hours && Math.max(...Object.values(state.gapHist.hours)) < 72 ? "Few hourly scans so far, so lengths firm up over the coming days. " : ""}Days with gap also uses daily prices from before our hourly tracking.</p>`;
 }
+// ---------- why a faction gap is open (refs.json from collector/signals.py) ----------
+// Each side against its own 24h median low, the measure the backtests used. Cross-house backtest on the
+// hourly pull, Nov 13 – Dec 12 (project files: cross-house-backtest.md), new gaps 10%+ after the cut, non-gear,
+// sold at the sell house's lowest buyout: [share that made money %, median return %].
+const GAP_WHY = {
+  lone: ["Buy-side snipe", "One cheap listing in the house you buy from: its lowest buyout is 15%+ under its own 24h median low while the rest of its cheap end is near normal."],
+  book: ["Buy side fell", "The bottom of the house you buy from fell: its lowest buyout is 15%+ under its own 24h median low, and so are the listings behind it."],
+  spike: ["Sell side spiked", "The house you sell to is 15%+ over its own 24h median low, so the gap may close from that side before you sell."],
+  steady: ["Steady gap", "Both houses are near their own 24h median low: a standing price difference between them."],
+};
+const GAP_BT = {
+  "Horde>Blackwater":    { lone: [94, 28], book: [92, 35], spike: [71, 25], steady: [92, 26], all: [87, 27] },
+  "Alliance>Blackwater": { lone: [94, 34], book: [93, 42], spike: [72, 29], steady: [93, 31], all: [88, 32] },
+  "Blackwater>Horde":    { lone: [92, 28], book: [78, 21], spike: [45, -7], steady: [92, 17], all: [70, 16] },
+  "Blackwater>Alliance": { lone: [93, 29], book: [78, 20], spike: [46, -6], steady: [89, 16], all: [70, 16] },
+};
+function gapWhy(g) {
+  const ref = state.refs?.items?.[String(g.r.id)], hs = state.refs?.houses || [];
+  const rb = ref?.[hs.indexOf(g.b.id)], rs = ref?.[hs.indexOf(g.s.id)];
+  const sellLow = g.r.per[g.s.idx]?.[0];
+  g.bDev = rb ? g.buy / rb[0] - 1 : null;
+  g.sDev = rs && sellLow ? sellLow / rs[0] - 1 : null;
+  g.why = g.bDev != null && g.bDev <= -0.15 ? (rb[1] >= rb[0] * 0.92 ? "lone" : "book")
+    : g.sDev != null && g.sDev >= 0.15 ? "spike" : g.bDev != null && g.sDev != null ? "steady" : null;
+  g.gearRoute = GEAR_CLS.has(g.r.cls) ? (g.b.name === "Blackwater" ? "bad" : "warn") : null;
+  // Sell-side spikes into Horde or Alliance lost money in the backtest (45–46% won).
+  g.badSpike = g.why === "spike" && g.s.name !== "Blackwater";
+  return g;
+}
+function gapWhyCells(g) {
+  if (!state.refs) return `<td class="dim">…</td><td class="num dim">…</td><td class="num dim">…</td>`;
+  const bt = GAP_BT[`${g.b.name}>${g.s.name}`], odds = g.why && bt?.[g.why];
+  const cls = !odds ? "dim" : odds[0] >= 85 ? "good" : odds[0] >= 70 ? "amber" : "bad";
+  const tip = g.why ? `${GAP_WHY[g.why][1]}${odds ? `\n\nBacktest, ${g.b.name} → ${g.s.name}, Nov 13 – Dec 12: gaps like this made money ${odds[0]}% of the time, median ${odds[1] > 0 ? "+" : ""}${odds[1]}% (every gap on the route: ${bt.all[0]}%, ${bt.all[1] > 0 ? "+" : ""}${bt.all[1]}%). Sold rates there are upper bounds.` : ""}` : "Needs a day of hourly prices in both houses";
+  const gear = g.gearRoute ? ` <span class="call ${g.gearRoute}" title="${esc(g.gearRoute === "bad" ? "Gear bought in Blackwater to sell in a faction house lost money in the backtest: 53–58% won, about −0.25g a unit." : "Gear sold into Blackwater won 83–84% in the backtest but made about nothing in gold.")}">Gear</span>` : "";
+  const dev = (x, t) => `<td class="num${x == null ? " dim" : ""}" title="${esc(t)}">${x == null ? "–" : `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(Math.round(x * 100))}%`}</td>`;
+  return `<td class="why-open">${g.why ? `<span class="call ${cls}" title="${esc(tip)}">${GAP_WHY[g.why][0]}</span>${odds ? ` <span class="${cls}" title="${esc(tip)}">${odds[0]}%</span>` : ""}` : `<span class="dim" title="${esc(tip)}">–</span>`}${gear}</td>` +
+    dev(g.bDev, `Lowest buyout in ${g.b.name} against its 24h median low`) + dev(g.sDev, `Lowest buyout in ${g.s.name} against its 24h median low`);
+}
 function renderGaps() {
   const route = document.getElementById("gap-route").value;
   const minQty = +document.getElementById("gap-qty").value || 1;
@@ -1989,20 +2030,23 @@ function renderGaps() {
   for (const id of GAP_FILTER_IDS) if (fEl(id).value.trim()) saved[id] = fEl(id).value.trim();
   localStorage.setItem("gapFilters", JSON.stringify(saved));
   fEl("g-active").textContent = filt.n ? `· ${filt.n} active` : "";
-  const out = computeGaps(route, minQty, buy, sell, filt).filter(g => !hideThin || !g.illiquid).sort(byCol || SORTS[sortBy] || SORTS.day);
+  const hideSpikes = document.getElementById("gap-spikes").checked;
+  localStorage.setItem("gapHideSpikes", hideSpikes ? "1" : "0");
+  buyWindow(document.getElementById("gap-window"), "gap");
+  const out = computeGaps(route, minQty, buy, sell, filt).map(gapWhy).filter(g => (!hideThin || !g.illiquid) && (!hideSpikes || !g.badSpike)).sort(byCol || SORTS[sortBy] || SORTS.day);
   gapHeads();
   fEl("gap-hist-note").textContent = gapHistNote();
   document.querySelector("#gap-table tbody").innerHTML = out.slice(0, 200).map(g => `
-    <tr data-id="${g.r.id}"${g.illiquid ? ` class="illiquid"` : ""}><td>${itemCell(g.r)}</td>
+    <tr data-id="${g.r.id}"${g.illiquid || g.badSpike ? ` class="illiquid"` : ""}><td>${itemCell(g.r)}</td>
       <td>${swatch(g.b)}${esc(g.b.name)}</td><td class="num">${money(g.buy)}</td>
-      <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="num">${money(g.sell)}</td>${buyCells(g)}
+      <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="num">${money(g.sell)}</td>${gapWhyCells(g)}${buyCells(g)}
       <td class="num ${g.perDay > 0 ? "good" : "dim"}" title="${esc(`${money(g.profit).replace(/<[^>]+>/g, "")} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day × ${g.through == null ? "?" : Math.round(g.through * 100) + "%"} sell-through`)}">${g.perDay > 0 ? money(Math.round(g.perDay)) : "–"}${illiquidTag(g)}</td>
       <td class="num">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g)}${gapHistCells(g)}
       <td class="tr-act">${logBtn({ type: "buy", item: g.r.id, house: g.b.id, qty: g.qty || 1, price: g.qty ? Math.round(g.cost / g.qty) : g.buy, strat: "gap",
         note: `Sell in ${g.s.name} at ${moneyText(Math.round(g.sell / (1 - g.s.cut)))}` })}</td></tr>`).join("") ||
-    `<tr><td colspan="17" class="dim">${routeHouses(route).length < 2 || !routeHouses(route).some(h => h.name === "Blackwater") ? "Every route goes through Blackwater: turn Blackwater on in Houses above, with Horde or Alliance." : "No profitable gaps right now with these filters."}</td></tr>`;
+    `<tr><td colspan="20" class="dim">${routeHouses(route).length < 2 || !routeHouses(route).some(h => h.name === "Blackwater") ? "Every route goes through Blackwater: turn Blackwater on in Houses above, with Horde or Alliance." : "No profitable gaps right now with these filters."}</td></tr>`;
   // Side panel: most expected profit a day on the Horde route, liquid routes first.
-  const side = computeGaps("horde", 5).sort((x, y) => x.illiquid - y.illiquid || y.perDay - x.perDay).slice(0, 8);
+  const side = computeGaps("horde", 5).map(gapWhy).filter(g => !g.badSpike).sort((x, y) => x.illiquid - y.illiquid || y.perDay - x.perDay).slice(0, 8);
   document.getElementById("side-gaps").innerHTML = side.map(g =>
     `<div class="mini" data-open="${g.r.id}"><span class="name q-${esc(g.r.quality)}">${esc(g.r.name)}</span>
       <span class="val"><span class="dim">${esc(g.b.name[0])}→${esc(g.s.name[0])}</span> ${g.perDay > 0 ? `+${money(Math.round(g.perDay))}<span class="dim">/day</span>` : `+${money(g.profit)} <span class="dim">each</span>`} <span class="${g.illiquid ? "dim" : "good"}" title="${esc(g.illiquid ? illiquidWhy(g) : "Sell-through at the sell house")}">${g.through == null ? "?" : Math.round(g.through * 100) + "%"}${g.illiquid ? " ⚠" : ""}</span></span></div>`).join("") ||
@@ -2013,7 +2057,9 @@ function renderGaps() {
 // ---------- same-house flips (collector/spreads.py) ----------
 // under: buy the layer of listings priced 15%+ under market value, relist just under the next listing (never above market).
 // bid:   bid on gear with under 2 h left when the next bid is 20%+ under market value, then relist at market.
-// dip:   the lowest buyout is 25%+ under its usual (median daily low of the last 7 days): buy that layer, relist at the usual.
+// dip:   the lowest buyout is 25%+ under its usual (median daily low of the last 7 days): buy that layer, relist at 0.90× usual.
+// snipe: the lowest buyout is 15%+ under its 24h median low (collector/signals.py); relist at 0.95× (0.90× at 25%+ off).
+// Each row gets a grade from the hourly backtest (FLIP_BT below): lone snipes and first-day dips win most.
 // Every kind pays for the deposits lost relisting: with sell-through t, (1 − t) ÷ t listings fail before one sells,
 // each losing a 24-hour deposit (a share of the vendor price). Profit / day = profit each after that × units a day.
 const SPIKE_WEEK = 300;   // 7-day change in tenths of a percent: +30% in a week mostly fell back in the backtest
@@ -2027,6 +2073,67 @@ function relistCost(g) {
 }
 const TIME_LEFT = ["under 30 min", "30 min – 2 h", "2 – 12 h", "12 – 48 h"];
 const TIME_SHORT = ["<30m", "30m–2h", "2–12h", "12–48h"];
+// Backtest on the hourly pull, Nov 13 – Dec 12 2026 (project files: flip-backtest-hourly-v2.md):
+// [share that made money %, median return %, typical time to sell, note]. null = not measured.
+const FLIP_BT = {
+  lone:  { Horde: [85, 12.6, "3h"], Alliance: [86, 12.8, "3h"], Blackwater: [58, 2.1, "3h"] },
+  deep:  { Horde: [88, 23.7, "2h"], Alliance: [89, 24.0, "2h"], Blackwater: [84, 14.9, "2h", "about zero gold a unit"] },
+  book:  { Horde: [74, 10.2, "9h", "big losers cancelled the gains"], Alliance: [68, 8.8, "10h", "big losers cancelled the gains"] },
+  dip1:  { Horde: [69, 22.9, "≤3d"], Alliance: [67, 18.9, "≤3d"], Blackwater: [35, -44.9, "≤3d"] },
+  dip1x: { Horde: [69, 18.5, "≤3d"] },
+  dip2:  { Horde: [61, 20.6, "≤3d"], Alliance: [57, 13.9, "≤3d"], Blackwater: [45, -11.1, "≤3d"] },
+  gear:  { Horde: [47, -4.0, "≤3d"], Alliance: [50, -0.6, "≤3d"], Blackwater: [30, null, "≤3d"] },
+};
+const GEAR_CLS = new Set(["Weapon", "Armor"]);
+const DIP_RULE_CLS = new Set(["Consumable", "Recipe", "Quest"]);
+const SIG_NAME = { lone: "Lone snipe", deep: "Lone snipe", book: "Book dip", dip1: "First-day dip", dip1x: "First-day dip", dip2: "Day 2+ dip", gear: "Gear", bid: "Bid", under: "Undercut" };
+const SIG_TIP = {
+  lone: "Lowest buyout 15%+ under its 24h median low while the rest of the cheapest listings stay near normal. Relist at 0.95× the 24h median.",
+  deep: "Lowest buyout 25%+ under its 24h median low while the rest of the cheapest listings stay near normal. Relist at 0.90× the 24h median.",
+  book: "Lowest buyout 15%+ under its 24h median low, but the whole bottom of the book fell, not one listing. Won often in the backtest, but big losers cancelled the gains. Relist at 0.95× the 24h median.",
+  dip1: "First day 25%+ under its usual (median daily low of the last 7 days): a consumable, recipe or quest item under 1g. Relist at 0.90× usual.",
+  dip1x: "First day 25%+ under its usual (median daily low of the last 7 days), outside the consumable, recipe or quest item under 1g rule. Relist at 0.90× usual.",
+  dip2: "25%+ under its usual (median daily low of the last 7 days) for a day or more already. Weaker than a dip's first day. Relist at 0.90× usual.",
+  gear: "Gear dips and snipes broke even or lost in every house in the backtest.",
+  under: "Listings 15%+ under market value, relisted just under the next listing. Not backtested: the backtest measured against the 24h median low.",
+};
+// Grade: A backtested winner, B positive but weaker, C wins often but about break-even, D lost, U untested.
+const GRADE_RANK = { A: 0, B: 1, C: 2, D: 3, U: 4 };
+const GRADE_TIP = {
+  A: "Backtested winner: a lone snipe, or a first-day dip in a consumable, recipe or quest item under 1g, in Horde or Alliance",
+  B: "Made money in the backtest, less often: dips past their first day, or outside the under-1g rule",
+  C: "Won often in the backtest but about break-even in gold: the whole bottom of the book fell",
+  D: "Lost or broke even in the backtest: Blackwater, or gear",
+  U: "Not backtested: undercuts against market value and gear bids",
+};
+function flipSignal(g) {
+  if (g.kind === "bid") return "bid";
+  if (g.kind === "under") return "under";
+  if (GEAR_CLS.has(g.r.cls)) return "gear";
+  if (g.kind === "snipe") return !g.lone ? "book" : g.deep ? "deep" : "lone";
+  return !g.first ? "dip2" : DIP_RULE_CLS.has(g.r.cls) && g.usual < 10000 ? "dip1" : "dip1x";
+}
+function flipGrade(g) {
+  if (g.sig === "bid" || g.sig === "under") return "U";
+  if (g.s.name === "Blackwater" || g.sig === "gear") return "D";
+  return { lone: "A", deep: "A", dip1: "A", dip1x: "B", dip2: "B", book: "C" }[g.sig] || "U";
+}
+// Best hours to buy, US Central: F3 lowest buyouts run 1.3–1.8% under their daily average 10 PM – 2 AM;
+// F4 gaps opened 2 – 9 AM won most often. Shown as a strip with the current hour marked.
+function centralHour() { return +new Date().toLocaleString("en-US", { timeZone: "America/Chicago", hour: "numeric", hourCycle: "h23" }) % 24; }
+function buyWindow(el, kind) {
+  if (!el) return;
+  const h = centralHour(), now = new Date().toLocaleTimeString("en-US", { timeZone: "America/Chicago", hour: "numeric", minute: "2-digit" });
+  const [from, to, label] = kind === "gap" ? [2, 9, "2 – 9 AM"] : [22, 2, "10 PM – 2 AM"];
+  const inWin = x => from < to ? x >= from && x < to : x >= from || x < to;
+  const on = inWin(h), slow = kind === "gap" ? x => x >= 9 && x < 17 : x => x >= 9 && x < 17;
+  const text = kind === "gap"
+    ? (on ? "Gaps that open now won most often in the backtest (91–93% selling into Blackwater)." : `Gaps that opened 2 – 9 AM won most often in the backtest; 9 AM – 5 PM the least. Now ${now} Central.`)
+    : (on ? "Lowest buyouts run 1.3–1.8% under their daily average right now, in all three houses." : `Lowest buyouts run 1.3–1.8% under their daily average then, in all three houses, and are flat 9 AM – 5 PM. Now ${now} Central.`);
+  el.className = `buy-window${on ? " on" : ""}`;
+  el.innerHTML = `<b>${on ? "Best hours now" : `Best hours: ${label} Central`}</b><span>${text}</span>
+    <span class="bw-bar" aria-hidden="true">${Array.from({ length: 24 }, (_, i) => `<i class="${inWin(i) ? "w" : slow(i) ? "f" : ""}${i === h ? " now" : ""}" title="${i}:00 Central"></i>`).join("")}</span>`;
+}
 function computeSpreads(houses) {
   const S = state.spreads, L = state.liq;
   if (!S?.items) return [];
@@ -2052,27 +2159,43 @@ function computeSpreads(houses) {
       // Gear sells one piece at a time, so it only needs a sale a day; stacks need min_sold_day.
       g.minDay = g.gear ? 1 : minDay;
       const wk = state.trends?.items?.[String(baseOf(id))]?.[3]?.[(state.trends?.houses || []).indexOf(h.id)];
-      g.spiking = g.kind !== "dip" && wk != null && wk >= SPIKE_WEEK;
+      g.spiking = g.kind === "under" && wk != null && wk >= SPIKE_WEEK;
       g.weekChg = wk;
       g.loses = g.profit <= 0;
       g.illiquid = !c || g.through == null || g.through < minThrough || c[0] < g.minDay || g.loses || g.spiking;
+      g.sig = flipSignal(g); g.grade = flipGrade(g); g.bt = FLIP_BT[g.sig]?.[h.name] || null;
       out.push(g);
     };
     for (const [key, units, cost, relist, profit, listings, comm] of d.under || [])
       add(key, { kind: "under", units, buy: cost, sell: relist, net: Math.round(relist * (1 - h.cut)), profit, listings, gear: !comm });
     for (const [key, next, buyout, market, profit, bucket, qty] of d.bids || [])
       add(key, { kind: "bid", units: qty, buy: next, sell: market, net: Math.round(market * (1 - h.cut)), profit, buyout, bucket, gear: true });
-    for (const [key, units, cost, usual, off, listings] of d.dips || []) {
-      const net = Math.round(usual * (1 - h.cut));
-      if (net > cost) add(key, { kind: "dip", units, buy: cost, sell: usual, net, profit: net - cost, listings, off, gear: false });
+    // Snipes (collector/signals.py): relist price set by the collector, 0.95× the 24h median (0.90× at 25%+ off).
+    for (const [key, units, cost, med, relist, lone, listings] of d.snipes || []) {
+      const net = Math.round(relist * (1 - h.cut));
+      if (net > cost) add(key, { kind: "snipe", units, buy: cost, sell: relist, net, profit: net - cost, listings, med, lone: !!lone, deep: relist < med * 0.93, gear: false });
+    }
+    // Dips relist at 0.90× usual, as backtested. Older files carry no first-day flag: treated as day 2+.
+    for (const [key, units, cost, usual, off, listings, first] of d.dips || []) {
+      const sell = Math.round(usual * 0.9), net = Math.round(sell * (1 - h.cut));
+      if (net > cost) add(key, { kind: "dip", units, buy: cost, sell, usual, net, profit: net - cost, listings, off, first: !!first, gear: false });
     }
   }
   return out;
 }
 function spreadKind(g, short) {
-  if (g.kind === "dip") return `<span class="call good" title="${esc(`Lowest buyout ${Math.round(-g.off * 100)}% under its usual (median daily low of the last 7 days). ${g.units.toLocaleString()} units in ${g.listings} listing${g.listings === 1 ? "" : "s"} at 25%+ under it. Dips like this were back up within 3 days two times in three.`)}">Dip × ${g.units.toLocaleString()}</span>`;
-  if (g.kind === "bid") return `<span class="call warn" title="${esc(`Bid ${moneyText(g.buy)} (about 5% over the current bid). ${TIME_LEFT[g.bucket]} left at the last scan.${g.buyout ? ` Buyout ${moneyText(g.buyout)}.` : " No buyout."}`)}">Bid · ${short ? TIME_SHORT[g.bucket] : TIME_LEFT[g.bucket]}</span>`;
-  return `<span class="call good" title="${esc(`${g.units.toLocaleString()} units in ${g.listings} listing${g.listings === 1 ? "" : "s"} at 15%+ under market value`)}">Undercut × ${g.units.toLocaleString()}</span>`;
+  if (g.kind === "bid") return `<span class="call dim" title="${esc(`Bid ${moneyText(g.buy)} (about 5% over the current bid). ${TIME_LEFT[g.bucket]} left at the last scan.${g.buyout ? ` Buyout ${moneyText(g.buyout)}.` : " No buyout."} Not backtested: no bid history in the hourly pull.`)}">Bid · ${short ? TIME_SHORT[g.bucket] : TIME_LEFT[g.bucket]}</span>`;
+  const cls = { A: "good", B: "amber", C: "warn", D: "bad", U: "dim" }[g.grade];
+  const extra = g.kind === "dip" ? ` Now ${Math.round(-g.off * 100)}% under its usual ${moneyText(g.usual)}.` : g.kind === "snipe" ? ` 24h median low ${moneyText(g.med)}.` : "";
+  return `<span class="call ${cls}" title="${esc(`${SIG_TIP[g.sig]}${extra} ${g.units.toLocaleString()} units in ${g.listings} listing${g.listings === 1 ? "" : "s"}.`)}">${SIG_NAME[g.sig]} × ${g.units.toLocaleString()}</span>`;
+}
+function gradeBadge(g) { return `<span class="grade g-${g.grade}" title="${esc(`Grade ${g.grade}: ${GRADE_TIP[g.grade]}`)}">${g.grade}</span>`; }
+function btCell(g) {
+  const s = g.bt;
+  if (g.grade === "U") return `<td class="num dim" title="${esc(GRADE_TIP.U)}">untested</td>`;
+  if (!s) return `<td class="num dim" title="Not measured for ${esc(g.s.name)}">–</td>`;
+  const cls = { A: "good", B: "amber", C: "warn", D: "bad" }[g.grade] || "dim";
+  return `<td class="num ${cls}" title="${esc(`${SIG_NAME[g.sig]}${g.sig === "deep" ? " (25%+ off)" : ""} in ${g.s.name}, backtest Nov 13 – Dec 12: ${s[0]}% made money, median ${s[1] == null ? "?" : (s[1] > 0 ? "+" : "") + s[1] + "%"}, sold in about ${s[2]}${s[3] ? `; ${s[3]}` : ""}. Sold rates there are upper bounds.`)}">${s[0]}%${s[1] == null ? "" : ` <span class="dim">${s[1] > 0 ? "+" : ""}${Math.round(s[1])}%</span>`}</td>`;
 }
 function spreadWhy(g) {
   if (g.loses) return `Loses money once deposits count: ${g.relists == null ? "?" : g.relists.toFixed(1)} listings expected to expire or be pulled per sale, ${moneyText(g.dep)} in deposits against ${moneyText(g.gross)} profit before them.`;
@@ -2086,40 +2209,45 @@ function fillSpreadHouse() {
   sel.innerHTML = `<option value="any">Every house</option>` + state.houses.map(h => `<option value="${h.id}" title="${esc(houseTitle(h))}">${esc(h.name)}</option>`).join("");
   sel.value = [...sel.options].some(o => o.value === keep) ? keep : "any";
 }
+const SPREAD_SIGNALS = { all: () => true, snipe: g => g.kind === "snipe", dip1: g => g.kind === "dip" && g.first, dip: g => g.kind === "dip" && !g.first, under: g => g.kind === "under", bid: g => g.kind === "bid" };
 function renderSpreads() {
   const side = document.getElementById("side-flips");
+  buyWindow(document.getElementById("flip-window"), "flip");
   if (!state.spreads?.items) {
     side.innerHTML = `<div class="empty">Same-house flips appear after the next hourly update.</div>`;
-    document.querySelector("#spread-table tbody").innerHTML = `<tr><td colspan="14" class="dim">Same-house flips appear after the next hourly update.</td></tr>`;
+    document.querySelector("#spread-table tbody").innerHTML = `<tr><td colspan="15" class="dim">Same-house flips appear after the next hourly update.</td></tr>`;
     return;
   }
-  const rank = (x, y) => x.illiquid - y.illiquid || y.perDay - x.perDay || y.profit - x.profit;
-  const top = computeSpreads(state.houses).sort(rank).slice(0, 8);
+  const byGrade = (x, y) => GRADE_RANK[x.grade] - GRADE_RANK[y.grade];
+  const rank = (x, y) => x.illiquid - y.illiquid || byGrade(x, y) || y.perDay - x.perDay || y.profit - x.profit;
+  const top = computeSpreads(state.houses).filter(g => g.grade <= "B").sort(rank).slice(0, 8);
   side.innerHTML = top.map(g =>
-    `<div class="mini" data-open="${g.r.id}"><span class="name q-${esc(g.r.quality)}">${esc(g.r.name)}</span>
+    `<div class="mini" data-open="${g.r.id}"><span class="name q-${esc(g.r.quality)}">${gradeBadge(g)} ${esc(g.r.name)}</span>
       <span class="val"><span class="dim" title="${esc(g.s.name)}">${esc(g.s.name[0])}</span> ${spreadKind(g, true)} ${g.perDay > 0 ? `+${money(Math.round(g.perDay))}<span class="dim">/day</span>` : `+${money(g.profit)} <span class="dim">each</span>`} <span class="${g.illiquid ? "dim" : "good"}" title="${esc(g.illiquid ? spreadWhy(g) : "Sell-through in this house")}">${g.through == null ? "?" : Math.round(g.through * 100) + "%"}${g.illiquid ? " ⚠" : ""}</span></span></div>`).join("") ||
-    `<div class="empty">No same-house flips in these houses right now.</div>`;
+    `<div class="empty">No grade A or B flips in these houses right now.</div>`;
 
   fillSpreadHouse();
   const hid = document.getElementById("spread-house").value, kind = document.getElementById("spread-kind").value;
   const sortBy = document.getElementById("spread-sort").value, hideThin = document.getElementById("spread-liquid").checked;
+  const grade = document.getElementById("spread-grade").value;
   localStorage.setItem("spreadHouse", hid);
-  localStorage.setItem("spreadOpts", JSON.stringify({ kind, sortBy, hideThin }));
+  localStorage.setItem("spreadOpts", JSON.stringify({ kind, sortBy, hideThin, grade }));
   const SORTS = { day: (x, y) => y.perDay - x.perDay || y.profit - x.profit, each: (x, y) => y.profit - x.profit, margin: (x, y) => y.margin - x.margin };
+  const okGrade = g => grade === "all" || (g.grade !== "U" && g.grade <= grade);
+  const sorter = SORTS[sortBy] || SORTS.day;
   const rows = computeSpreads(state.houses.filter(h => hid === "any" || String(h.id) === hid))
-    .filter(g => (kind === "all" || g.kind === kind) && (!hideThin || !g.illiquid)).sort(SORTS[sortBy] || SORTS.day);
+    .filter(g => (SPREAD_SIGNALS[kind] || SPREAD_SIGNALS.all)(g) && okGrade(g) && (!hideThin || !g.illiquid)).sort((x, y) => byGrade(x, y) || x.illiquid - y.illiquid || sorter(x, y));
   document.querySelector("#spread-table tbody").innerHTML = rows.slice(0, 200).map(g => `
-    <tr data-id="${g.r.id}"${g.illiquid ? ` class="illiquid"` : ""}><td>${itemCell(g.r)}</td>
-      <td>${swatch(g.s)}${esc(g.s.name)}</td><td>${spreadKind(g)}</td>
+    <tr data-id="${g.r.id}"${g.illiquid ? ` class="illiquid"` : ""}><td><span class="item-graded">${gradeBadge(g)}${itemCell(g.r)}</span></td>
+      <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="sig">${spreadKind(g)}</td>${btCell(g)}
       <td class="num">${money(g.buy)}</td><td class="num" title="${esc(`${moneyText(g.net)} after the ${Math.round(g.s.cut * 100)}% cut`)}">${money(g.sell)}</td>
       <td class="num ${g.perDay > 0 ? "good" : "dim"}" title="${esc(g.dep != null ? `${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day` : `${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day × ${g.through == null ? "?" : Math.round(g.through * 100) + "%"} sell-through (no vendor price yet, so no deposits)`)}">${g.perDay > 0 ? money(Math.round(g.perDay)) : "–"}${g.illiquid ? ` <span class="call bad" title="${esc(spreadWhy(g))}">${g.loses ? "Deposits" : g.spiking ? "Spiking" : "Illiquid"}</span>` : ""}</td>
       <td class="num" title="${esc(`${moneyText(g.gross)} before deposits`)}">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${recentCells(g)}
       <td class="num" title="${esc(g.relists == null ? "Needs sell-through" : `Sold by the 3rd listing ${Math.round((1 - Math.pow(1 - Math.min(Math.max(g.through, 0.01), 1), 3)) * 100)}% of the time`)}">${g.relists == null ? `<span class="dim">–</span>` : g.relists.toFixed(1)}</td>
       <td class="num" title="${esc(g.vendor == null ? "No vendor price yet" : `Vendor price ${moneyText(g.vendor)}; ${Math.round(depositRate(g.s) * 100)}% of it per 24-hour listing in ${g.s.name}`)}">${g.dep == null ? `<span class="dim">–</span>` : g.dep ? money(g.dep) : "0"}</td>
-      <td class="tr-act">${logBtn({ type: "buy", item: g.r.id, house: g.s.id, qty: 1, price: g.buy, strat: "flip", note: `Relist at ${moneyText(g.sell)}` })}</td></tr>`).join("") ||
-    `<tr><td colspan="14" class="dim">No same-house flips with these filters right now.</td></tr>`;
+      <td class="tr-act">${logBtn({ type: "buy", item: g.r.id, house: g.s.id, qty: 1, price: g.buy, strat: "flip", note: `${SIG_NAME[g.sig]} (grade ${g.grade}): relist at ${moneyText(g.sell)}` })}</td></tr>`).join("") ||
+    `<tr><td colspan="15" class="dim">No flips with these filters right now.${grade !== "all" ? " Grade A signals turn up most often 10 PM – 2 AM Central." : ""}</td></tr>`;
 }
-
 // ---------- item detail ----------
 async function priceHistory(id) {
   const shard = baseOf(id) % (state.meta.shards || 64);
@@ -3730,13 +3858,17 @@ document.querySelector("#gap-table thead").addEventListener("click", e => {
 document.getElementById("gap-sellat").value = localStorage.getItem("gapSellAt") || "low";
 document.getElementById("gap-sellat").onchange = renderGaps;
 document.getElementById("gap-liquid").onchange = renderGaps;
+document.getElementById("gap-spikes").checked = localStorage.getItem("gapHideSpikes") !== "0";
+document.getElementById("gap-spikes").onchange = renderGaps;
 {
   let o = {};
   try { o = JSON.parse(localStorage.getItem("spreadOpts") || "{}"); } catch { o = {}; }
-  if (o.kind) document.getElementById("spread-kind").value = o.kind;
+  const kindSel = document.getElementById("spread-kind");
+  if (o.kind && [...kindSel.options].some(x => x.value === o.kind)) kindSel.value = o.kind;
+  if (o.grade) document.getElementById("spread-grade").value = o.grade;
   if (o.sortBy) document.getElementById("spread-sort").value = o.sortBy;
   document.getElementById("spread-liquid").checked = !!o.hideThin;
-  for (const id of ["spread-house", "spread-kind", "spread-sort", "spread-liquid"]) document.getElementById(id).onchange = renderSpreads;
+  for (const id of ["spread-house", "spread-kind", "spread-grade", "spread-sort", "spread-liquid"]) document.getElementById(id).onchange = renderSpreads;
 }
 document.getElementById("gap-buy").onchange = renderGaps;
 document.getElementById("gap-sell").onchange = renderGaps;

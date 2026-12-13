@@ -13,7 +13,8 @@ bids:  gear auctions with a bid and little time left (SHORT under 30 min, MEDIUM
 Market value is the sales-weighted value from latest.json (collect.blend_market), and an item
 needs sales in the last week to count, so a lone overpriced listing can't make a fake flip.
 dips:  items whose lowest buyout is 25%+ under its usual level (dips.py); buy the dip layer
-       and relist at the usual lowest buyout.
+       and relist at 0.90x the usual lowest buyout (the page sets the relist price).
+snipes: the lowest buyout 15%+ under its 24h median low (signals.py).
 
 Deposits are charged on the page: with sell-through t, (1 - t) / t listings expire or are
 pulled before one sells, each losing its deposit, a share of the vendor price (vendor.json):
@@ -130,12 +131,15 @@ def house(auctions: list[dict], stats: dict, vstats: dict | None, cut: float) ->
     return {"under": under[:KEEP], "bids": bids[:KEEP]}
 
 
-def build(by_house: dict, house_ids: list[int], hour: int, dips: dict | None = None) -> dict:
+def build(by_house: dict, house_ids: list[int], hour: int, dips: dict | None = None,
+          snipes: dict | None = None) -> dict:
     items = {}
     for h in house_ids:
         d = by_house.get(h)
         if d is not None and dips:
             d = {**d, "dips": dips.get(h) or []}
+        if d is not None and snipes:
+            d = {**d, "snipes": snipes.get(h) or []}   # signals.py: lone snipes and whole-book dips
         items[str(h)] = d
     return {"houses": house_ids, "hour": hour, "min_gap": MIN_GAP, "min_bid_gap": MIN_BID_GAP,
             "bid_step": BID_STEP, "deposit": {"faction": DEPOSIT_FACTION, "neutral": DEPOSIT_NEUTRAL},
