@@ -86,7 +86,12 @@ function loadLate() {
     if (state.detailId != null) { renderPatchPanel(state.detailId); state.redrawDetail?.(); }
   }).catch(() => { state.patch = state.patch || { missing: true }; renderPatch(); });
   // Market bulletin (collector/bulletin.py): the F1 News tab.
-  getJSON("data/bulletin.json").then(b => { state.news = b; renderNews(); })
+  // Live updates refetch it every hour; News redraws only when the bulletin actually changed, so an
+  // unchanged one doesn't reset charts someone is zoomed into.
+  getJSON("data/bulletin.json").then(b => {
+    if (state.news && !state.news.missing && state.news.updatedAt === b.updatedAt) return;
+    state.news = b; renderNews();
+  })
     .catch(() => { state.news = state.news || { missing: true }; renderNews(); });
   // How long faction gaps last (collector/gap_history.py): a few MB, so it loads after the tables.
   getJSON("data/gap_history.json").then(gh => {
@@ -243,7 +248,8 @@ function renderNews() {
     return;
   }
   const eds = [nb.rolling, ...(nb.editions || [])];
-  if (!state.newsSel || !eds.some(e => e.id === state.newsSel)) state.newsSel = (nb.editions?.[0] || nb.rolling).id;
+  // Until someone picks an edition, News follows the newest one, so a new edition shows up on its own.
+  if (!state.newsPicked || !eds.some(e => e.id === state.newsSel)) state.newsSel = (nb.editions?.[0] || nb.rolling).id;
   const want = eds.map(e => e.id).join();
   if (pick.dataset.ids !== want) {
     pick.innerHTML = eds.map(e => `<option value="${esc(e.id)}">${esc(nwEditionLabel(e))}</option>`).join("");
@@ -311,7 +317,11 @@ function nwNext(nb) {
   }
   return "";
 }
-document.getElementById("nw-pick")?.addEventListener("change", e => { state.newsSel = e.target.value; renderNews(); });
+document.getElementById("nw-pick")?.addEventListener("change", e => {
+  state.newsSel = e.target.value;
+  state.newsPicked = e.target.value !== (state.news?.editions?.[0] || state.news?.rolling)?.id;   // back on the newest: follow again
+  renderNews();
+});
 
 // ---------- briefing splash (top of the page) ----------
 // The F1 News tab's front page (the landing view) for the edition picked, in four
@@ -408,7 +418,8 @@ function splashTop(ed) {
   }
   return out;
 }
-const splashAgo = ed => ed?.at ? `<span class="sp-ago">${esc(timeAgo(ed.at))} · ${esc(ed.id === "rolling" ? "last 6 hours" : `${ed.name} edition`)}</span>` : "";
+const splashAgoText = ed => `${timeAgo(ed.at)} · ${ed.id === "rolling" ? "last 6 hours" : `${ed.name} edition`}`;
+const splashAgo = ed => ed?.at ? `<span class="sp-ago" data-ed="${esc(ed.id)}">${esc(splashAgoText(ed))}</span>` : "";
 function splashLead(st, ed, nb, fallback, house = true) {
   const chart = st?.[4]?.length > 1
     ? `${liveChart({ kind: "item", id: st[2], house: st[3], pts: st[4], range: "48h", bars: st[0] === "supply" })}<figcaption>${esc(state.items[st[2]]?.[0] || "")}, ${esc(nwHouse(st[3])?.name || "")}: market value (solid) and lowest buyout (dashed)${st[0] === "supply" ? ", units listed (bars)" : ""}. Hover for prices, drag to zoom, double-click to reset.</figcaption>`
@@ -881,6 +892,9 @@ const live = {
   tickClock() {
     const el = document.querySelector("#status .fresh");
     if (el && state.meta) el.innerHTML = liveDot() + freshText(state.latest?.updatedAt || state.meta.updatedAt);
+    // News "2 h ago" lines keep counting too.
+    const eds = state.news?.rolling ? [state.news.rolling, ...(state.news.editions || [])] : [];
+    document.querySelectorAll(".sp-ago[data-ed]").forEach(a => { const ed = eds.find(e => e.id === a.dataset.ed); if (ed?.at) a.textContent = splashAgoText(ed); });
   },
   async refresh() {
     if (this.busy) return;
