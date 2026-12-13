@@ -422,18 +422,19 @@ const splashAgoText = ed => `${timeAgo(ed.at)} · ${ed.id === "rolling" ? "last 
 const splashAgo = ed => ed?.at ? `<span class="sp-ago" data-ed="${esc(ed.id)}">${esc(splashAgoText(ed))}</span>` : "";
 function splashLead(st, ed, nb, fallback, house = true) {
   const chart = st?.[4]?.length > 1
-    ? `${liveChart({ kind: "item", id: st[2], house: st[3], pts: st[4], range: "48h", bars: st[0] === "supply" })}<figcaption>${esc(state.items[st[2]]?.[0] || "")}, ${esc(nwHouse(st[3])?.name || "")}: market value (solid) and lowest buyout (dashed)${st[0] === "supply" ? ", units listed (bars)" : ""}. Hover for prices, drag to zoom, double-click to reset.</figcaption>`
+    ? `${liveChart({ kind: "item", id: st[2], house: st[3], pts: st[4], range: ed?.id === "rolling" ? "6h" : "24h", bars: st[0] === "supply" })}<figcaption>${esc(state.items[st[2]]?.[0] || "")}, ${esc(nwHouse(st[3])?.name || "")}: market value (solid) and lowest buyout (dashed)${st[0] === "supply" ? ", units listed (bars)" : ""}. Hover for prices, drag to zoom, double-click to reset.</figcaption>`
     : fallback;
   return `<div class="sp-lead-txt">${splashAgo(ed)}${st ? splashKicker(st, house) + splashHead(st, "h2") : `<h2 class="sp-hl">${esc(ed.headline)}</h2>`}</div>
     <figure class="sp-fig">${chart}</figure>`;
 }
 // ---------- live charts on the News front page ----------
 // A lead story's chart, drawn at the box's real width (no stretching), redrawn on resize and with
-// every data refresh. Item charts: 24H / 48H from the bulletin, 7D / 14D from the item's hourly history
+// every data refresh. Item charts: 6H / 24H / 48H from the bulletin (story charts open on 6H for the
+// hourly "last 6 hours" page, 24H for the named editions), 7D / 14D from the item's hourly history
 // (loaded on first use). Index charts: each house's 24-hour liquid-items index. Hover or touch for a
 // crosshair and readout, drag across to zoom in, double-click (or the Reset button) to zoom out.
 // The line is green when the range shown went up, red when down, gold when flat (±0.5%).
-const LIVE_RANGES = [["24h", 24], ["48h", 48], ["7d", 168], ["14d", 336]];
+const LIVE_RANGES = [["6h", 6], ["24h", 24], ["48h", 48], ["7d", 168], ["14d", 336]];
 function liveChart(spec) {
   (state.liveCharts ||= []).push({ range: "48h", ...spec });
   return `<div class="live-chart" data-live="${state.liveCharts.length - 1}"></div>`;
@@ -1706,11 +1707,24 @@ function scoreRoute(g) {
   g.illiquid = !c || g.through == null || g.through < (L?.min_through ?? 0.5) || c[0] < (L?.min_sold_day ?? 100);
   return g;
 }
+const ownHoursText = h => { const L = state.liq, n = L?.own_hours?.[L.houses.indexOf(h.id)]; return n ? `${n} scanned hours` : "our scans"; };
 function liqCells(g) {
-  const tt = g.liqSrc && g.liqSrc !== "own" ? ` title="From WoWAuctions (this house, last 7 days) until our own tracking has 72 h"` : "";
+  const tt = ` title="${g.liqSrc && g.liqSrc !== "own" ? "From WoWAuctions (this house, last 7 days) until our own tracking has 72 h" : `7-day average from ${ownHoursText(g.s)} in ${esc(g.s.name)}`}"`;
   if (g.liqSrc === "few") return fewCell(g.fewN) + `<td class="num dim">–</td>`;
   return `<td class="num"${tt}>${g.soldDay == null ? `<span class="dim">–</span>` : num1(g.soldDay)}</td>
     <td class="num">${g.through == null ? `<span class="dim">–</span>` : Math.round(g.through * 100) + "%"}</td>`;
+}
+// F3: units actually recorded sold in the sell house in its last scanned hour and the 24 hours up to
+// it (liquidity.json "recent"), not averages. Sell-through stays the 7-day figure.
+function recentCells(g) {
+  const L = state.liq, i = L ? L.houses.indexOf(g.s.id) : -1, R = L?.recent, last = R?.hours?.[i];
+  const thru = `<td class="num"${g.liqSrc === "own" ? ` title="7-day figure from ${ownHoursText(g.s)}"` : ""}>${g.through == null ? `<span class="dim">–</span>` : Math.round(g.through * 100) + "%"}</td>`;
+  if (last == null) return `<td class="num dim" title="No recent scan of ${esc(g.s.name)}">–</td><td class="num dim">–</td>${thru}`;
+  const [h1, d1] = R.items?.[g.r.id]?.[i] || [0, 0];
+  const at = new Date(last * 3600000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const avg = g.soldDay != null ? ` 7-day average: ${num1(g.soldDay).replace(/<[^>]+>/g, "")} a day.` : "";
+  return `<td class="num${h1 ? "" : " dim"}" title="${esc(`Units recorded sold in ${g.s.name} in the hour up to the ${at} scan`)}">${h1.toLocaleString()}</td>
+    <td class="num${d1 ? "" : " dim"}" title="${esc(`Units recorded sold in ${g.s.name} in the 24 hours up to the ${at} scan (${R.scanned[i]} of 24 hours scanned).${avg}`)}">${d1.toLocaleString()}</td>${thru}`;
 }
 const illiquidTag = g => g.illiquid ? ` <span class="call bad" title="${esc(illiquidWhy(g))}">Illiquid</span>` : "";
 function illiquidWhy(g) {
@@ -2076,7 +2090,7 @@ function renderSpreads() {
   const side = document.getElementById("side-flips");
   if (!state.spreads?.items) {
     side.innerHTML = `<div class="empty">Same-house flips appear after the next hourly update.</div>`;
-    document.querySelector("#spread-table tbody").innerHTML = `<tr><td colspan="10" class="dim">Same-house flips appear after the next hourly update.</td></tr>`;
+    document.querySelector("#spread-table tbody").innerHTML = `<tr><td colspan="14" class="dim">Same-house flips appear after the next hourly update.</td></tr>`;
     return;
   }
   const rank = (x, y) => x.illiquid - y.illiquid || y.perDay - x.perDay || y.profit - x.profit;
@@ -2099,11 +2113,11 @@ function renderSpreads() {
       <td>${swatch(g.s)}${esc(g.s.name)}</td><td>${spreadKind(g)}</td>
       <td class="num">${money(g.buy)}</td><td class="num" title="${esc(`${moneyText(g.net)} after the ${Math.round(g.s.cut * 100)}% cut`)}">${money(g.sell)}</td>
       <td class="num ${g.perDay > 0 ? "good" : "dim"}" title="${esc(g.dep != null ? `${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day` : `${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day × ${g.through == null ? "?" : Math.round(g.through * 100) + "%"} sell-through (no vendor price yet, so no deposits)`)}">${g.perDay > 0 ? money(Math.round(g.perDay)) : "–"}${g.illiquid ? ` <span class="call bad" title="${esc(spreadWhy(g))}">${g.loses ? "Deposits" : g.spiking ? "Spiking" : "Illiquid"}</span>` : ""}</td>
-      <td class="num" title="${esc(`${moneyText(g.gross)} before deposits`)}">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g)}
+      <td class="num" title="${esc(`${moneyText(g.gross)} before deposits`)}">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${recentCells(g)}
       <td class="num" title="${esc(g.relists == null ? "Needs sell-through" : `Sold by the 3rd listing ${Math.round((1 - Math.pow(1 - Math.min(Math.max(g.through, 0.01), 1), 3)) * 100)}% of the time`)}">${g.relists == null ? `<span class="dim">–</span>` : g.relists.toFixed(1)}</td>
       <td class="num" title="${esc(g.vendor == null ? "No vendor price yet" : `Vendor price ${moneyText(g.vendor)}; ${Math.round(depositRate(g.s) * 100)}% of it per 24-hour listing in ${g.s.name}`)}">${g.dep == null ? `<span class="dim">–</span>` : g.dep ? money(g.dep) : "0"}</td>
       <td class="tr-act">${logBtn({ type: "buy", item: g.r.id, house: g.s.id, qty: 1, price: g.buy, strat: "flip", note: `Relist at ${moneyText(g.sell)}` })}</td></tr>`).join("") ||
-    `<tr><td colspan="13" class="dim">No same-house flips with these filters right now.</td></tr>`;
+    `<tr><td colspan="14" class="dim">No same-house flips with these filters right now.</td></tr>`;
 }
 
 // ---------- item detail ----------
@@ -2159,8 +2173,8 @@ async function openDetail(id, { keep = false } = {}) {
         <div title="The cheapest single unit listed now"><div class="value-cap dim">Lowest buyout</div><div class="value value-low">${money(p[0])}</div></div></div>` : `<div class="value">Not listed</div>`}
       ${p ? `<dl>${p[5] != null ? `<dt title="Average price of the cheapest 15% of units listed now">Listings value</dt><dd>${money(p[5])}</dd>
         <dt title="Average price paid per unit over the last 7 days, from estimated sales">Sale avg · 7d</dt><dd>${p[6] != null ? `${money(p[6])} <span class="dim">(${p[8] ? "~" : ""}${p[7].toLocaleString()} sold)</span>${seedTag(p[8])}` : `<span class="dim">no sales yet</span>`}</dd>` : ""}
-        <dt title="${esc(SALES_RATE_TIP)}">Sales · 24h avg</dt><dd class="sales-rate" data-hid="${h.id}" data-per="24"><span class="dim">…</span></dd>
-        <dt title="${esc(SALES_RATE_TIP)}">Sales · 1h avg</dt><dd class="sales-rate" data-hid="${h.id}" data-per="1"><span class="dim">…</span></dd>
+        <dt title="${esc(SALES_RATE_TIP)}">Avg sold / day · 7d</dt><dd class="sales-rate" data-hid="${h.id}" data-per="24"><span class="dim">…</span></dd>
+        <dt title="${esc(SALES_RATE_TIP)}">Avg sold / h · 7d</dt><dd class="sales-rate" data-hid="${h.id}" data-per="1"><span class="dim">…</span></dd>
         <dt>Median</dt><dd>${money(p[2])}</dd>
         <dt>Units</dt><dd>${p[3].toLocaleString()}</dd><dt>Listings</dt><dd>${p[4].toLocaleString()}</dd></dl>` : ""}</div>`;
   }).join("");
@@ -3167,31 +3181,34 @@ function marketDepth(hist, h) {
   return v.soldDay < 2 || (v.through != null && v.through < 0.3) ? "thin" : "real";
 }
 // House cards: average units sold per 24 h and per hour, from the same figures as the
-// velocity table's "Sold per day" (per hour = per day ÷ 24, the hourly scans' average).
-const SALES_RATE_TIP = "Average units sold, from the last 7 days of hourly snapshots (same figure as Sold per day in the Velocity table below). Sales listed and bought within the same hour are missed, so this is a floor.";
+// velocity table's "Avg sold per day · 7d" (per hour = per day ÷ 24, the hourly scans' average).
+const SALES_RATE_TIP = "Average units sold, from the last 7 days of hourly snapshots (same figure as Avg sold per day in the Velocity table below). Sales listed and bought within the same hour are missed, so this is a floor.";
 function fillSalesRates(hist) {
   const per = new Map(state.houses.map(h => [String(h.id), houseVelocity(hist, h)]));
   for (const dd of document.querySelectorAll("#detail-body .sales-rate")) {
     const x = per.get(dd.dataset.hid), n = dd.dataset.per === "1" ? 1 / 24 : 1;
     if (!x || x.soldDay == null) dd.innerHTML = `<span class="dim">no data yet</span>`;
     else if (!x.seed && x.few) { dd.title = FEW_TIP(x.sales); dd.innerHTML = `<span class="dim">too few sales yet</span>`; }
-    else dd.innerHTML = `${num1(x.soldDay * n)} <span class="dim">sold</span>${x.seed ? seedTag(x.seed) : ""}`;
+    else {
+      dd.title = x.seed ? "WoWAuctions figure (this house, last 7 days) until our own tracking has 72 h" : `7-day average from ${x.hours} scanned hours`;
+      dd.innerHTML = `${num1(x.soldDay * n)} <span class="dim">sold</span>${x.seed ? seedTag(x.seed) : ""}`;
+    }
   }
 }
 function velocityPanel(hist) {
   const per = state.houses.map(h => houseVelocity(hist, h));
   if (per.every(x => !x)) return `<p class="note">Velocity starts building two hourly updates after this feature went live. Check back in a few hours.</p>`;
-  const SEEDED = new Set(["Sold per day", "Gold traded per day", "Avg sale price", "Sell-through"]);
+  const SEEDED = new Set(["Avg sold per day · 7d", "Avg gold traded per day · 7d", "Avg sale price", "Sell-through"]);
   const RATES = new Set(["Avg sale price", "Sell-through"]);
-  const PER_DAY = new Set(["Sold per day", "Gold traded per day"]);
-  const cell = (f, label) => per.map(x => !x?.seed && x?.few && PER_DAY.has(label) ? fewCell(x.sales) : `<td class="num">${!x || (x.seed && !SEEDED.has(label)) ? `<span class="dim">–</span>`
-    : x.seed && label === "Sold per day" ? `${num1(x.soldDay)}${seedTag(x.seed)}`
+  const PER_DAY = new Set(["Avg sold per day · 7d", "Avg gold traded per day · 7d"]);
+  const cell = (f, label) => per.map(x => !x?.seed && x?.few && PER_DAY.has(label) ? fewCell(x.sales) : `<td class="num"${x?.hours && !x.seed ? ` title="7-day figure from ${x.hours} scanned hours"` : ""}>${!x || (x.seed && !SEEDED.has(label)) ? `<span class="dim">–</span>`
+    : x.seed && label === "Avg sold per day · 7d" ? `${num1(x.soldDay)}${seedTag(x.seed)}`
     : x.seed && RATES.has(label) && x.rateSrc ? `${f(x)}${seedTag(x.rateSrc)}` : f(x)}</td>`).join("");
   const pctv = v => v == null ? `<span class="dim">–</span>` : `${Math.round(v * 100)}%`;
   const txt = v => v == null ? `<span class="dim">–</span>` : esc(v);
   const rows = [
-    ["Sold per day", "At least this many units a day. Sales are inferred from listings that vanished or shrank between hourly snapshots.", x => `≥ ${num1(x.soldDay)}`],
-    ["Gold traded per day", "Estimated gold paid per day for the sales counted (sold per day × their prices). A floor, like sales.", x => x.valueDay == null ? `<span class="dim">–</span>` : money(Math.round(x.valueDay))],
+    ["Avg sold per day · 7d", "At least this many units a day. Sales are inferred from listings that vanished or shrank between hourly snapshots.", x => `≥ ${num1(x.soldDay)}`],
+    ["Avg gold traded per day · 7d", "Estimated gold paid per day for the sales counted (sold per day × their prices). A floor, like sales.", x => x.valueDay == null ? `<span class="dim">–</span>` : money(Math.round(x.valueDay))],
     ["Avg sale price", "Average price per unit of the sales counted", x => x.avg == null ? `<span class="dim">–</span>` : money(x.avg)],
     ["Sell-through", "Units sold out of all units that left the house (sold, expired or cancelled)", x => pctv(x.through)],
     ["Time to sell", "Median time from first seen to sold", x => txt(x.sellTime)],
