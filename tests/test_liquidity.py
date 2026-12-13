@@ -27,6 +27,21 @@ class Liquidity(unittest.TestCase):
         self.assertNotIn("70", out["items"])
         self.assertEqual((out["share"], out["min_through"], out["min_sold_day"]), (0.1, 0.5, 100))
 
+    def test_build_recent_recorded_sales(self):
+        history = {i: {} for i in range(64)}
+        history[5]["69"] = {"114": {"s": [[500, 4], [520, 6], [523, 7], [524, 2]]},
+                            "117": {"s": [[524, 9]]}}
+        history[6]["70"] = {"114": {"s": [[400, 5]]}}                   # sold, but not in the last 24 h
+        vh = {"114": [[h, 1, 1] for h in range(490, 525)], "117": [[h, 1, 1] for h in range(510, 520)]}
+        out = L.build(history, {114: 50, 117: 50}, [114, 117], ["69", "70"], TODAY, 72, lambda e, h: None,
+                      vhours=vh, hour=525)
+        rec = out["recent"]
+        self.assertEqual(rec["hours"], [524, None])                      # 117's last scan is 6 h old: stale
+        self.assertEqual(rec["scanned"], [24, 0])
+        self.assertEqual(rec["items"]["69"], [[2, 15], None])            # 2 in hour 524; 6+7+2 since 501
+        self.assertNotIn("70", rec["items"])
+        self.assertEqual(out["own_hours"], [50, 50])
+
 
 if __name__ == "__main__":
     unittest.main()

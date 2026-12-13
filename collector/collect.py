@@ -1320,7 +1320,7 @@ def main() -> int:
         cov = {hid: own_hours(coverage, hid, today) for hid in house_ids}
         liq = liquidity.build(
             history, cov, house_ids, (latest.get("items") or {}).keys(), today, sales_seed.OWN_MIN_HOURS,
-            lambda e, hrs: sales_seed.effective(e, hrs, today))
+            lambda e, hrs: sales_seed.effective(e, hrs, today), vhours=meta.get("vhours"), hour=hour)
         write_json(out / "liquidity.json", liq)
     except Exception as e:
         print(f"Liquidity failed: {e}", file=sys.stderr)
