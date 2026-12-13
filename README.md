@@ -20,7 +20,8 @@ are missing where Forever AH missed a scan (gaps of 1.25 to 4 h occur).
 
 Totals: 114 Horde 7,590 items / 4.43M rows; 111 Alliance 7,638 / 4.55M;
 117 Blackwater 6,699 / 2.59M. No failed requests. Snapshots run from
-2026-11-13 17:22 UTC to 2026-12-12 18:00 UTC (the `to` in progress.json).
+2026-11-13 17:22 UTC to 2026-12-12 18:00 UTC (Horde) or 23:00 UTC
+(Alliance, Blackwater), per the `to` in each progress.json.
 
 ## Columns (part files)
 
