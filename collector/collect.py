@@ -761,6 +761,24 @@ def sold_per_day(history: dict, coverage: dict, house_ids: list[int], today: int
     return out
 
 
+def classic_same_day(args) -> dict | None:
+    """classic_points.json: carried forward from the live site, topped up from Warcraft Maps."""
+    import classic_outlook
+    prev = None
+    if args.base_url:
+        try:
+            body, _ = http_get(args.base_url.rstrip("/") + f"/data/classic_points.json?t={int(time.time())}", timeout=60)
+            prev = json.loads(body)
+        except HTTPError as e:
+            if e.status != 404:
+                raise
+    try:
+        return classic_outlook.update(prev, http_get)
+    except Exception as e:  # the site being down only skips a day; keep what we have
+        print(f"Classic same-day prices: fetch failed ({e}); keeping the last ones.", file=sys.stderr)
+        return prev
+
+
 def retail_launches(args, client_id: str | None, client_secret: str | None) -> dict | None:
     import invest
     import launch_history
@@ -1245,10 +1263,18 @@ def main() -> int:
 
     # Investment considerations: signals from this history plus the research notes.
     # Optional extra: a failure here must never stop the price update.
+    # Classic's price on the same day after launch, one point a day (classic_outlook.py).
+    classic = None
+    try:
+        classic = classic_same_day(args)
+        if classic:
+            write_json(out / "classic_points.json", classic)
+    except Exception as e:
+        print(f"Classic same-day prices failed: {e}", file=sys.stderr)
     try:
         import invest
         write_json(out / "invest.json", invest.build(history, SHARDS, house_ids, hour // 24, invest.load_notes(),
-                                                   meta.get("velocity")))
+                                                   meta.get("velocity"), classic))
     except Exception as e:
         print(f"Investment signals failed: {e}", file=sys.stderr)
 

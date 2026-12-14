@@ -1628,7 +1628,7 @@ function renderInvest() {
   tbody.innerHTML = rows.map(({ id, it, s }) => {
     const r = investItem(id, it.name);
     const call = s ? CALLS[s.label] : null;
-    const cp = (it.cp || [])[0];
+    const cp = it.cnow || (it.cp || [])[0];
     const vsc = s?.vsc == null ? `<span class="dim">–</span>`
       : `<span title="Classic on day ${cp ? cp[0] : "?"} after launch: ${cp ? moneyText(cp[1]) : "?"}${cp && cp[2] === "write-up" ? " (from write-ups)" : ""}">${s.vsc.toFixed(2)}×${cp && cp[2] === "write-up" ? "<sup>*</sup>" : ""}</span>`;
     const cells = s ? `<td class="num">${money(s.now)}</td><td class="num">${pct(s.c7)}</td><td class="num hide-sm">${pct(s.c30)}</td>
@@ -1673,7 +1673,7 @@ function renderInvest() {
       <li><b>Demand:</b> from hourly snapshots, listings that left the house are split into sold, expired and cancelled. <b>Real</b> = at least 2 sold a day and 30%+ of leaving listings bought, with more sold than expired. <b>Thin</b> = anything less. A rise on a thin market is often cheap listings expiring, not buyers, so it never gets a Hold call.</li>
       <li><b>Confidence</b> (H, M, L) rises with 21+ days of history, 50+ units listed, a Classic reference price, a call that matches the research, and real demand.</li>
       <li><b>vs Classic:</b> this price divided by Classic's price at the same point after launch (EU, published estimates). Under 1 means cheaper than Classic was. * = from write-ups, not a scraped price series.</li>
-      <li><b>Same point after launch</b> (item detail): Classic's price on the same day after its launch, and this same item's retail price after the Dragonflight, The War Within and Midnight launches. The "Same point after launch" chart draws all of them by days since each launch, against their first week, with a toggle per line.</li>
+      <li><b>Same point after launch</b> (item detail): Classic's price on the same day after its launch (one point a day from Warcraft Maps' price outlook, kept as Forever moves on), and this same item's retail price after the Dragonflight, The War Within and Midnight launches. The "Same point after launch" chart draws all of them by days since each launch, against their first week, with a toggle per line.</li>
       <li><b>Groups:</b> ${Object.entries(inv.groups || {}).map(([g, t]) => `${esc(GROUP_NAMES[g] || g)}: ${esc(t)}`).join(" ")}</li></ul>
     <p class="note">Sources: ${(inv.sources || []).map(x => `<a href="${esc(x.url)}" rel="noopener" target="_blank">${esc(x.name)}</a>`).join(" · ")}</p>`;
 }
@@ -2414,7 +2414,7 @@ async function openDetail(id, { keep = false } = {}) {
       <div id="velocity"><p class="note">Loading…</p></div>
     </section>
     <section class="panel heat-panel">
-        <h3 class="panel-head">Price action · hour × day <span>your time zone</span></h3>
+        <h3 class="panel-head" ${tipHead("priceAction")}>Price action · hour × day <span>your time zone · ⓘ</span></h3>
         <div class="chart-controls">
           <label class="dim">House <select id="heat-house"></select></label>
           <div class="seg" role="group" aria-label="Measure">
@@ -2425,7 +2425,7 @@ async function openDetail(id, { keep = false } = {}) {
         <div id="heat"><p class="note">Loading…</p></div>
       </section>
     <section class="panel heat-panel">
-        <h3 class="panel-head" title="Units sold between one hourly scan and the next, from our own Forever scans">Sales · hour × day <span>units sold per hour · your time zone</span></h3>
+        <h3 class="panel-head" ${tipHead("sales")}>Sales · hour × day <span>units sold per hour · your time zone · ⓘ</span></h3>
         <div class="chart-controls">
           <label class="dim">House <select id="vheat-house"></select></label>
         </div>
@@ -2486,9 +2486,11 @@ function foreverDay() {
 function samePeriod(it, id) {
   const day = foreverDay();
   const tag = src => `<span class="src ${src === "write-up" ? "wu" : ""}">${src === "write-up" ? "from write-ups" : esc(src)}</span>`;
-  const classic = (it.cp || []).length
-    ? it.cp.map(([d, p, src]) => `day ${d}: ${money(p)} ${tag(src)}`).join(" · ")
-    : `no same-day Classic price found yet ${tag("write-up")}`;
+  // The Classic price nearest Forever's day (the one "vs Classic" uses), plus how far the daily record goes back.
+  const cps = it.cp || [], now = it.cnow, first = cps[0], last = cps[cps.length - 1];
+  const classic = !cps.length ? `no same-day Classic price found yet ${tag("write-up")}`
+    : (now ? `day ${now[0]}: ${money(now[1])} ${tag(now[2])}` : `no Classic price within a week of day ${day ?? "?"} <span class="dim">(last: day ${last[0]}, ${money(last[1])})</span>`) +
+      (cps.length > 1 ? ` <span class="dim">· ${cps.length} days kept, day ${first[0]} to ${last[0]}</span>` : "");
   return `<dl class="same-period">
     <dt>Forever</dt><dd>day ${day ?? "?"} since launch (${esc(state.invest.launches?.forever || "")})</dd>
     <dt>Classic</dt><dd>${classic}</dd>
@@ -2575,7 +2577,7 @@ function launchSeries(hist, id) {
   if (!out.length) return null;
   const fBase = bases.reduce((a, b) => a + b, 0) / bases.length;
   if ((it.cp || []).length) {
-    const wu = it.cp.some(p => p[2] === "write-up");
+    const wu = it.cp.every(p => p[2] === "write-up");
     out.push({ key: "classic", name: `Classic${wu ? " (from write-ups)" : ""}`, short: wu ? "Classic*" : "Classic", kind: "classic",
       pts: it.cp.map(([d, price]) => ({ d, v: price / fBase * 100, price })).sort((a, b) => a.d - b.d) });
   }
@@ -2653,7 +2655,7 @@ function drawLaunchChart(hist, id) {
   document.getElementById("launch-foot").innerHTML =
     `Each line is price ÷ its own first week (log scale). Classic uses Forever's first week as its base, so the gap between ◆ and the Forever lines is the real price gap.` +
     (late.length ? ` Forever history here starts on day ${late[0].late}, so its base is that week.` : "") +
-    (cs && cs.pts.length === 1 ? ` Classic has one same-period price so far (day ${cs.pts[0].d}, from write-ups), drawn as a level line; no public source keeps Classic launch-period history.` : "") +
+    (cs && cs.pts.length === 1 ? ` Classic has one same-period price so far (day ${cs.pts[0].d}), drawn as a level line. A new Classic point is added each day from Warcraft Maps' same-day price, so the line grows from here.` : "") +
     (!rCount ? ` No retail line: retail has no price history for this item around the Dragonflight, The War Within or Midnight launches.` : "") +
     (!fCount ? ` No Forever history for this item yet.` : "") +
     ` Hover a point for gold values.`;
@@ -3279,6 +3281,28 @@ function fmtTime(t, span) {
 }
 
 // ---------- price action heatmaps ----------
+// "How to read it" hover text for the hour x day charts: Item Detail (Price action, Sales) and the
+// F1 Prices side panels (Gold traded, Price heat). Shown as the heading's title, next to an ⓘ.
+const HEAT_GRID_HOW = "Rows are dates, columns are hours of the day in your time zone. Avg row: each hour averaged over all the days shown, so it shows the usual pattern. Empty square: no scan that hour. Hover a square for its value.";
+const CHART_TIPS = {
+  priceAction: "Price action: this item's market value hour by hour in the chosen house. " +
+    "\"vs day average\": how far each hour sat above (gold) or below (blue) that day's own average; it shows the hours it is usually cheap or dear. " +
+    "\"hour over hour\": the change from the hour before; it shows when moves happen. Gray is flat. " +
+    HEAT_GRID_HOW + " Colors max out at the legend ends (the 90th percentile), so one spike doesn't wash out the rest. " +
+    "Use it to buy in the blue hours and list for the gold ones.",
+  sales: "Sales: units of this item sold in the chosen house between one hourly scan and the next (about :30 past each hour). " +
+    "Sold = stacks that shrank, plus listings that vanished with lots of time left at a believable price; ones that may have expired or look like reposts aren't counted, so it's a floor. Brighter green = more sold, dark gray = scanned, none sold. " +
+    HEAT_GRID_HOW + " The brightest Avg hours are when buyers are on: the best time to have a listing up.",
+  goldTraded: "Gold traded: estimated gold that changed hands per day in the chosen house (or all houses added up), last 14 days. " +
+    "Each bar = units counted as sold between hourly scans × their price, scaled up to 24 hours when some hours weren't scanned; today's lighter bar is projected from the hours so far. " +
+    "It's a floor: a listing posted and bought between two scans is never seen, and doubtful disappearances aren't counted. Top by gold: the items with the most gold traded a day over 7 days; click one to open it. Hover a bar for the day.",
+  priceHeat: "Price heat: how prices across the whole market moved each hour in the chosen house. " +
+    "Each square is the median hour-over-hour change in market value of every item with 5+ listed (an hour needs 20 such items, and a scan the hour before). " +
+    "Gold = prices rose that hour, blue = fell, gray = flat. " + HEAT_GRID_HOW +
+    " Blue Avg hours are when the market tends to dip (buy); gold ones when it tends to climb (list).",
+};
+const tipHead = key => `title="${esc(CHART_TIPS[key])}"`;
+document.querySelectorAll("[data-tip]").forEach(e => { e.title = CHART_TIPS[e.dataset.tip] || ""; });
 // Cells are { hour: UTC hour index, v: fraction } laid out as local date (rows) x local hour of day (columns).
 function heatColor(v, scale) {
   if (v == null) return "transparent";
