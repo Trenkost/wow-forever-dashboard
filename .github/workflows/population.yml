@@ -1,0 +1,61 @@
+name: Population sample (daily)
+
+# Once a day: WoWCensus class counts and guild/zone figures, plus a Blizzard guild-roster and
+# character-profile sample (collector/population.py). Results go to the "population" branch:
+#   population.json (today), history/YYYY-MM-DD.json, history.json (headline per day), state/ (names, guilds).
+# Uses about 17k of the 864k Blizzard calls a day the API client allows; the hourly price job uses a few hundred.
+
+on:
+  schedule:
+    - cron: "10 9 * * *"   # 09:10 UTC, away from the hourly price run at :30
+  workflow_dispatch:
+    inputs:
+      profiles:
+        description: "Character profiles to check"
+        default: "15000"
+      rosters:
+        description: "Guild rosters to fetch (the top 100 guilds are always included)"
+        default: "2000"
+
+permissions:
+  contents: write   # save to the population branch
+
+concurrency:
+  group: population
+  cancel-in-progress: false
+
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Get saved names and history
+        run: |
+          mkdir -p population-data
+          if git fetch -q --depth=1 origin population 2>/dev/null; then
+            git archive FETCH_HEAD | tar -x -C population-data
+          fi
+
+      - name: Census and sample
+        env:
+          BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
+          BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
+        run: >
+          python collector/population.py --out population-data
+          --profiles "${{ inputs.profiles || '15000' }}" --rosters "${{ inputs.rosters || '2000' }}"
+
+      - name: Save to the population branch
+        run: |
+          cd population-data
+          git init -q -b population
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Population $(date -u +%F)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" population
