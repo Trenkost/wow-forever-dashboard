@@ -1,0 +1,18 @@
+name: Probe Forever profile API (temporary)
+on:
+  push:
+    branches: [claude/project-thread-8tkuk7]
+    paths: [tools/probe_profile.py, .github/workflows/probe-profile.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe EU samples from the forums
+        env:
+          BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
+          BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
+        run: python3 tools/probe_profile.py eu judgement-judy,lylenthur-eulenfeld hellfire-geeks
