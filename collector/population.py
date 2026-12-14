@@ -598,7 +598,7 @@ def calibrate(sample: dict, refs: list[dict], fit_day: dict | None, census: dict
     drift = None
     eg_now = ((census or {}).get("geography") or {}).get("play_style", {}).get("end_game")
     eg_ref = ((ref_census or {}).get("geography") or {}).get("play_style", {}).get("end_game")
-    act = ((sample.get("us/Normal") or sample.get(scope) or {}).get("corrected") or {}).get("active_7d")
+    act = ((sample.get(scope) or {}).get("corrected") or {}).get("active_7d")  # same group the weights were fitted on
     if eg_now and eg_ref and act and ref.get("active_7d"):
         drift = round((act["share_60"] / ref["active_7d"]["share_60"]) / (eg_now / eg_ref) - 1, 4)
         if abs(drift) > DRIFT:
