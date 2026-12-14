@@ -3313,9 +3313,10 @@ function heatColor(v, scale) {
 }
 // Lays out { hour, v } cells as local date (rows) x local hour of day (columns), plus an Avg row.
 // opts.kind "pct" (default): diverging price moves. "sales": units sold per scanned hour, from zero up.
-function heatGrid(cells, { label, compact = false, kind = "pct", tip = null }) {
+// opts.minScale: smallest change that gets full color (price only).
+function heatGrid(cells, { label, compact = false, kind = "pct", tip = null, minScale = 0.005 }) {
   const sales = kind === "sales";
-  const pctTxt = v => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
+  const pctTxt = v => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(Math.abs(v) < 0.01 ? 2 : 1)}%`;
   const n1 = v => Number.isInteger(v) ? v.toLocaleString() : v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1);
   const fmt = sales ? v => `${n1(v)} sold` : pctTxt;
   const vals = cells.map(c => Math.abs(c.v)).sort((a, b) => a - b);
@@ -3323,7 +3324,7 @@ function heatGrid(cells, { label, compact = false, kind = "pct", tip = null }) {
   // Color scale: 90th percentile, so one spike doesn't wash out the rest
   // (price: at least 0.5%; sales: of the hours that sold anything, at least 1 unit).
   const nz = vals.filter(v => v > 0);
-  const scale = sales ? Math.max(1, nz.length ? nz[Math.floor(nz.length * 0.9)] : 1) : Math.max(0.005, vals[Math.floor(vals.length * 0.9)]);
+  const scale = sales ? Math.max(1, nz.length ? nz[Math.floor(nz.length * 0.9)] : 1) : Math.max(minScale, vals[Math.floor(vals.length * 0.9)]);
   const color = v => sales ? salesColor(v, scale) : heatColor(v, scale);
   const days = new Map(), byHour = Array.from({ length: 24 }, () => []);
   for (const c of cells) {
@@ -3458,9 +3459,12 @@ function renderMarketHeat() {
   if (!hm?.pct) { el.innerHTML = `<div class="empty">Starts after the next hourly update.</div>`; return; }
   if (!sel.options.length) sel.innerHTML = state.houses.map(h => `<option value="${h.id}">${esc(h.name)}</option>`).join("");
   const hi = hm.houses.indexOf(+sel.value), name = state.houses.find(h => h.id === +sel.value)?.name || "";
-  const cells = (hm.pct[hi] || []).map((v, i) => v == null ? null : { hour: hm.from + i, v: v / 1000 }).filter(Boolean);
-  el.innerHTML = heatGrid(cells, { compact: true, label: `${name}: median hour-over-hour change in market value across items, by hour of day and date` }) +
-    `<p class="note">Median hour-over-hour change across items with 5+ listed.</p>`;
+  // Older files held a median in tenths of a percent; newer ones a trimmed mean, with "unit".
+  const unit = hm.unit || 1000;
+  const cells = (hm.pct[hi] || []).map((v, i) => v == null ? null : { hour: hm.from + i, v: v / unit }).filter(Boolean);
+  // Market-wide drift is small (a few tenths of a percent an hour), so color from 0.1% up.
+  el.innerHTML = heatGrid(cells, { compact: true, minScale: 0.001, label: `${name}: average hour-over-hour change in market value across items, by hour of day and date` }) +
+    `<p class="note">Average hour-over-hour change in market value across items with 5+ listed, leaving out the biggest 10% of moves each way.</p>`;
 }
 
 // ---------- outside sales seeds (sales_seed.py) ----------
