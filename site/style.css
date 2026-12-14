@@ -1112,3 +1112,36 @@ dialog#admin-dlg.ad-open { height: 94vh; }
 .explain summary b { color: var(--text-primary); }
 .explain p { margin: 2px 0 6px 14px; }
 #spread-table td.list-len { white-space: nowrap; }
+
+/* ---------- item window: Market Data / Crafting ---------- */
+.detail-tabs { margin: 2px 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.detail-tabs .fk { min-height: 34px; padding: 0 16px; font-weight: 600; }
+.detail-tabs .fk .dim { font-weight: 400; margin-left: 6px; }
+.detail-craft { display: grid; gap: 10px; }
+.ck-controls { padding: 8px; gap: 8px 16px; flex-wrap: wrap; align-items: center; }
+.ck-profs { color: var(--text-primary); font-weight: 500; }
+.ck-recipe + .ck-recipe { border-top: 1px solid var(--border); margin-top: 6px; }
+.ck-prod { display: flex; gap: 10px; align-items: center; padding: 10px 8px 8px; }
+.ck-icon img, .ck-icon .noicon { width: 40px; height: 40px; border: 1px solid var(--border); display: block; }
+.ck-name { font-size: 15px; font-weight: 600; }
+.ck-tab { max-width: 900px; }
+.ck-tab th[scope="row"] { text-align: left; font-weight: 500; color: var(--text-primary); background: none; white-space: normal; }
+.ck-tab td, .ck-tab th { vertical-align: top; }
+.ck-tab .item { display: inline-flex; }
+.ck-qty, .ck-this { color: var(--amber); font-weight: 600; }
+.ck-ea { font-size: 11px; }
+.ck-best { background: rgba(255, 176, 0, .07); }
+.grid thead th.ck-best { box-shadow: inset 0 -3px 0 var(--amber); }
+.ck-sumrow > * { border-top: 1px solid var(--border); font-weight: 600; }
+.tag { font-size: 10px; border: 1px solid var(--border); color: var(--text-secondary); padding: 0 4px; margin-left: 6px; white-space: nowrap; }
+.item-link { text-decoration: none; }
+.item-link:hover .item span { text-decoration: underline; }
+.ck-f5 td:first-child { white-space: normal; min-width: 220px; }
+.ck-f5 tbody tr { cursor: pointer; }
+.ck-f5 tbody tr:hover td { background: #110e06; }
+@media (max-width: 700px) {
+  .detail-tabs .fk { flex: 1; flex-direction: column; justify-content: center; min-height: 44px; }
+  .detail-tabs .fk .dim { display: block; margin: 0; font-size: 10px; }
+  .ck-f5 td:first-child, .ck-f5 th:first-child { position: sticky; left: 0; background: var(--surface-1); z-index: 1; min-width: 160px; }
+  .ck-tab th[scope="row"] { min-width: 120px; }
+}

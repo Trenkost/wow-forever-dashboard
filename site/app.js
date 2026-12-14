@@ -2372,6 +2372,12 @@ async function openDetail(id, { keep = false } = {}) {
       : r.combined ? `<p class="note variant-back">Every suffix combined. Prices, search and the side panels list each suffix on its own; pick one below.</p>` : ""}
     <div class="item-tip" id="item-tip" aria-label="In-game tooltip"></div>
     <div class="stat-row">${stats}</div>
+    <div class="detail-tabs seg" role="tablist" aria-label="Item view">
+      <button class="fk" role="tab" data-dtab="market" aria-selected="${state.detailTab !== "craft"}">Market Data</button>
+      <button class="fk" role="tab" data-dtab="craft" aria-selected="${state.detailTab === "craft"}">Crafting <span class="dim" id="dtab-craft-sub"></span></button>
+    </div>
+    <div id="detail-craft" class="detail-craft"${state.detailTab === "craft" ? "" : " hidden"}><p class="note">Loading recipes…</p></div>
+    <div id="detail-market"${state.detailTab === "craft" ? " hidden" : ""}>
     ${investNote(id)}
     <div class="detail-grid">
       <section class="panel">
@@ -2430,10 +2436,12 @@ async function openDetail(id, { keep = false } = {}) {
           <label class="dim">House <select id="vheat-house"></select></label>
         </div>
         <div id="vheat"><p class="note">Loading…</p></div>
-      </section>`;
+      </section>
+    </div>`;
   if (!dlg.open) dlg.showModal();  // switching from a base item to one of its suffixes reuses the open window
   body.scrollTop = 0; dlg.scrollTop = kept ? kept.top : 0;
   renderTooltip(id, wiki);
+  renderDetailCraft(id);
   renderPatchPanel(id);
   renderGapHist(id);
   // Opening another item while this one's history loads must not wire this item's chart to that window.
@@ -2470,6 +2478,118 @@ async function openDetail(id, { keep = false } = {}) {
   draw();
   if (kept) dlg.scrollTop = kept.top;  // the panels above may have grown while history loaded
 }
+
+// ---------- item window: Crafting view ----------
+// Under the house cards, Market Data / Crafting switches the rest of the window. Crafting reuses F5's
+// recipe data, columns and settings: "Make it" puts the item's recipe side by side for the houses picked at
+// the top right; "Used in" is F5's table for the recipes that use the item, in F5's house.
+state.detailTab = "market";  // kept while the page is open, so following a material keeps you on Crafting
+function setDetailTab(tab) {
+  state.detailTab = tab;
+  document.querySelectorAll("#detail-body [data-dtab]").forEach(b => b.setAttribute("aria-selected", b.dataset.dtab === tab));
+  document.getElementById("detail-market").hidden = tab === "craft";
+  document.getElementById("detail-craft").hidden = tab !== "craft";
+  if (tab === "market") state.redrawDetail?.();
+}
+async function renderDetailCraft(id) {
+  const el = document.getElementById("detail-craft"), sub = document.getElementById("dtab-craft-sub");
+  const c = await loadCraft();
+  if (state.detailId !== id || !el.isConnected) return;
+  if (c.missing || !c.recipes) { el.innerHTML = `<p class="note">Recipes appear after the next hourly update.</p>`; return; }
+  if (state.ckFor !== id) { state.ckFor = id; state.ckShowAll = false; }
+  const base = baseOf(id);
+  const makes = Object.entries(c.recipes).filter(([, r]) => r[2] === base);
+  const uses = Object.entries(c.recipes).filter(([, r]) => r[4].some(([m]) => m === base));
+  sub.textContent = !makes.length && !uses.length ? "none" : [makes.length ? `${makes.length} recipe${makes.length === 1 ? "" : "s"}` : "", uses.length ? `used in ${uses.length}` : ""].filter(Boolean).join(" · ");
+  const hsel = document.getElementById("craft-house");
+  if (!hsel.options.length) await renderCraft();  // fills F5's house menu
+  const hid = hsel.value || String(state.houses[0]?.id);
+  const opts = [["skill", "Only recipes I can craft", "Uses the skill typed next to each profession in F5"],
+    ["selling", "Only items that sell", "Hides products selling under 1 a day in this house"],
+    ["complete", "Hide recipes missing a price", ""]];
+  const profs = [...state.profs].map(p => esc(p) + (craftLevel(p) ? ` ${craftLevel(p)}` : "")).join(" · ");
+  el.innerHTML = `
+    <section class="panel"><h3 class="panel-head" title="Buy every material at today's buyouts (vendor price for thread, vials, flux and the like), craft, and list 1 copper under the cheapest listing, after the house's cut">Make it <span>${state.houses.length === 1 ? esc(state.houses[0].name) : "houses side by side"} · prices ${c.hour ? timeAgo(c.hour * 3600) : ""}</span></h3>
+      ${makes.length ? makes.slice(0, 4).map(([rid, rec]) => craftCompare(rid, rec, base)).join("") : `<p class="note">No recipe makes ${esc(craftName(base))}.</p>`}
+    </section>
+    <section class="panel"><h3 class="panel-head">Used in <span>${uses.length} recipe${uses.length === 1 ? "" : "s"} · F5 Crafting columns</span></h3>
+      ${uses.length ? `<div class="controls ck-controls">
+        <label>House <select id="ck-house">${state.houses.map(h => `<option value="${h.id}"${String(h.id) === hid ? " selected" : ""}>${esc(h.name)}</option>`).join("")}</select></label>
+        <span class="dim">Professions ${profs ? `<b class="ck-profs">${profs}</b>` : "all"} <a href="#" data-goto-craft>${profs ? "change" : "pick yours"} in F5 ›</a></span>
+        ${opts.map(([k, label, tip]) => `<label${tip ? ` title="${esc(tip)}"` : ""}><input type="checkbox" data-ck-opt="${k}"${craftOpt(k) ? " checked" : ""}> ${label}</label>`).join("")}
+      </div><div id="ck-used"></div>` : `<p class="note">${esc(craftName(base))} isn't a material in any recipe.</p>`}
+    </section>`;
+  if (uses.length) renderCraftUses(base, uses);
+}
+// "Make it": one recipe, a column per house picked at the top right, the best house's column marked.
+function craftCompare(rid, rec, base) {
+  const c = state.craft, H = state.houses, [, prof, , makes, reagents] = rec;
+  const xs = H.map(h => c.calc[h.id]?.[rid]);
+  const signed = v => v == null ? "–" : v < 0 ? "−" + money(-v) : money(v);
+  const cls = v => v == null ? "" : v > 0 ? "good" : "bad";
+  const bi = xs.reduce((b, y, i) => (y?.[2] ?? -Infinity) > (xs[b]?.[2] ?? -Infinity) ? i : b, 0);
+  const col = i => H.length > 1 && i === bi && xs[i]?.[2] != null ? " ck-best" : "";
+  const vend = new Set(c.vendor || []), craftable = new Set(Object.values(c.recipes).map(r => r[2]));
+  const info = state.items[base];
+  const listed = m => state.rowsAll.some(r => r.id === m);
+  const row = (label, f, tip = "") => `<tr><th scope="row"${tip ? ` title="${esc(tip)}"` : ""}>${label}</th>${xs.map((y, i) => `<td class="num${col(i)}">${y ? f(y) : "–"}</td>`).join("")}</tr>`;
+  const mats = reagents.map(([m, n]) => {
+    const v = H.map(h => c.reagents[h.id]?.[m]), have = v.filter(z => z != null), lo = Math.min(...have);
+    const mi = state.items[m], cell = itemCell({ name: craftName(m), quality: mi?.[1] || "COMMON", icon: mi?.[4] || "" });
+    const tags = (vend.has(m) ? ` <span class="tag" title="Bought from a vendor">vendor</span>` : "") +
+      (craftable.has(m) ? ` <span class="tag" title="Has its own recipe: open it to compare">craftable</span>` : "");
+    return `<tr><th scope="row"><span class="ck-qty">${n}×</span> ${listed(m) ? `<a href="#" data-open="${m}" class="item-link">${cell}</a>` : cell}${tags}</th>
+      ${v.map((z, i) => `<td class="num${col(i)}">${z == null ? `<span class="dim">no price</span>` : `${money(z * n)}${H.length > 1 && z === lo && have.length > 1 && have.some(w => w !== lo) ? ` <span class="good" title="Cheapest of the houses shown">◂</span>` : ""}${n !== 1 ? `<div class="dim ck-ea">${moneyText(z)} ea</div>` : ""}`}</td>`).join("")}</tr>`;
+  }).join("");
+  const best = xs[bi];
+  const verdict = best?.[2] == null ? "" : best[2] > 0
+    ? (H.length > 1 ? `<b>Best in ${esc(H[bi].name)}</b>: ${money(best[2])} each, buying the materials and selling there.` : `<b>Pays ${money(best[2])} each</b> at today's buyouts.`)
+    : `<b>Loses money${H.length > 1 ? " in every house shown" : ""}</b> at today's buyouts: buying it costs less than crafting it.`;
+  return `<div class="ck-recipe">
+    <div class="ck-prod"><span class="ck-icon">${info?.[4] ? `<img src="${esc(info[4])}" alt="">` : `<span class="noicon"></span>`}</span>
+      <div><div class="ck-name q-${esc(info?.[1] || "COMMON")}">${esc(rec[0])}${makes !== 1 ? ` <span class="dim">makes ${makes}</span>` : ""}</div>
+      <div class="dim">${esc(prof)} · skill ${craftSkillCell(rid, prof)}</div></div></div>
+    <div class="scroll"><table class="grid ck-tab"><thead><tr><th>Materials</th>${H.map((h, i) => `<th class="num${col(i)}">${swatch(h)}${esc(h.name)}</th>`).join("")}</tr></thead><tbody>
+      ${mats}
+      <tr class="ck-sumrow"><th scope="row">Mats</th>${xs.map((y, i) => `<td class="num${col(i)}">${money(y?.[0])}</td>`).join("")}</tr>
+      ${row("Sells for", y => y[1] == null ? `<span class="dim">not listed</span>` : money(y[1]), "1 copper under the cheapest listing, after the house's cut")}
+      <tr class="ck-sumrow"><th scope="row">Profit</th>${xs.map((y, i) => `<td class="num${col(i)} ${cls(y?.[2])}">${signed(y?.[2])}</td>`).join("")}</tr>
+      ${row("Margin", y => y[2] != null && y[0] ? `${Math.round(y[2] / y[0] * 100)}%` : "–")}
+      ${row("Sold/day", (y, ) => y[3] == null ? "–" : `≥ ${num1(y[3])}`, "Units of the product sold per day in that house")}
+      ${row("Make", y => y[4] ?? "–", "Up to one day of that house's sales, fewer if buying more materials climbs the order book until a craft stops paying")}
+      ${row("Profit if made", y => y[5] ? `<span class="good">${money(y[5])}</span>` : "–")}
+    </tbody></table></div>
+    ${verdict || H.length > 1 ? `<p class="note">${verdict}${H.length > 1 ? " ◂ marks each material's cheapest house." : ""}</p>` : ""}
+  </div>`;
+}
+// "Used in": F5's table for the recipes that use this item, with F5's professions and checkboxes.
+function renderCraftUses(base, uses) {
+  const el = document.getElementById("ck-used"); if (!el) return;
+  const c = state.craft, hid = document.getElementById("ck-house").value, keep = craftFilter(hid);
+  const all = uses.map(([rid, rec]) => ({ rid, rec, x: c.calc[hid]?.[rid] }));
+  const mine = state.profs.size ? all.filter(u => state.profs.has(u.rec[1])) : all;
+  const rows = mine.filter(keep).sort(craftSort);
+  const n = state.ckShowAll ? rows.length : 15;
+  el.innerHTML = `<div class="scroll"><table class="grid ck-f5"><thead><tr><th>Recipe</th><th class="num" title="How many of this item one craft takes">Needs</th><th class="hide-sm">Profession</th><th class="num">Skill</th><th class="num">Mats</th><th class="num">Sells for</th><th class="num">Profit</th><th class="num hide-sm">Margin</th><th class="num">Sold/day</th><th class="num">Make</th><th class="num">Profit if made</th></tr></thead>
+    <tbody>${rows.slice(0, n).map(r => r.x ? craftRow(r, hid, base) : "").join("") || `<tr><td colspan="11" class="dim">No recipes match${state.profs.size ? " your professions and" : ""} the boxes ticked above.</td></tr>`}</tbody></table></div>
+    <p class="note">${rows.length} of ${uses.length} recipes shown${state.profs.size && mine.length < all.length ? `, ${all.length - mine.length} are other professions` : ""}.${rows.length > n ? ` <a href="#" data-ck-all>Show all ${rows.length} ›</a>` : ""}</p>`;
+}
+document.getElementById("detail").addEventListener("click", e => {
+  const t = e.target.closest("[data-dtab], [data-ck-all], [data-goto-craft]");
+  if (!t) return;
+  e.preventDefault();
+  if (t.dataset.dtab) return setDetailTab(t.dataset.dtab);
+  if (t.hasAttribute("data-ck-all")) { state.ckShowAll = true; return renderDetailCraft(state.detailId); }
+  document.getElementById("detail").close();
+  document.querySelector('.fk[data-view="craft"]')?.click();
+});
+document.getElementById("detail").addEventListener("change", e => {
+  const t = e.target;
+  if (t.id === "ck-house") { const f = document.getElementById("craft-house"); f.value = t.value; renderCraft(); }
+  else if (t.dataset.ckOpt) { document.getElementById(`craft-${t.dataset.ckOpt}`).checked = t.checked; renderCraft(); }
+  else return;
+  renderDetailCraft(state.detailId);
+});
 
 // Classic reference points for an item, as chart points on Forever's timeline.
 function classicRef(id) {
@@ -3710,7 +3830,7 @@ async function renderCraft() {
   if (!document.querySelector("#craft-profs .prof")) renderProfChips();
   if (!state.craft || state.craft.missing) {
     tbody.innerHTML = `<tr><td colspan="10" class="dim">Loading recipes…</td></tr>`;
-    state.craft = await getJSON("data/crafting.json").catch(() => ({ missing: true }));
+    await loadCraft();
     if (!state.craft.missing) renderProfChips();
   }
   const c = state.craft;
@@ -3726,42 +3846,63 @@ async function renderCraft() {
   const hid = hsel.value;
   const calc = c.calc[hid] || {};
   const minProfit = (+document.getElementById("craft-min").value || 0) * 10000;
-  const selling = document.getElementById("craft-selling").checked;
-  const complete = document.getElementById("craft-complete").checked;
-  const prices = c.reagents?.[hid] || {};
-  const name = id => state.items[id]?.[0] || c.names?.[id] || `Item ${id}`;
-  const onlyCraftable = document.getElementById("craft-skill").checked;
-  const seeded = c.sold_src?.[hid] === "seed";  // outside sales figures until our own tracking has 72 h
-  const level = p => { const v = +state.levels[p]; return v > 0 ? v : null; };
-  const rows = Object.entries(calc).map(([rid, x]) => ({ rid, rec: c.recipes[rid], x, sk: c.skills?.[rid] }))
-    .filter(({ rec, x }) => rec && state.profs.has(rec[1]))
-    .filter(({ rec, sk }) => {
-      const L = level(rec[1]);
-      return !onlyCraftable || L == null || !sk || sk[0] == null || L >= sk[0];
-    })
-    .filter(({ x }) => !(complete && (x[6] & 3)))
+  const keep = craftFilter(hid);
+  const rows = Object.entries(calc).map(([rid, x]) => ({ rid, rec: c.recipes[rid], x }))
+    .filter(({ rec }) => rec && state.profs.has(rec[1]))
+    .filter(keep)
+    .filter(({ x }) => x[2] == null ? !craftOpt("complete") : x[2] >= minProfit)
+    .sort(craftSort);
+  tbody.innerHTML = rows.slice(0, 300).map(r => craftRow(r, hid)).join("") ||
+    `<tr><td colspan="10" class="dim">No recipes match. Try a lower minimum profit, a higher skill, or untick "Only items that sell".</td></tr>`;
+}
+// F5's checkboxes are the one source for these settings; the item window's Crafting view shows copies.
+const craftOpt = k => document.getElementById(`craft-${k}`).checked;
+const craftLevel = p => { const v = +state.levels[p]; return v > 0 ? v : null; };
+// Filters shared by F5 and the item window: skill, missing prices, items that sell. Not min profit or
+// professions, which each view applies itself. A later "recipes this character knows" filter fits here.
+function craftFilter(hid) {
+  const c = state.craft, skill = craftOpt("skill"), complete = craftOpt("complete"), selling = craftOpt("selling");
+  return ({ rid, rec, x }) => {
+    if (!x) return !complete;
+    const sk = c.skills?.[rid], L = craftLevel(rec[1]);
+    if (skill && L != null && sk && sk[0] != null && L < sk[0]) return false;
+    if (complete && (x[6] & 3)) return false;
     // Sales data builds up over the first hours; until a house has it, keep every recipe.
-    .filter(({ x }) => !selling || x[3] == null || x[3] >= 1)
-    .filter(({ x }) => x[2] == null ? !complete : x[2] >= minProfit)
-    .sort((a, b) => (b.x[5] ?? -Infinity) - (a.x[5] ?? -Infinity) || (b.x[2] ?? -Infinity) - (a.x[2] ?? -Infinity));
-  const DIFF = [["orange", "Orange: always a skill-up"], ["yellow", "Yellow: usually a skill-up"], ["green", "Green: sometimes a skill-up"], ["grey", "Grey: no skill-up"]];
-  tbody.innerHTML = rows.slice(0, 300).map(({ rec, x, sk }) => {
-    const [, prof, product, makes, reagents] = rec;
-    const d = difficulty(sk, level(prof));
-    const need = !sk ? `<span class="dim">–</span>` : sk[0] == null ? `<span class="dim" title="Taught by a trainer; Umbral Market lists no learn level">trainer</span>` : sk[0];
-    const skillCell = d == null ? need : `<span class="diff ${DIFF[d][0]}" title="${DIFF[d][1]} at your skill">●</span> ${need}`;
-    const info = state.items[product];
-    const item = { id: product, name: info?.[0] || rec[0], quality: info?.[1] || "COMMON", icon: info?.[4] || "" };
-    const mats = reagents.map(([id, q]) => `${q}× ${esc(name(id))} <span class="dim">${prices[id] != null ? moneyText(prices[id]) : "no price"}</span>`).join(" · ");
-    const margin = x[2] != null && x[0] ? x[2] / x[0] : null;
-    const flag = x[6] & 4 ? `<span class="dim" title="Fewer than ${MIN_SALES} sales of this item seen in this house so far, so no per-day figure or suggested quantity yet">too few sales yet</span>` : "";
-    return `<tr data-id="${product}"><td><div>${itemCell(item)}${makes !== 1 ? ` <span class="dim">×${makes}</span>` : ""}</div><div class="mats">${mats}</div></td>
-      <td class="dim hide-sm">${esc(prof)}</td><td class="num">${skillCell}</td><td class="num">${money(x[0])}</td><td class="num">${x[1] == null ? `<span class="dim">not listed</span>` : money(x[1])}</td>
+    return !selling || x[3] == null || x[3] >= 1;
+  };
+}
+const craftSort = (a, b) => (b.x?.[5] ?? -Infinity) - (a.x?.[5] ?? -Infinity) || (b.x?.[2] ?? -Infinity) - (a.x?.[2] ?? -Infinity);
+const CRAFT_DIFF = [["orange", "Orange: always a skill-up"], ["yellow", "Yellow: usually a skill-up"], ["green", "Green: sometimes a skill-up"], ["grey", "Grey: no skill-up"]];
+function craftSkillCell(rid, prof) {
+  const sk = state.craft.skills?.[rid];
+  const d = difficulty(sk, craftLevel(prof));
+  const need = !sk ? `<span class="dim">–</span>` : sk[0] == null ? `<span class="dim" title="Taught by a trainer; Umbral Market lists no learn level">trainer</span>` : sk[0];
+  return d == null ? need : `<span class="diff ${CRAFT_DIFF[d][0]}" title="${CRAFT_DIFF[d][1]} at your skill">●</span> ${need}`;
+}
+const craftName = id => state.items[id]?.[0] || state.craft?.names?.[id] || `Item ${id}`;
+// One F5 table row. `uses`: the item window's "Used in" table, which adds a Needs column, links the
+// product and highlights that item in the materials line.
+function craftRow({ rid, rec, x }, hid, uses = null) {
+  const c = state.craft, prices = c.reagents?.[hid] || {};
+  const [, prof, product, makes, reagents] = rec;
+  const seeded = c.sold_src?.[hid] === "seed";  // outside sales figures until our own tracking has 72 h
+  const info = state.items[product];
+  const item = { id: product, name: info?.[0] || rec[0], quality: info?.[1] || "COMMON", icon: info?.[4] || "" };
+  const mats = reagents.map(([id, q]) => `${q}× ${id === uses ? `<b class="ck-this">${esc(craftName(id))}</b>` : esc(craftName(id))} <span class="dim">${prices[id] != null ? moneyText(prices[id]) : "no price"}</span>`).join(" · ");
+  const margin = x[2] != null && x[0] ? x[2] / x[0] : null;
+  const flag = x[6] & 4 ? `<span class="dim" title="Fewer than ${MIN_SALES} sales of this item seen in this house so far, so no per-day figure or suggested quantity yet">too few sales yet</span>` : "";
+  return `<tr ${uses != null ? "data-open" : "data-id"}="${product}"><td><div>${itemCell(item)}${makes !== 1 ? ` <span class="dim">×${makes}</span>` : ""}</div><div class="mats">${mats}</div></td>
+      ${uses != null ? `<td class="num ck-this">${reagents.find(([id]) => id === uses)?.[1] ?? "–"}</td>` : ""}<td class="dim hide-sm">${esc(prof)}</td><td class="num">${craftSkillCell(rid, prof)}</td><td class="num">${money(x[0])}</td><td class="num">${x[1] == null ? `<span class="dim">not listed</span>` : money(x[1])}</td>
       <td class="num ${x[2] > 0 ? "good" : ""}">${x[2] == null ? "–" : (x[2] < 0 ? "−" + money(-x[2]) : money(x[2]))}</td>
       <td class="num hide-sm">${margin == null ? "–" : `${Math.round(margin * 100)}%`}</td>
       <td class="num">${x[3] == null ? flag || "–" : seeded ? `${num1(x[3])}${seedTag("seed")}` : `≥ ${num1(x[3])}`}</td><td class="num">${x[4] ?? "–"}</td>
       <td class="num ${x[5] > 0 ? "good" : ""}">${x[5] ? money(x[5]) : "–"}</td></tr>`;
-  }).join("") || `<tr><td colspan="10" class="dim">No recipes match. Try a lower minimum profit, a higher skill, or untick "Only items that sell".</td></tr>`;
+}
+let craftLoading = null;
+async function loadCraft() {
+  if (state.craft && !state.craft.missing) return state.craft;
+  craftLoading ||= getJSON("data/crafting.json").catch(() => ({ missing: true })).then(c => { craftLoading = null; return state.craft = c; });
+  return craftLoading;
 }
 
 // ---------- wiring ----------
