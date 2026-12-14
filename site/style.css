@@ -1145,3 +1145,12 @@ dialog#admin-dlg.ad-open { height: 94vh; }
   .ck-f5 td:first-child, .ck-f5 th:first-child { position: sticky; left: 0; background: var(--surface-1); z-index: 1; min-width: 160px; }
   .ck-tab th[scope="row"] { min-width: 120px; }
 }
+/* admin: population calibration form (admin.js adPop) */
+.ad-pop h3 { margin: 6px 0 0; font-size: 13px; color: var(--amber); }
+.ad-popform { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.ad-popform label { display: flex; flex-direction: column; gap: 2px; }
+.ad-popform input { width: 9em; }
+.ad-reftable { border-collapse: collapse; }
+.ad-reftable th, .ad-reftable td { padding: 2px 10px 2px 0; text-align: left; }
+#admin-dlg.ad-open .admin-body { height: auto; }
+#admin-dlg.ad-open .ad-frame { flex: none; height: 72vh; }

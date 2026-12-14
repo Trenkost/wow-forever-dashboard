@@ -414,7 +414,7 @@ def summarize(st: dict, today: int, regions: set[str]) -> dict:
     return out
 
 
-def build(census: dict | None, sample: dict | None, run: dict | None, now: datetime) -> dict:
+def build(census: dict | None, sample: dict | None, run: dict | None, now: datetime, calibration: dict | None = None) -> dict:
     head = {}
     if census and census.get("classes"):
         head["class_share"] = census["classes"]["class_share"]
@@ -431,20 +431,190 @@ def build(census: dict | None, sample: dict | None, run: dict | None, now: datet
         a, k = sample[pick]["active_7d"], sample[pick]["known"]
         head.update({"sample_group": pick, "share_60_active_7d_raw": a["share_60"], "share_60_known_raw": k["share_60"],
                      "median_level_active_7d_raw": a["median_level"], "levels_active_7d_raw": a["levels"]})
+        cor = sample[pick].get("corrected") or {}
+        if cor.get("active_7d"):
+            head.update({"share_60_active_7d": cor["active_7d"]["share_60"], "median_level_active_7d": cor["active_7d"]["median_level"],
+                         "levels_10_60_active_7d": cor["active_7d"]["levels_10_60"]})
+        if cor.get("known"):
+            head.update({"share_60_known": cor["known"]["share_60"], "median_level_known": cor["known"]["median_level"]})
     if census and census.get("geography", {}).get("play_style"):
         head["census_end_game_share_30d"] = census["geography"]["play_style"].get("end_game")
     return {"date": now.strftime("%Y-%m-%d"), "generated": now.strftime("%Y-%m-%dT%H:%MZ"),
             "headline": head,
-            "calibration": {"method": "none",
-                            "note": "Raw sample: guild rosters lean to higher levels. Use trends, or correct before use."},
+            "calibration": calibration or {"method": "none",
+                                           "note": "Raw sample: guild rosters lean to higher levels. Use trends, or correct before use."},
             "census": census, "sample": sample, "run": run}
+
+
+# --------------------------------------------------------------------------
+# Calibration: per-level weights fitted to aotc.gg reference numbers
+# --------------------------------------------------------------------------
+# A guild-roster sample over-counts high levels. aotc.gg polls ~9.6M characters, so its share at 60 and median level
+# (pasted in the admin window about once a month, or listed in population_refs.json) are the reference. For each
+# reference we fit weights w(L) = exp(-b * (L - 10) / 50) for levels 10-59 and c for level 60, on the sample as it was
+# that day, so the weighted sample has aotc's median and share at 60. Those weights then correct every later day
+# until a newer reference arrives. Levels under 10 are left out, as on aotc (Blizzard doesn't show them).
+
+REF_FILE = Path(__file__).resolve().parent / "population_refs.json"
+STALE_DAYS = 35
+DRIFT = 0.25
+
+
+def _cont_median(p: list[float]) -> float:
+    """Median level of a distribution over levels 10..60 (p[0] = level 10), interpolated within the level."""
+    tot, acc = sum(p), 0.0
+    for i, x in enumerate(p):
+        if x and acc + x >= tot / 2:
+            return 10 + i - 0.5 + (tot / 2 - acc) / x
+        acc += x
+    return 60.0
+
+
+def weights(b: float, c: float) -> list[float]:
+    return [__import__("math").exp(-b * i / 50) for i in range(50)] + [c]
+
+
+def apply_weights(levels: list[int], w: list[float]) -> list[float]:
+    h = [x * y for x, y in zip(levels[9:60], w)]
+    t = sum(h)
+    return [x / t for x in h] if t else h
+
+
+def fit_weights(levels: list[int], share_60: float, median: float) -> dict | None:
+    """b and c so the weighted 10-60 histogram has this median and share at 60 (None if it can't be matched)."""
+    import math
+    h = levels[9:60]
+    if not h[50] or sum(h[:50]) == 0:
+        return None
+
+    def c_for(b):
+        s = sum(x * math.exp(-b * i / 50) for i, x in enumerate(h[:50]))
+        return share_60 * s / ((1 - share_60) * h[50])
+
+    def med(b):
+        return _cont_median(apply_weights(levels, weights(b, c_for(b))))
+
+    lo, hi = -20.0, 20.0  # median falls as b rises
+    if not (med(hi) <= median <= med(lo)):
+        return None
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if med(mid) > median else (lo, mid)
+    b = (lo + hi) / 2
+    return {"b": round(b, 4), "c": round(c_for(b), 4)}
+
+
+def _dist_stats(p: list[float]) -> dict:
+    acc, med = 0.0, None
+    for i, x in enumerate(p):
+        acc += x
+        if med is None and acc >= 0.5:
+            med = 10 + i
+    return {"share_60": round(p[50], 4), "share_50_59": round(sum(p[40:50]), 4), "median_level": med,
+            "mean_level": round(sum((10 + i) * x for i, x in enumerate(p)), 2), "levels_10_60": [round(x, 5) for x in p]}
+
+
+def load_refs(api: str | None = None) -> list[dict]:
+    """Reference numbers from population_refs.json and the sync server's admin form (the server's win on the same date)."""
+    refs = {}
+    try:
+        for r in json.loads(REF_FILE.read_text()):
+            refs[r["date"]] = r
+    except (OSError, ValueError, KeyError):
+        pass
+    if api:
+        import collect as c
+        try:
+            body, _ = c.http_get(api.rstrip("/") + "/v1/population-refs", timeout=30, retries=2)
+            for r in json.loads(body).get("refs") or []:
+                refs[r["date"]] = r
+        except Exception as e:
+            print(f"population refs from the sync server: {e}")
+    return [refs[d] for d in sorted(refs)]
+
+
+def sync_api(pages_url: str | None) -> str | None:
+    """The sync server's address, from the live site's sync.json (same as the admin window uses)."""
+    if not pages_url:
+        return None
+    import collect as c
+    try:
+        body, _ = c.http_get(pages_url.rstrip("/") + "/sync.json", timeout=30, retries=1)
+        return json.loads(body).get("api")
+    except Exception:
+        return None
+
+
+def reference_day(hist_dir: Path, refs: list[dict], today: str):
+    """The saved day to fit the latest reference on: the reference date, else the nearest later day within a week.
+    Returns (sample groups with '_date', census) or (None, None) to fit on today's sample."""
+    refs = [r for r in refs if r.get("date", "") <= today]
+    if not refs:
+        return None, None
+    d0 = datetime.fromisoformat(refs[-1]["date"])
+    for k in range(8):
+        day = (d0 + __import__("datetime").timedelta(days=k)).strftime("%Y-%m-%d")
+        f = hist_dir / f"{day}.json"
+        if day < today and f.exists():
+            try:
+                h = json.loads(f.read_text())
+            except ValueError:
+                continue
+            if h.get("sample"):
+                return {**h["sample"], "_date": day}, h.get("census")
+    return None, None
+
+
+def calibrate(sample: dict, refs: list[dict], fit_day: dict | None, census: dict | None, ref_census: dict | None,
+              today: str) -> dict:
+    """Weights from the latest reference (fitted on fit_day's sample, the reference date's or the nearest later day),
+    applied to today's sample. Adds `corrected` to each group and returns the calibration block."""
+    refs = [r for r in refs if r.get("date", "") <= today]
+    if not refs:
+        return {"method": "none", "note": "No aotc.gg reference yet: add one in the admin window."}
+    ref = refs[-1]
+    scope = ref.get("scope", "all")
+    src = (fit_day or {}).get(scope) or sample.get(scope)
+    fitted = {}
+    for kind in ("all", "active_7d"):
+        r = ref.get(kind)
+        key = "known" if kind == "all" else "active_7d"
+        if r and src and src.get(key, {}).get("levels"):
+            w = fit_weights(src[key]["levels"], r["share_60"], r["median"])
+            if w:
+                fitted[key] = w
+    if not fitted:
+        return {"method": "none", "ref": ref, "note": "The reference couldn't be matched by the sample (too few characters?)."}
+    for g in sample.values():
+        g["corrected"] = {}
+        for key, w in fitted.items():
+            if g.get(key, {}).get("levels") and sum(g[key]["levels"][9:]) > 0:
+                g["corrected"][key] = _dist_stats(apply_weights(g[key]["levels"], weights(w["b"], w["c"])))
+    age = (datetime.fromisoformat(today) - datetime.fromisoformat(ref["date"])).days
+    reasons = []
+    if age > STALE_DAYS:
+        reasons.append(f"The aotc.gg reference is {age} days old (over {STALE_DAYS}).")
+    # Drift: corrected share at 60 (active) against WoWCensus's end-game share of sightings, today vs. the reference day.
+    drift = None
+    eg_now = ((census or {}).get("geography") or {}).get("play_style", {}).get("end_game")
+    eg_ref = ((ref_census or {}).get("geography") or {}).get("play_style", {}).get("end_game")
+    act = ((sample.get("us/Normal") or sample.get(scope) or {}).get("corrected") or {}).get("active_7d")
+    if eg_now and eg_ref and act and ref.get("active_7d"):
+        drift = round((act["share_60"] / ref["active_7d"]["share_60"]) / (eg_now / eg_ref) - 1, 4)
+        if abs(drift) > DRIFT:
+            reasons.append(f"Corrected share at 60 moved {drift:+.0%} against WoWCensus's end-game sightings since the reference.")
+    return {"method": "ratio", "ref": ref, "weights": fitted, "fitted_on": (fit_day or {}).get("_date") or today,
+            "age_days": age, "drift_vs_census": drift, "stale": bool(reasons), "reasons": reasons,
+            "note": "Per-level weights fitted to the reference, applied to each day's sample. See `corrected` in each group."}
 
 
 def history_row(pop: dict) -> dict:
     h = pop["headline"]
-    return {k: h.get(k) for k in ("sample_group", "share_60_active_7d_raw", "share_60_known_raw",
+    cal = pop.get("calibration") or {}
+    return {k: h.get(k) for k in ("sample_group", "share_60_active_7d", "median_level_active_7d", "share_60_known",
+                                  "median_level_known", "share_60_active_7d_raw", "share_60_known_raw",
                                   "median_level_active_7d_raw", "census_end_game_share_30d", "guilded_share")} | {
-        "date": pop["date"], "names": sum(v["known"].get("n", 0) for k, v in (pop.get("sample") or {}).items() if k == "all")}
+        "calibration_ref": (cal.get("ref") or {}).get("date"), "calibration_stale": cal.get("stale"), "date": pop["date"], "names": sum(v["known"].get("n", 0) for k, v in (pop.get("sample") or {}).items() if k == "all")}
 
 
 def main(argv=None):
@@ -456,6 +626,9 @@ def main(argv=None):
     ap.add_argument("--profiles", type=int, default=15000, help="profile checks a day")
     ap.add_argument("--rate", type=float, default=8.0, help="Blizzard calls a second (limit 10)")
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--pages-url", default=os.environ.get("PAGES_URL", "https://trenkost.github.io/wow-forever-dashboard"),
+                    help="live site, to find the sync server holding the admin window's aotc references")
+    ap.add_argument("--refs-api", default=None, help="sync server address (default: from the live site's sync.json)")
     ap.add_argument("--seed-guilds", type=int, default=1000, help="WoWCensus-listed guilds whose rosters are read daily")
     a = ap.parse_args(argv)
 
@@ -488,7 +661,15 @@ def main(argv=None):
 
     if census.get("guilds", {}).get("list"):  # keep the file small: the list is only for seeding
         census["guilds"]["listed"] = len(census["guilds"].pop("list"))
-    pop = build(census, sample, run, now)
+    cal = None
+    if sample:
+        refs = load_refs(a.refs_api or sync_api(a.pages_url))
+        fit_day, ref_census = reference_day(out / "history", refs, now.strftime("%Y-%m-%d"))
+        if fit_day is None:  # fitting on today's sample: today's census is the reference day's
+            ref_census = census
+        cal = calibrate(sample, refs, fit_day, census, ref_census, now.strftime("%Y-%m-%d"))
+        print("calibration:", json.dumps({k: v for k, v in cal.items() if k != "note"}))
+    pop = build(census, sample, run, now, cal)
     (out / "history").mkdir(parents=True, exist_ok=True)
     text = json.dumps(pop, separators=(",", ":"), ensure_ascii=False)
     (out / "population.json").write_text(text)

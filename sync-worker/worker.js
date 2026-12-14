@@ -16,6 +16,12 @@
 //   GET    /v1/admin          -> { share }  the Umami share link for the site owner's Admin window.
 //          Needs "Authorization: Bearer <ADMIN_PASSCODE>". The link stays here (secret UMAMI_SHARE_URL), never
 //          in the page, since anyone holding it can read the stats. 10 wrong passcodes per IP per 10 minutes, then 429.
+//          Answers { share: null } when only the passcode is set up (the window still has the population form).
+//
+//   GET    /v1/population-refs -> { refs: [...] }  aotc.gg reference numbers for the population job's level calibration
+//                                                  (collector/population.py). Public: they're numbers off a public page.
+//   POST   /v1/population-refs {date, scope, all:{share_60, median}, active_7d:{share_60, median}} -> { refs }
+//   DELETE /v1/population-refs?date=YYYY-MM-DD -> { refs }   Both need the admin passcode, like /v1/admin.
 
 const MAX_DATA = 1_500_000, TRIES = 20, TRY_WINDOW = 10 * 60e3, NEW_PER_IP = 20, ADMIN_TRIES = 10;
 
@@ -33,6 +39,7 @@ export default {
     let res;
     if (p === "/" || p === "/v1") res = json({ ok: true, app: "wf-ah-sync" });
     else if (p === "/v1/admin") res = await admin(req, env);
+    else if (p === "/v1/population-refs") res = await popRefs(req, env);
     else if (p === "/v1/new" || /^\/v1\/s\/\d{6}$/.test(p)) {
       const fwd = new Request(req.url, { method: req.method, headers: { "Content-Type": "application/json", "X-IP": req.headers.get("CF-Connecting-IP") || "?" }, body: ["PUT", "POST"].includes(req.method) ? await req.text() : undefined });
       try { res = await env.STORE.get(env.STORE.idFromName("store")).fetch(fwd); } catch { res = json({ error: "server error" }, 500); }
@@ -52,17 +59,50 @@ async function sameSecret(a, b) {   // compares hashes, so the time taken says n
   return d === 0;
 }
 
-async function admin(req, env) {
-  if (req.method !== "GET") return json({ error: "method" }, 405);
-  const share = (env.UMAMI_SHARE_URL || "").trim();
-  if (!env.ADMIN_PASSCODE || !/^https:\/\//.test(share)) return json({ error: "Admin stats aren't set up on the server yet." }, 503);
+async function passGuard(req, env) {   // null when the passcode is right, else the error response
+  if (!env.ADMIN_PASSCODE) return json({ error: "The admin passcode isn't set up on the server yet." }, 503);
   const given = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   const ok = given.length > 0 && await sameSecret(given, env.ADMIN_PASSCODE);
   // The Durable Object counts wrong passcodes per IP, so they can't be guessed one after another.
   const guard = await env.STORE.get(env.STORE.idFromName("store")).fetch(new Request("https://store/admin-guard", {
     method: "POST", headers: { "X-IP": req.headers.get("CF-Connecting-IP") || "?", "X-OK": ok ? "1" : "0" } }));
-  if (guard.status !== 200) return guard;
-  return json({ share });
+  return guard.status === 200 ? null : guard;
+}
+
+async function admin(req, env) {
+  if (req.method !== "GET") return json({ error: "method" }, 405);
+  const bad = await passGuard(req, env);
+  if (bad) return bad;
+  const share = (env.UMAMI_SHARE_URL || "").trim();
+  return json({ share: /^https:\/\//.test(share) ? share : null });
+}
+
+// ---------- population calibration references (admin window form) ----------
+function cleanRef(b) {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(b?.date || "") ? b.date : null;
+  const grp = g => {
+    const s = Number(g?.share_60), m = Number(g?.median);
+    return g && s > 0 && s < 1 && m >= 10 && m <= 60 ? { share_60: Math.round(s * 10000) / 10000, median: Math.round(m) } : null;
+  };
+  const ref = { date: day, scope: ["all", "us", "us/Normal"].includes(b?.scope) ? b.scope : "all",
+                all: grp(b?.all), active_7d: grp(b?.active_7d), source: "aotc.gg", added: new Date().toISOString().slice(0, 16) + "Z" };
+  return ref.date && (ref.all || ref.active_7d) ? ref : null;
+}
+
+async function popRefs(req, env) {
+  const store = env.STORE.get(env.STORE.idFromName("store"));
+  if (req.method === "GET") return store.fetch(new Request("https://store/poprefs"));
+  if (!["POST", "DELETE"].includes(req.method)) return json({ error: "method" }, 405);
+  const bad = await passGuard(req, env);
+  if (bad) return bad;
+  if (req.method === "DELETE") {
+    const day = new URL(req.url).searchParams.get("date") || "";
+    return store.fetch(new Request("https://store/poprefs?date=" + encodeURIComponent(day), { method: "DELETE" }));
+  }
+  let b; try { b = JSON.parse(await req.text()); } catch { return json({ error: "bad json" }, 400); }
+  const ref = cleanRef(b);
+  if (!ref) return json({ error: "Need a date and a share at 60 (0-1) with a median level (10-60) for all or active characters." }, 400);
+  return store.fetch(new Request("https://store/poprefs", { method: "POST", body: JSON.stringify(ref) }));
 }
 
 export class Store {
@@ -79,6 +119,18 @@ export class Store {
       if (lim.over) return json({ error: "Too many wrong passcodes from here. Try again in 10 minutes." }, 429);
       if (req.headers.get("X-OK") !== "1") { await lim.hit(); return json({ error: "Wrong passcode." }, 401); }
       return json({ ok: true });
+    }
+    if (p === "/poprefs") {   // only reached from popRefs above, after the passcode check for writes
+      let refs = (await this.st.get("poprefs")) || [];
+      if (m === "POST") {
+        const ref = JSON.parse(await req.text());
+        refs = refs.filter(r => r.date !== ref.date).concat([ref]).sort((a, b) => a.date.localeCompare(b.date)).slice(-36);
+        await this.st.put("poprefs", refs);
+      } else if (m === "DELETE") {
+        refs = refs.filter(r => r.date !== new URL(req.url).searchParams.get("date"));
+        await this.st.put("poprefs", refs);
+      }
+      return json({ refs });
     }
     if (Math.random() < 0.02) { const now = Date.now(); for (const [k, v] of await this.st.list({ prefix: "ip:" })) if (v.until < now) await this.st.delete(k); }
     if (p === "/v1/new") {
