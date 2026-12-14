@@ -13,13 +13,15 @@ Per item and house the signals are:
   supply    change in units listed against about 14 days ago
   days      days of history
   qty       average units listed over the last 7 days
-  vsc       market value / Classic price at the same point after launch (notes), or None
+  vsc       market value / Classic price at the same point after launch (the Classic point
+            nearest Forever's day: daily scraped values, else the notes), or None
   label     accumulate | hold | take-profit | avoid | watch
   conf      low | medium | high
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import math
 from pathlib import Path
@@ -193,13 +195,43 @@ def is_riser(s: dict | None) -> bool:
     )
 
 
+CLASSIC_NEAR = 7  # "vs Classic" uses a Classic price at most this many days from Forever's day
+
+
+def classic_points(note: dict, scraped: list | None) -> list[list]:
+    """[day, copper, source] for an item: the notes' write-up points, with the daily
+    scraped values (classic_outlook.py) taking over any day they cover."""
+    got = {int(d): [int(d), int(c), "scraped"] for d, c in (scraped or [])}
+    pts = [list(p) for p in note.get("classic_points") or [] if int(p[0]) not in got]
+    return sorted(pts + list(got.values()))
+
+
+def classic_now(points: list[list], day: int | None) -> list | None:
+    """The Classic point closest to Forever's day after launch (scraped wins a tie), or None."""
+    if day is None or not points:
+        return None
+    best = min(points, key=lambda p: (abs(p[0] - day), p[2] != "scraped", -p[0]))
+    return best if abs(best[0] - day) <= CLASSIC_NEAR else None
+
+
+def forever_day(notes: dict, today: int) -> int | None:
+    launch = (notes.get("launches") or {}).get("forever")
+    if not launch:
+        return None
+    return today - (dt.date.fromisoformat(launch) - dt.date(1970, 1, 1)).days
+
+
 def build(history: dict, shards: int, house_ids: list[int], today: int, notes: dict,
-          coverage: dict | None = None) -> dict:
+          coverage: dict | None = None, classic: dict | None = None) -> dict:
     """invest.json: tracked items from the notes plus auto-detected steady risers.
 
     coverage = velocity hours per house and day (meta["velocity"]); without it no
-    demand check is made and risers are listed unchecked.
+    demand check is made and risers are listed unchecked. classic = classic_points.json
+    (Classic's same-day price per day, classic_outlook.py); without it only the notes'
+    hand-kept points are used.
     """
+    fday = forever_day(notes, today)
+    scraped = (classic or {}).get("points") or {}
     hours = {h: covered(coverage, h, today) for h in house_ids}
 
     def with_demand(entry: dict, per: list) -> list:
@@ -214,12 +246,14 @@ def build(history: dict, shards: int, house_ids: list[int], today: int, notes: d
 
     items = {}
     for n in notes.get("items", []):
-        per = per_house(n["id"], n.get("classic"))
+        cp = classic_points(n, scraped.get(str(n["id"])))
+        cnow = classic_now(cp, fday)
+        per = per_house(n["id"], cnow[1] if cnow else None)
         for s in per:
             if s:
                 s["label"], s["conf"] = label(s, n["group"])
         items[str(n["id"])] = {"name": n["name"], "group": n["group"], "note": n.get("note", ""),
-                               "classic": n.get("classic"), "cp": n.get("classic_points", []), "s": per}
+                               "classic": cnow[1] if cnow else None, "cnow": cnow, "cp": cp, "s": per}
 
     risers = []
     for shard in history.values():

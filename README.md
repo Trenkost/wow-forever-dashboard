@@ -83,7 +83,9 @@ The Invest tab's "Same point after launch" lines show what each tracked item (Fo
 2. Add it as the repo secret `UNDERMINE_API_KEY` (same place as the Blizzard secrets).
 3. Run *Actions → Update prices and deploy → Run workflow* once. The data is written to `site/data/retail_launches.json` and carried forward from the live site after that. It is fetched again only when you add items or launches to the notes, or when you tick **refresh_retail**.
 
-Classic has no equivalent: no source this project can reach keeps Classic (2019) or Anniversary (2024) prices from the weeks after launch, so Classic stays on the hand-kept figures from write-ups, labelled as such.
+## Classic on the same day after launch
+
+The Classic line and the Invest tab's "vs Classic" ratio come from [Warcraft Maps' price outlook](https://warcraftmaps.com/auction-house/price-outlook), which shows what each material cost in Classic 2019 on the day after launch Forever is on today. That page only shows today, so the collector (`collector/classic_outlook.py`) reads it every few hours and keeps one point per day in `site/data/classic_points.json`, carried forward from the live site. "vs Classic" divides today's price by the Classic point nearest Forever's day (none if the nearest is more than a week away). The hand-kept day-34 figures in `invest_notes.json` are the starting point, labelled as from write-ups.
 
 ## How it works
 
