@@ -3,7 +3,7 @@ name: Population sample (daily)
 # Once a day: WoWCensus class counts and guild/zone figures, plus a Blizzard guild-roster and
 # character-profile sample (collector/population.py). Results go to the "population" branch:
 #   population.json (today), history/YYYY-MM-DD.json, history.json (headline per day), state/ (names, guilds).
-# Uses about 17k of the 864k Blizzard calls a day the API client allows; the hourly price job uses a few hundred.
+# Uses about 16k of the 864k Blizzard calls a day the API client allows; the hourly price job uses a few hundred.
 
 on:
   schedule:

@@ -88,6 +88,15 @@ The Invest tab's "Same point after launch" lines show what each tracked item (Fo
 
 The Classic line and the Invest tab's "vs Classic" ratio come from [Warcraft Maps' price outlook](https://warcraftmaps.com/auction-house/price-outlook), which shows what each material cost in Classic 2019 on the day after launch Forever is on today. That page only shows today, so the collector (`collector/classic_outlook.py`) reads it every few hours and keeps one point per day in `site/data/classic_points.json`, carried forward from the live site. "vs Classic" divides today's price by the Classic point nearest Forever's day (none if the nearest is more than a week away). The hand-kept day-34 figures in `invest_notes.json` are the starting point, labelled as from write-ups.
 
+## Population sample (daily, for the pricing models)
+
+`population.yml` runs once a day (09:10 UTC, or *Actions → Population sample → Run workflow*) and writes one file the item-usefulness models read: `population.json` on the **population** branch (`https://raw.githubusercontent.com/Trenkost/wow-forever-dashboard/population/population.json`). Code in `collector/population.py`. It uses the same Blizzard secrets as the price job and costs nothing.
+
+- **Class mix** from [WoWCensus](https://wowcensus.io/forever/)'s public Markdown (`index.md`, about 7.9M characters surveyed), plus its guild figures (share of characters in a guild, about 53%) and its zone sightings from the last 30 days (end-game / leveling / capital / starting mix and the busiest places' average level). Those sightings include characters without a guild, so they're kept as an outside check on the sample.
+- **Level sample** from Blizzard's profile API: every day it reads the rosters of the ~490 US, AU and EU guilds WoWCensus lists (top 25 per faction on each realm; about 280k characters on the first run), up to 2,000 more guilds found along the way, then checks 15,000 character profiles for level, class, last login and guild (never-checked names first, then the longest since last check). Names and guilds are kept on the population branch, so the list grows each day. About 16k API calls, roughly 35 minutes, against a limit of 36k an hour.
+- **Groups:** `sample` has `all`, `us`, `eu` and region/ruleset groups (`us/Normal` is the auction houses this site tracks), each with all known characters and those active in the last 7 days: level histogram (levels 1–60; Blizzard only shows characters from level 10), share at 60, median, class mix. `headline` picks `us/Normal` once it has 500 active characters.
+- **Bias:** a guild sample leans toward higher levels and very active players (first test, Dec 14: US Normal known characters median level 31 and 10.8% at 60, active ones median 36 and 14.6% at 60; aotc.gg had 25 / 9.7% and 32 / 14.3%). `calibration` is `none` for now, so use the raw numbers for trends, not levels. `history.json` keeps the headline per day.
+
 ## How it works
 
 ```
