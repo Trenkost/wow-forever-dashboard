@@ -2414,7 +2414,7 @@ async function openDetail(id, { keep = false } = {}) {
       <div id="velocity"><p class="note">Loading…</p></div>
     </section>
     <section class="panel heat-panel">
-        <h3 class="panel-head">Price action · hour × day <span>your time zone</span></h3>
+        <h3 class="panel-head" ${tipHead("priceAction")}>Price action · hour × day <span>your time zone · ⓘ</span></h3>
         <div class="chart-controls">
           <label class="dim">House <select id="heat-house"></select></label>
           <div class="seg" role="group" aria-label="Measure">
@@ -2425,7 +2425,7 @@ async function openDetail(id, { keep = false } = {}) {
         <div id="heat"><p class="note">Loading…</p></div>
       </section>
     <section class="panel heat-panel">
-        <h3 class="panel-head" title="Units sold between one hourly scan and the next, from our own Forever scans">Sales · hour × day <span>units sold per hour · your time zone</span></h3>
+        <h3 class="panel-head" ${tipHead("sales")}>Sales · hour × day <span>units sold per hour · your time zone · ⓘ</span></h3>
         <div class="chart-controls">
           <label class="dim">House <select id="vheat-house"></select></label>
         </div>
@@ -3281,6 +3281,28 @@ function fmtTime(t, span) {
 }
 
 // ---------- price action heatmaps ----------
+// "How to read it" hover text for the hour x day charts: Item Detail (Price action, Sales) and the
+// F1 Prices side panels (Gold traded, Price heat). Shown as the heading's title, next to an ⓘ.
+const HEAT_GRID_HOW = "Rows are dates, columns are hours of the day in your time zone. Avg row: each hour averaged over all the days shown, so it shows the usual pattern. Empty square: no scan that hour. Hover a square for its value.";
+const CHART_TIPS = {
+  priceAction: "Price action: this item's market value hour by hour in the chosen house. " +
+    "\"vs day average\": how far each hour sat above (gold) or below (blue) that day's own average; it shows the hours it is usually cheap or dear. " +
+    "\"hour over hour\": the change from the hour before; it shows when moves happen. Gray is flat. " +
+    HEAT_GRID_HOW + " Colors max out at the legend ends (the 90th percentile), so one spike doesn't wash out the rest. " +
+    "Use it to buy in the blue hours and list for the gold ones.",
+  sales: "Sales: units of this item sold in the chosen house between one hourly scan and the next (about :30 past each hour). " +
+    "Sold = stacks that shrank, plus listings that vanished with lots of time left at a believable price; ones that may have expired or look like reposts aren't counted, so it's a floor. Brighter green = more sold, dark gray = scanned, none sold. " +
+    HEAT_GRID_HOW + " The brightest Avg hours are when buyers are on: the best time to have a listing up.",
+  goldTraded: "Gold traded: estimated gold that changed hands per day in the chosen house (or all houses added up), last 14 days. " +
+    "Each bar = units counted as sold between hourly scans × their price, scaled up to 24 hours when some hours weren't scanned; today's lighter bar is projected from the hours so far. " +
+    "It's a floor: a listing posted and bought between two scans is never seen, and doubtful disappearances aren't counted. Top by gold: the items with the most gold traded a day over 7 days; click one to open it. Hover a bar for the day.",
+  priceHeat: "Price heat: how prices across the whole market moved each hour in the chosen house. " +
+    "Each square is the median hour-over-hour change in market value of every item with 5+ listed (an hour needs 20 such items, and a scan the hour before). " +
+    "Gold = prices rose that hour, blue = fell, gray = flat. " + HEAT_GRID_HOW +
+    " Blue Avg hours are when the market tends to dip (buy); gold ones when it tends to climb (list).",
+};
+const tipHead = key => `title="${esc(CHART_TIPS[key])}"`;
+document.querySelectorAll("[data-tip]").forEach(e => { e.title = CHART_TIPS[e.dataset.tip] || ""; });
 // Cells are { hour: UTC hour index, v: fraction } laid out as local date (rows) x local hour of day (columns).
 function heatColor(v, scale) {
   if (v == null) return "transparent";
