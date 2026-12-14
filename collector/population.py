@@ -131,6 +131,29 @@ def parse_census_geography(md: str) -> dict:
     return out
 
 
+API_REGION = {"US": "us", "AU": "us", "EU": "eu", "KR": "kr", "TW": "tw"}
+
+
+def parse_census_guild_page(page: str) -> list[dict]:
+    """Every guild WoWCensus lists on its guilds page (top 25 per faction on each realm, ~650), from the
+    data the page embeds for its realm picker: RAW = "name|realm key|faction|characters|page id|rank"."""
+    raw = re.search(r'const RAW = "(.*?)";', page, re.S)
+    names = re.search(r"REALM_NAME\s*=\s*(\{.*?\})", page, re.S)
+    if not (raw and names):
+        return []
+    realms = json.loads(names.group(1))
+    out = []
+    for line in json.loads('"' + raw.group(1) + '"').split("\n"):
+        f = line.split("|")
+        if len(f) < 6 or f[1] not in realms:
+            continue
+        reg, _, realm = realms[f[1]].partition(" ")
+        out.append({"rank": int(f[5]), "name": html.unescape(f[0]), "region": API_REGION.get(reg, reg.lower()),
+                    "realm": f"{reg} {realm}", "faction": {"A": "Alliance", "H": "Horde"}.get(f[2], f[2]),
+                    "characters": _num(f[3])})
+    return out
+
+
 def fetch_census() -> dict:
     import collect as c
     out, errors = {"source": CENSUS}, []
@@ -141,6 +164,13 @@ def fetch_census() -> dict:
             out[key] = parse(body.decode("utf-8", "replace"))
         except Exception as e:  # one page failing shouldn't lose the others
             errors.append(f"{page}: {e}")
+    try:  # wider guild list for the roster sample (falls back to guilds.md's top 100)
+        body, _ = c.http_get(CENSUS + "guilds", timeout=60)
+        lst = parse_census_guild_page(body.decode("utf-8", "replace"))
+        if lst and out.get("guilds"):
+            out["guilds"]["list"] = lst
+    except Exception as e:
+        errors.append(f"guilds: {e}")
     if errors:
         out["errors"] = errors
     return out
@@ -426,7 +456,7 @@ def main(argv=None):
     ap.add_argument("--profiles", type=int, default=15000, help="profile checks a day")
     ap.add_argument("--rate", type=float, default=8.0, help="Blizzard calls a second (limit 10)")
     ap.add_argument("--workers", type=int, default=8)
-    ap.add_argument("--seed-guilds", type=int, default=100)
+    ap.add_argument("--seed-guilds", type=int, default=1000, help="WoWCensus-listed guilds whose rosters are read daily")
     a = ap.parse_args(argv)
 
     out = Path(a.out)
@@ -444,7 +474,8 @@ def main(argv=None):
         if not (cid and sec):
             sys.exit("BLIZZARD_CLIENT_ID / BLIZZARD_CLIENT_SECRET not set (use --no-sample for census only)")
         st = load_state(out / "state")
-        seed = (census.get("guilds") or {}).get("top", [])[:a.seed_guilds]
+        g = census.get("guilds") or {}
+        seed = sorted(g.get("list") or g.get("top") or [], key=lambda x: x["rank"])[:a.seed_guilds]
         api = Api(cid, sec, a.rate)
         t0 = time.time()
         run = run_sample(st, seed, api, a.rosters, a.profiles, a.workers, today, regions)
@@ -455,6 +486,8 @@ def main(argv=None):
         save_state(st, out / "state")
         sample = summarize(st, today, regions)
 
+    if census.get("guilds", {}).get("list"):  # keep the file small: the list is only for seeding
+        census["guilds"]["listed"] = len(census["guilds"].pop("list"))
     pop = build(census, sample, run, now)
     (out / "history").mkdir(parents=True, exist_ok=True)
     text = json.dumps(pop, separators=(",", ":"), ensure_ascii=False)
