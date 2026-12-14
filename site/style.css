@@ -1085,13 +1085,13 @@ dialog#admin-dlg.ad-open { height: 94vh; }
 .bw-bar i.now { outline: 2px solid var(--amber); outline-offset: -1px; }
 /* F3 backtest grade, in front of the item name. */
 .item-graded { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
-.grade { flex: none; display: inline-block; width: 20px; text-align: center; font-weight: 700; font-size: 12px; border: 1px solid currentColor; line-height: 18px; }
+.grade { flex: none; display: inline-block; min-width: 20px; padding: 0 2px; box-sizing: border-box; text-align: center; font-weight: 700; font-size: 12px; border: 1px solid currentColor; line-height: 18px; }
 .grade.g-A { color: var(--good); }
 .grade.g-B { color: var(--amber); }
 .grade.g-C { color: #ff8a3d; }
-.grade.g-D { color: var(--horde); }
+.grade.g-D, .grade.g-F { color: var(--horde); }
 .grade.g-U { color: var(--text-secondary); }
-.mini .grade { width: 16px; font-size: 10px; line-height: 14px; margin-right: 2px; }
+.mini .grade { min-width: 16px; font-size: 10px; line-height: 14px; margin-right: 2px; }
 #spread-table td.amber, #spread-table td.warn, .why-open .amber { color: var(--amber); }
 #spread-table td.warn { color: #ff8a3d; }
 #spread-table td.bad, .why-open .bad:not(.call) { color: var(--horde); }
@@ -1111,3 +1111,4 @@ dialog#admin-dlg.ad-open { height: 94vh; }
 .explain details[open] > summary::before { content: "▾"; }
 .explain summary b { color: var(--text-primary); }
 .explain p { margin: 2px 0 6px 14px; }
+#spread-table td.list-len { white-space: nowrap; }

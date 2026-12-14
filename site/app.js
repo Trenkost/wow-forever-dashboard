@@ -2059,7 +2059,7 @@ function renderGaps() {
 // bid:   bid on gear with under 2 h left when the next bid is 20%+ under market value, then relist at market.
 // dip:   the lowest buyout is 25%+ under its usual (median daily low of the last 7 days): buy that layer, relist at 0.90× usual.
 // snipe: the lowest buyout is 15%+ under its 24h median low (collector/signals.py); relist at 0.95× (0.90× at 25%+ off).
-// Each row gets a grade from the hourly backtest (FLIP_BT below): lone snipes and first-day dips win most.
+// Each row gets a certainty grade, A+ to F, from the hourly backtest (FLIP_CT below) for its signal, house and velocity.
 // Every kind pays for the deposits lost relisting: with sell-through t, (1 − t) ÷ t listings fail before one sells,
 // each losing a 24-hour deposit (a share of the vendor price). Profit / day = profit each after that × units a day.
 const SPIKE_WEEK = 300;   // 7-day change in tenths of a percent: +30% in a week mostly fell back in the backtest
@@ -2073,17 +2073,46 @@ function relistCost(g) {
 }
 const TIME_LEFT = ["under 30 min", "30 min – 2 h", "2 – 12 h", "12 – 48 h"];
 const TIME_SHORT = ["<30m", "30m–2h", "2–12h", "12–48h"];
-// Backtest on the hourly pull, Nov 13 – Dec 12 2026 (project files: flip-backtest-hourly-v2.md):
+// Older backtest on the hourly pull (flip-backtest-hourly-v2.md), for the signals the listing-length re-run left out:
 // [share that made money %, median return %, typical time to sell, note]. null = not measured.
 const FLIP_BT = {
-  lone:  { Horde: [85, 12.6, "3h"], Alliance: [86, 12.8, "3h"], Blackwater: [58, 2.1, "3h"] },
-  deep:  { Horde: [88, 23.7, "2h"], Alliance: [89, 24.0, "2h"], Blackwater: [84, 14.9, "2h", "about zero gold a unit"] },
   book:  { Horde: [74, 10.2, "9h", "big losers cancelled the gains"], Alliance: [68, 8.8, "10h", "big losers cancelled the gains"] },
-  dip1:  { Horde: [69, 22.9, "≤3d"], Alliance: [67, 18.9, "≤3d"], Blackwater: [35, -44.9, "≤3d"] },
-  dip1x: { Horde: [69, 18.5, "≤3d"] },
-  dip2:  { Horde: [61, 20.6, "≤3d"], Alliance: [57, 13.9, "≤3d"], Blackwater: [45, -11.1, "≤3d"] },
   gear:  { Horde: [47, -4.0, "≤3d"], Alliance: [50, -0.6, "≤3d"], Blackwater: [30, null, "≤3d"] },
 };
+// Listing-length re-run, Nov 13 – Dec 12 2026 (project files: flip-backtest/certainty-table.csv), gear excluded.
+// Key "house|strategy|velocity band"; each entry is the most certain way to list it:
+// [signals, made money %, sold %, median return %, mean profit a unit (copper), median hours to sell, listing hours, mode].
+// Mode "h" holds the relist price on every repost; "f" cuts to 0.99× the lowest listing on each repost but never under
+// break-even + 6%, and is only suggested where it was 3+ points more certain than holding.
+// Velocity band: units leaving the book a day, slow under 100, mid 100 – 1,000, fast 1,000+; "all" when unknown.
+const FLIP_CT = {"Alliance|dip_crates_day1|all":[48,83.3,83.3,6.0,-31,7.0,2,"f"],"Alliance|dip_crates_day2plus|all":[85,85.9,85.9,6.0,7,12.0,8,"f"],"Alliance|dip_day1|all":[2596,66.5,68.0,18.3,79,16.0,24,"h"],"Alliance|dip_day1|fast":[378,70.6,71.2,18.1,-90,13.0,24,"h"],"Alliance|dip_day1|mid":[890,68.9,71.2,18.6,-362,14.0,24,"h"],"Alliance|dip_day1|slow":[1328,63.7,64.8,18.0,422,18.0,24,"h"],"Alliance|dip_day1_rule|all":[1827,68.4,69.3,19.6,194,16.0,24,"h"],"Alliance|dip_day1_rule|fast":[213,81.2,88.7,16.5,67,16.0,24,"f"],"Alliance|dip_day1_rule|mid":[622,72.0,74.4,20.0,73,13.0,24,"h"],"Alliance|dip_day1_rule|slow":[993,64.1,64.8,18.8,296,18.0,24,"h"],"Alliance|dip_day2plus|all":[2286,55.4,48.9,16.1,92,17.0,24,"h"],"Alliance|dip_day2plus|fast":[351,68.1,82.3,5.5,-50,8.0,2,"f"],"Alliance|dip_day2plus|mid":[720,54.0,46.4,13.7,-539,15.5,24,"h"],"Alliance|dip_day2plus|slow":[1223,57.1,51.1,20.2,534,18.0,24,"h"],"Alliance|lone15|all":[12188,83.5,85.7,12.8,29,3.0,24,"h"],"Alliance|lone15|fast":[5150,95.0,96.1,14.1,67,3.0,24,"h"],"Alliance|lone15|mid":[3685,83.0,86.5,12.8,83,3.0,24,"h"],"Alliance|lone15|slow":[3353,66.5,68.9,9.8,-90,3.0,24,"h"],"Alliance|lone15_crates|all":[1780,96.6,96.3,20.6,254,3.0,24,"h"],"Alliance|lone25|all":[5057,87.7,88.2,24.4,188,2.0,24,"h"],"Alliance|lone25|fast":[2107,97.2,97.2,26.5,91,2.0,24,"h"],"Alliance|lone25|mid":[1496,89.0,90.3,24.3,288,2.0,24,"h"],"Alliance|lone25|slow":[1454,72.7,73.0,20.1,224,2.0,24,"h"],"Alliance|lone25_crates|all":[1366,97.1,96.9,30.1,262,3.0,24,"h"],"Blackwater|dip_crates_day1|all":[108,79.6,77.8,6.0,72,11.0,2,"f"],"Blackwater|dip_crates_day2plus|all":[109,66.1,65.1,6.0,-45,9.0,2,"f"],"Blackwater|dip_day1|all":[1899,49.9,60.1,-0.0,-852,16.0,24,"h"],"Blackwater|dip_day1|fast":[234,58.5,68.8,3.7,-129,15.0,24,"h"],"Blackwater|dip_day1|mid":[1178,49.8,61.0,-0.7,-700,16.0,24,"h"],"Blackwater|dip_day1|slow":[487,46.0,53.8,-12.1,-1565,15.0,24,"h"],"Blackwater|dip_day1_rule|all":[1100,51.5,58.9,2.3,-380,15.0,24,"h"],"Blackwater|dip_day1_rule|fast":[90,58.9,63.3,4.8,-76,16.0,24,"h"],"Blackwater|dip_day1_rule|mid":[675,51.4,59.6,2.4,-407,15.5,24,"h"],"Blackwater|dip_day1_rule|slow":[335,49.6,56.4,-0.8,-409,15.0,24,"h"],"Blackwater|dip_day2plus|all":[2068,42.1,46.2,-35.8,-1743,17.0,24,"h"],"Blackwater|dip_day2plus|fast":[202,53.5,57.9,5.2,-258,17.0,24,"h"],"Blackwater|dip_day2plus|mid":[1251,42.0,46.8,-36.5,-836,17.0,24,"h"],"Blackwater|dip_day2plus|slow":[615,38.5,41.1,-51.5,-4074,18.0,24,"h"],"Blackwater|lone15|all":[4888,55.2,79.6,1.0,-654,3.0,24,"h"],"Blackwater|lone15|fast":[1398,65.2,90.0,5.9,-27,2.0,24,"h"],"Blackwater|lone15|mid":[2699,51.4,77.0,0.5,-535,3.0,24,"h"],"Blackwater|lone15|slow":[791,50.6,70.0,0.2,-2168,4.0,24,"h"],"Blackwater|lone15_crates|all":[1058,81.5,83.0,6.0,-9,6.0,2,"f"],"Blackwater|lone25|all":[2537,82.3,84.4,14.8,-85,3.0,24,"h"],"Blackwater|lone25|fast":[802,90.9,92.1,22.6,40,2.0,24,"h"],"Blackwater|lone25|mid":[1343,79.2,81.9,12.4,-124,3.0,24,"h"],"Blackwater|lone25|slow":[392,75.5,77.3,12.3,-208,3.0,24,"h"],"Blackwater|lone25_crates|all":[941,84.8,82.4,14.7,221,7.0,24,"h"],"Horde|dip_crates_day1|all":[56,98.2,96.4,6.0,17,12.0,2,"f"],"Horde|dip_crates_day2plus|all":[80,88.7,87.5,6.0,4,10.0,2,"f"],"Horde|dip_day1|all":[2799,65.8,67.0,18.6,242,17.0,24,"h"],"Horde|dip_day1|fast":[425,72.9,74.1,19.5,-96,13.0,24,"h"],"Horde|dip_day1|mid":[1096,64.5,64.9,18.4,-201,17.0,24,"h"],"Horde|dip_day1|slow":[1278,64.6,66.4,18.6,735,18.0,24,"h"],"Horde|dip_day1_rule|all":[1949,67.9,69.1,20.1,159,18.0,24,"h"],"Horde|dip_day1_rule|fast":[249,78.3,79.1,22.3,83,14.0,24,"h"],"Horde|dip_day1_rule|mid":[820,68.2,67.7,20.3,177,18.0,24,"h"],"Horde|dip_day1_rule|slow":[880,64.8,67.5,18.9,163,20.0,24,"h"],"Horde|dip_day2plus|all":[2371,59.3,53.6,22.1,450,17.0,24,"h"],"Horde|dip_day2plus|fast":[351,60.4,54.7,19.7,-173,18.0,24,"h"],"Horde|dip_day2plus|mid":[979,60.4,53.8,23.3,340,16.0,24,"h"],"Horde|dip_day2plus|slow":[1041,57.8,53.1,21.6,764,17.0,24,"h"],"Horde|lone15|all":[11735,83.0,84.6,12.7,10,3.0,24,"h"],"Horde|lone15|fast":[4804,94.3,95.8,12.8,88,2.0,24,"h"],"Horde|lone15|mid":[3749,81.5,82.7,13.0,167,3.0,24,"h"],"Horde|lone15|slow":[3182,67.8,70.1,10.4,-291,3.0,24,"h"],"Horde|lone15_crates|all":[1499,96.7,96.2,20.3,301,3.0,24,"h"],"Horde|lone25|all":[4757,87.0,87.3,24.0,359,2.0,24,"h"],"Horde|lone25|fast":[1690,96.7,97.2,24.7,144,2.0,24,"h"],"Horde|lone25|mid":[1691,85.7,85.5,25.1,383,2.0,24,"h"],"Horde|lone25|slow":[1376,76.7,77.5,21.8,593,2.0,24,"h"],"Horde|lone25_crates|all":[1124,96.2,95.6,29.5,282,4.0,24,"h"]};
+const CT_STRAT = { lone: "lone15", deep: "lone25", dip1: "dip_day1_rule", dip1x: "dip_day1", dip2: "dip_day2plus" };
+const CT_CRATE = { lone: "lone15_crates", deep: "lone25_crates", dip1: "dip_crates_day1", dip1x: "dip_crates_day1", dip2: "dip_crates_day2plus" };
+const BAND_NAME = { slow: "slow movers (under 100 a day)", mid: "mid movers (100 – 1,000 a day)", fast: "fast movers (1,000+ a day)", all: "all speeds" };
+function velBand(d) { return d == null ? "all" : d < 100 ? "slow" : d < 1000 ? "mid" : "fast"; }
+// Lower end of the 95% Wilson interval: a win rate from few signals counts for less than the same rate from many.
+function wilsonLow(p, n) {
+  if (!n) return 0;
+  const z = 1.96, d = 1 + z * z / n, c = p + z * z / (2 * n), a = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+  return (c - a) / d;
+}
+// Certainty 0–100: the Wilson low of the backtest win rate, 5 less when the average trade lost gold (big losers),
+// and capped under D when the median trade lost. Book dips and gear use the older test, 15 less for its warnings.
+function flipCertainty(g) {
+  if (g.sig === "bid" || g.sig === "under") return { score: null };
+  if (CT_STRAT[g.sig]) {
+    const crate = /^Waylaid Crate/.test(g.r.name || "");
+    const strat = crate ? CT_CRATE[g.sig] : CT_STRAT[g.sig], band = crate ? "all" : velBand(g.soldDay);
+    const ct = FLIP_CT[`${g.s.name}|${strat}|${band}`] || FLIP_CT[`${g.s.name}|${strat}|all`];
+    if (!ct) return { score: null };
+    let score = wilsonLow(ct[1] / 100, ct[0]) * 100;
+    if (ct[4] < 0) score -= 5;
+    if (ct[3] <= 0) score = Math.min(score, 44);
+    return { score, ct, band: FLIP_CT[`${g.s.name}|${strat}|${band}`] ? band : "all", crate };
+  }
+  const bt = FLIP_BT[g.sig]?.[g.s.name];
+  return bt ? { score: Math.max(0, bt[0] - 15), bt } : { score: null };
+}
 const GEAR_CLS = new Set(["Weapon", "Armor"]);
 const DIP_RULE_CLS = new Set(["Consumable", "Recipe", "Quest"]);
 const SIG_NAME = { lone: "Lone snipe", deep: "Lone snipe", book: "Book dip", dip1: "First-day dip", dip1x: "First-day dip", dip2: "Day 2+ dip", gear: "Gear", bid: "Bid", under: "Undercut" };
@@ -2097,13 +2126,15 @@ const SIG_TIP = {
   gear: "Gear dips and snipes broke even or lost in every house in the backtest.",
   under: "Listings 15%+ under market value, relisted just under the next listing. Not backtested: the backtest measured against the 24h median low.",
 };
-// Grade: A backtested winner, B positive but weaker, C wins often but about break-even, D lost, U untested.
-const GRADE_RANK = { A: 0, B: 1, C: 2, D: 3, U: 4 };
+// Grade from the certainty score, most certain first. U: untested.
+const GRADE_STEPS = [["A+", 93], ["A", 88], ["A−", 83], ["B+", 78], ["B", 73], ["B−", 68], ["C+", 63], ["C", 58], ["C−", 53], ["D", 45], ["F", -1]];
+const GRADE_RANK = Object.fromEntries([...GRADE_STEPS.map(([k], i) => [k, i]), ["U", GRADE_STEPS.length]]);
 const GRADE_TIP = {
-  A: "Backtested winner: a lone snipe, or a first-day dip in a consumable, recipe or quest item under 1g, in Horde or Alliance",
-  B: "Made money in the backtest, less often: dips past their first day, or outside the under-1g rule",
-  C: "Won often in the backtest but about break-even in gold: the whole bottom of the book fell",
-  D: "Lost or broke even in the backtest: Blackwater, or gear",
+  A: "Very likely to make money: 83%+ of backtested trades like it did, even counting how many signals back it",
+  B: "Likely: about 68–83% made money in the backtest",
+  C: "Better than a coin flip: about 53–68% made money, or wins often but big losers cancel the gains",
+  D: "About a coin flip in the backtest",
+  F: "Lost more often than not in the backtest",
   U: "Not backtested: undercuts against market value and gear bids",
 };
 function flipSignal(g) {
@@ -2114,9 +2145,8 @@ function flipSignal(g) {
   return !g.first ? "dip2" : DIP_RULE_CLS.has(g.r.cls) && g.usual < 10000 ? "dip1" : "dip1x";
 }
 function flipGrade(g) {
-  if (g.sig === "bid" || g.sig === "under") return "U";
-  if (g.s.name === "Blackwater" || g.sig === "gear") return "D";
-  return { lone: "A", deep: "A", dip1: "A", dip1x: "B", dip2: "B", book: "C" }[g.sig] || "U";
+  if (g.score == null) return "U";
+  return GRADE_STEPS.find(([, min]) => g.score >= min)[0];
 }
 // Best hours to buy, US Central: F3 lowest buyouts run 1.3–1.8% under their daily average 10 PM – 2 AM;
 // F4 gaps opened 2 – 9 AM won most often. Shown as a strip with the current hour marked.
@@ -2163,7 +2193,7 @@ function computeSpreads(houses) {
       g.weekChg = wk;
       g.loses = g.profit <= 0;
       g.illiquid = !c || g.through == null || g.through < minThrough || c[0] < g.minDay || g.loses || g.spiking;
-      g.sig = flipSignal(g); g.grade = flipGrade(g); g.bt = FLIP_BT[g.sig]?.[h.name] || null;
+      g.sig = flipSignal(g); Object.assign(g, flipCertainty(g)); g.grade = flipGrade(g);
       out.push(g);
     };
     for (const [key, units, cost, relist, profit, listings, comm] of d.under || [])
@@ -2185,17 +2215,38 @@ function computeSpreads(houses) {
 }
 function spreadKind(g, short) {
   if (g.kind === "bid") return `<span class="call dim" title="${esc(`Bid ${moneyText(g.buy)} (about 5% over the current bid). ${TIME_LEFT[g.bucket]} left at the last scan.${g.buyout ? ` Buyout ${moneyText(g.buyout)}.` : " No buyout."} Not backtested: no bid history in the hourly pull.`)}">Bid · ${short ? TIME_SHORT[g.bucket] : TIME_LEFT[g.bucket]}</span>`;
-  const cls = { A: "good", B: "amber", C: "warn", D: "bad", U: "dim" }[g.grade];
+  const cls = GRADE_CLS[g.grade[0]];
   const extra = g.kind === "dip" ? ` Now ${Math.round(-g.off * 100)}% under its usual ${moneyText(g.usual)}.` : g.kind === "snipe" ? ` 24h median low ${moneyText(g.med)}.` : "";
   return `<span class="call ${cls}" title="${esc(`${SIG_TIP[g.sig]}${extra} ${g.units.toLocaleString()} units in ${g.listings} listing${g.listings === 1 ? "" : "s"}.`)}">${SIG_NAME[g.sig]} × ${g.units.toLocaleString()}</span>`;
 }
-function gradeBadge(g) { return `<span class="grade g-${g.grade}" title="${esc(`Grade ${g.grade}: ${GRADE_TIP[g.grade]}`)}">${g.grade}</span>`; }
+const GRADE_CLS = { A: "good", B: "amber", C: "warn", D: "bad", F: "bad", U: "dim" };
+function gradeBadge(g) {
+  const tip = g.score == null ? GRADE_TIP.U : `Grade ${g.grade}, certainty ${Math.round(g.score)} of 100. ${GRADE_TIP[g.grade[0]]}`;
+  return `<span class="grade g-${g.grade[0]}" title="${esc(tip)}">${g.grade}</span>`;
+}
+function btWhat(g) {
+  return `${g.crate ? "Waylaid Crate " : ""}${SIG_NAME[g.sig].toLowerCase()}${g.sig === "deep" ? " (25%+ off)" : ""}s in ${g.s.name}`;
+}
 function btCell(g) {
-  const s = g.bt;
   if (g.grade === "U") return `<td class="num dim" title="${esc(GRADE_TIP.U)}">untested</td>`;
+  const cls = GRADE_CLS[g.grade[0]];
+  if (g.ct) {
+    const c = g.ct, med = `${c[3] > 0 ? "+" : ""}${c[3]}%`;
+    const tip = `${btWhat(g)}, ${g.crate ? "" : BAND_NAME[g.band] + ", "}backtest Nov 13 – Dec 12: ${c[0].toLocaleString()} signals. Listed as suggested, ${c[1]}% made money and ${c[2]}% sold within 48 hours; median ${med}, sold in about ${c[5]}h. ${c[4] < 0 ? "The average trade lost gold: a few big losers. " : ""}Sold rates there are upper bounds: its source had no sales.`;
+    return `<td class="num ${cls}" title="${esc(tip)}">${Math.round(c[1])}% <span class="dim">${c[3] > 0 ? "+" : ""}${Math.round(c[3])}%</span></td>`;
+  }
+  const s = g.bt;
   if (!s) return `<td class="num dim" title="Not measured for ${esc(g.s.name)}">–</td>`;
-  const cls = { A: "good", B: "amber", C: "warn", D: "bad" }[g.grade] || "dim";
-  return `<td class="num ${cls}" title="${esc(`${SIG_NAME[g.sig]}${g.sig === "deep" ? " (25%+ off)" : ""} in ${g.s.name}, backtest Nov 13 – Dec 12: ${s[0]}% made money, median ${s[1] == null ? "?" : (s[1] > 0 ? "+" : "") + s[1] + "%"}, sold in about ${s[2]}${s[3] ? `; ${s[3]}` : ""}. Sold rates there are upper bounds.`)}">${s[0]}%${s[1] == null ? "" : ` <span class="dim">${s[1] > 0 ? "+" : ""}${Math.round(s[1])}%</span>`}</td>`;
+  return `<td class="num ${cls}" title="${esc(`${btWhat(g)}, backtest Nov 13 – Dec 12: ${s[0]}% made money, median ${s[1] == null ? "?" : (s[1] > 0 ? "+" : "") + s[1] + "%"}, sold in about ${s[2]}${s[3] ? `; ${s[3]}` : ""}. Sold rates there are upper bounds.`)}">${s[0]}%${s[1] == null ? "" : ` <span class="dim">${s[1] > 0 ? "+" : ""}${Math.round(s[1])}%</span>`}</td>`;
+}
+// Suggested listing length (and whether to cut the price on reposts), from the same backtest row.
+function listText(g) { return g.ct ? `${g.ct[6]}h${g.ct[7] === "f" ? ", cut on repost" : ""}` : ""; }
+function listCell(g) {
+  if (!g.ct) return `<td class="dim" title="${esc(g.score == null ? "Not backtested" : "Not in the listing-length backtest")}">–</td>`;
+  const c = g.ct, how = c[7] === "f"
+    ? `List for ${c[6]} hours. When it expires, repost at 1% under the lowest listing, but never under break-even plus 6% after the cut.`
+    : `List for ${c[6]} hours and repost at the same price when it expires.`;
+  return `<td class="list-len" title="${esc(`${how} That was the most certain of 2, 8 and 24 hours (holding or cutting the price) for ${btWhat(g)}${g.crate ? "" : ", " + BAND_NAME[g.band]}, after each posting's deposit.`)}">${c[6]}h${c[7] === "f" ? ` <span class="dim">cut</span>` : ""}</td>`;
 }
 function spreadWhy(g) {
   if (g.loses) return `Loses money once deposits count: ${g.relists == null ? "?" : g.relists.toFixed(1)} listings expected to expire or be pulled per sale, ${moneyText(g.dep)} in deposits against ${moneyText(g.gross)} profit before them.`;
@@ -2215,12 +2266,13 @@ function renderSpreads() {
   buyWindow(document.getElementById("flip-window"), "flip");
   if (!state.spreads?.items) {
     side.innerHTML = `<div class="empty">Same-house flips appear after the next hourly update.</div>`;
-    document.querySelector("#spread-table tbody").innerHTML = `<tr><td colspan="15" class="dim">Same-house flips appear after the next hourly update.</td></tr>`;
+    document.querySelector("#spread-table tbody").innerHTML = `<tr><td colspan="16" class="dim">Same-house flips appear after the next hourly update.</td></tr>`;
     return;
   }
   const byGrade = (x, y) => GRADE_RANK[x.grade] - GRADE_RANK[y.grade];
+  const byScore = (x, y) => (y.score ?? -1) - (x.score ?? -1);
   const rank = (x, y) => x.illiquid - y.illiquid || byGrade(x, y) || y.perDay - x.perDay || y.profit - x.profit;
-  const top = computeSpreads(state.houses).filter(g => g.grade <= "B").sort(rank).slice(0, 8);
+  const top = computeSpreads(state.houses).filter(g => g.grade !== "U" && g.grade[0] <= "B").sort(rank).slice(0, 8);
   side.innerHTML = top.map(g =>
     `<div class="mini" data-open="${g.r.id}"><span class="name q-${esc(g.r.quality)}">${gradeBadge(g)} ${esc(g.r.name)}</span>
       <span class="val"><span class="dim" title="${esc(g.s.name)}">${esc(g.s.name[0])}</span> ${spreadKind(g, true)} ${g.perDay > 0 ? `+${money(Math.round(g.perDay))}<span class="dim">/day</span>` : `+${money(g.profit)} <span class="dim">each</span>`} <span class="${g.illiquid ? "dim" : "good"}" title="${esc(g.illiquid ? spreadWhy(g) : "Sell-through in this house")}">${g.through == null ? "?" : Math.round(g.through * 100) + "%"}${g.illiquid ? " ⚠" : ""}</span></span></div>`).join("") ||
@@ -2233,20 +2285,22 @@ function renderSpreads() {
   localStorage.setItem("spreadHouse", hid);
   localStorage.setItem("spreadOpts", JSON.stringify({ kind, sortBy, hideThin, grade }));
   const SORTS = { day: (x, y) => y.perDay - x.perDay || y.profit - x.profit, each: (x, y) => y.profit - x.profit, margin: (x, y) => y.margin - x.margin };
-  const okGrade = g => grade === "all" || (g.grade !== "U" && g.grade <= grade);
+  const okGrade = g => grade === "all" || (g.grade !== "U" && g.grade[0] <= grade);
   const sorter = SORTS[sortBy] || SORTS.day;
+  // "Most certain": liquid first, then by certainty score, then profit a day; otherwise by grade, then liquid first, then Sort.
+  const order = sortBy === "certain" ? (x, y) => x.illiquid - y.illiquid || byScore(x, y) || SORTS.day(x, y) : (x, y) => byGrade(x, y) || x.illiquid - y.illiquid || sorter(x, y);
   const rows = computeSpreads(state.houses.filter(h => hid === "any" || String(h.id) === hid))
-    .filter(g => (SPREAD_SIGNALS[kind] || SPREAD_SIGNALS.all)(g) && okGrade(g) && (!hideThin || !g.illiquid)).sort((x, y) => byGrade(x, y) || x.illiquid - y.illiquid || sorter(x, y));
+    .filter(g => (SPREAD_SIGNALS[kind] || SPREAD_SIGNALS.all)(g) && okGrade(g) && (!hideThin || !g.illiquid)).sort(order);
   document.querySelector("#spread-table tbody").innerHTML = rows.slice(0, 200).map(g => `
     <tr data-id="${g.r.id}"${g.illiquid ? ` class="illiquid"` : ""}><td><span class="item-graded">${gradeBadge(g)}${itemCell(g.r)}</span></td>
       <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="sig">${spreadKind(g)}</td>${btCell(g)}
-      <td class="num">${money(g.buy)}</td><td class="num" title="${esc(`${moneyText(g.net)} after the ${Math.round(g.s.cut * 100)}% cut`)}">${money(g.sell)}</td>
+      <td class="num">${money(g.buy)}</td><td class="num" title="${esc(`${moneyText(g.net)} after the ${Math.round(g.s.cut * 100)}% cut`)}">${money(g.sell)}</td>${listCell(g)}
       <td class="num ${g.perDay > 0 ? "good" : "dim"}" title="${esc(g.dep != null ? `${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day` : `${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day × ${g.through == null ? "?" : Math.round(g.through * 100) + "%"} sell-through (no vendor price yet, so no deposits)`)}">${g.perDay > 0 ? money(Math.round(g.perDay)) : "–"}${g.illiquid ? ` <span class="call bad" title="${esc(spreadWhy(g))}">${g.loses ? "Deposits" : g.spiking ? "Spiking" : "Illiquid"}</span>` : ""}</td>
       <td class="num" title="${esc(`${moneyText(g.gross)} before deposits`)}">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${recentCells(g)}
       <td class="num" title="${esc(g.relists == null ? "Needs sell-through" : `Sold by the 3rd listing ${Math.round((1 - Math.pow(1 - Math.min(Math.max(g.through, 0.01), 1), 3)) * 100)}% of the time`)}">${g.relists == null ? `<span class="dim">–</span>` : g.relists.toFixed(1)}</td>
       <td class="num" title="${esc(g.vendor == null ? "No vendor price yet" : `Vendor price ${moneyText(g.vendor)}; ${Math.round(depositRate(g.s) * 100)}% of it per 24-hour listing in ${g.s.name}`)}">${g.dep == null ? `<span class="dim">–</span>` : g.dep ? money(g.dep) : "0"}</td>
-      <td class="tr-act">${logBtn({ type: "buy", item: g.r.id, house: g.s.id, qty: 1, price: g.buy, strat: "flip", note: `${SIG_NAME[g.sig]} (grade ${g.grade}): relist at ${moneyText(g.sell)}` })}</td></tr>`).join("") ||
-    `<tr><td colspan="15" class="dim">No flips with these filters right now.${grade !== "all" ? " Grade A signals turn up most often 10 PM – 2 AM Central." : ""}</td></tr>`;
+      <td class="tr-act">${logBtn({ type: "buy", item: g.r.id, house: g.s.id, qty: 1, price: g.buy, strat: "flip", note: `${SIG_NAME[g.sig]} (grade ${g.grade}): relist at ${moneyText(g.sell)}${g.ct ? `, list ${listText(g)}` : ""}` })}</td></tr>`).join("") ||
+    `<tr><td colspan="16" class="dim">No flips with these filters right now.${grade !== "all" ? " Lone snipes turn up most often 10 PM – 2 AM Central." : ""}</td></tr>`;
 }
 // ---------- item detail ----------
 async function priceHistory(id) {
