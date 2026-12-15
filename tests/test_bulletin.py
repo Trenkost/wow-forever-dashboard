@@ -140,6 +140,27 @@ class Edition(unittest.TestCase):
         ed = bulletin.build_edition(hist, ITEMS, HOUSES, liq, {"114": vh["114"][:2]}, None, None, 1000, 1007)
         self.assertEqual(sorted(r[0] for r in ed["movers"]["114"]["up"]), [1, 2])
 
+    def test_buyer_wording_only_when_sales_drove_it(self):
+        vh = {"114": [[h, 10, 1000] for h in range(1001, 1008)]}
+        day = 1007 // 24
+        mk = lambda v: {0: {"1": {"114": {"h": series(990, 1007, 900, 1000, 400, 1200, 1300, 380),
+                                           "s": [[1003, 30], [1005, 20]], "v": v}}}}
+        liq = {"houses": [114, 111], "items": {"1": [[150, 0.8, "own"], None]}}   # pace: 150 x 7/24 = 44 < 50 sold
+        ed = bulletin.build_edition(mk([[day, 50, 0, 0, 10, 0, 0]]), ITEMS, HOUSES, liq, vh, None, None, 1000, 1007)
+        r = ed["movers"]["114"]["up"][0]
+        self.assertEqual(r[6], 1)
+        self.assertEqual(bulletin.mover_kind(r), "rise_demand")
+        # same rise, but most units leaving that day expired: the story stays, in price-only words
+        ed = bulletin.build_edition(mk([[day, 50, 0, 0, 200, 0, 0]]), ITEMS, HOUSES, liq, vh, None, None, 1000, 1007)
+        r = ed["movers"]["114"]["up"][0]
+        self.assertEqual((r[6], bulletin.mover_kind(r)), (0, "rise"))
+        # selling under the usual pace: no buyer wording either
+        slow = {"houses": [114, 111], "items": {"1": [[400, 0.8, "own"], None]}}
+        ed = bulletin.build_edition(mk([[day, 50, 0, 0, 10, 0, 0]]), ITEMS, HOUSES, slow, vh, None, None, 1000, 1007)
+        self.assertEqual(ed["movers"]["114"]["up"][0][6], 0)
+        self.assertEqual(bulletin.supply_kind([1, 114, 100, 40, 0, 0, 0, 0]), "supply_down")
+        self.assertEqual(bulletin.supply_kind([1, 114, 100, 40, 0, 0, 0, 1]), "supply_down_demand")
+
     def test_tokens_link_items(self):
         self.assertTrue(any("[[1|Black Lotus]]" in s for s in self.ed["summary"]))
 

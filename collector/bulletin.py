@@ -78,6 +78,14 @@ SUPPLY_CAP = 4                  # a supply story's size: listings x(1 + this) at
 SALES_PACE = 0.25
 SALES_GONE = 0.5
 SALES_COVER = 0.5               # with fewer than half the window's hours scanned, sales can't be judged
+# Buyer wording ("demand lifts", "gold rush", "buyers clear out") needs more: sales in the window at
+# DEMAND_PACE x the item's usual pace or better, covering every unit that left the listings, and on the
+# window's days a larger share of the units leaving were bought (not expired or cancelled) than the
+# item's usual 7-day sell-through, and at least DEMAND_SHARE. Most listings in this game expire (sell-
+# through is often 30-40%), so "more bought than usual" is the test, not "more bought than expired".
+# Otherwise a rise or a shrinking supply is told in price-only words.
+DEMAND_PACE = 1.0
+DEMAND_SHARE = 0.25
 SUPPLY_MIN_RATIO = 0.25
 SUPPLY_MIN_UNITS = 20
 CLIP = 5.0
@@ -231,6 +239,16 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
         ok = ws >= SALES_MIN and ws >= SALES_PACE * pace and (gone == 0 or ws >= SALES_GONE * gone)
         return ok, ws, gone
 
+    def demand(e, h, sold_day, thr, ws, gone):
+        """1 when the window's sales prove buyers drove the move (see DEMAND_PACE), else 0."""
+        if scanned[h] < SALES_COVER * (end - start) or ws < SALES_MIN:
+            return 0
+        days = range(start // 24, end // 24 + 1)
+        rows = [r for r in e.get("v") or [] if r[0] in days]
+        sold, out = sum(r[1] for r in rows), sum(r[1] + r[4] + r[5] for r in rows)
+        return int(ws >= DEMAND_PACE * sold_day * scanned[h] / 24 and ws >= gone
+                   and out > 0 and sold >= max(DEMAND_SHARE, thr or 0) * out)
+
     for shard in history.values():
         for key, entry in shard.items():
             if not key.isdigit():
@@ -287,7 +305,7 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
                         if abs(b[2] / a[2] - 1) >= 0.1:   # only moves big enough to have made a story
                             held.append(["price", int(key), h, _chg(a[2], b[2]), ws, gone])
                     else:
-                        movers[h].append([int(key), a[2], b[2], _chg(a[2], b[2]), round(sold), ws])
+                        movers[h].append([int(key), a[2], b[2], _chg(a[2], b[2]), round(sold), ws, demand(e, h, sold, thr, ws, gone)])
                         if a[1] >= MOVER_MIN and b[1] >= MOVER_MIN and abs(b[1] / a[1] - 1) >= SWING_MIN \
                                 and 1 / CLIP <= b[1] / a[1] <= CLIP:
                             swings.append([int(key), h, a[1], b[1], _chg(a[1], b[1])])
@@ -297,7 +315,8 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
                     # Listings shrinking is a story only when buyers took them; more listings need no check.
                     ok, ws, gone = sales_ok(e, h, sold, a[3], b[3]) if du < 0 else (True, 0, 0)
                     if ok:
-                        supply.append([int(key), h, a[3], b[3], int(du * b[2]), round(sold), min(a[2], b[2])])
+                        supply.append([int(key), h, a[3], b[3], int(du * b[2]), round(sold), min(a[2], b[2]),
+                                       demand(e, h, sold, thr, ws, gone) if du < 0 else 0])
                     else:
                         held.append(["supply", int(key), h, round(du / max(a[3], 1), 4), ws, gone])
 
@@ -471,6 +490,19 @@ class Phraser:
         return T[kind][t][i].format(**kw)
 
 
+def mover_kind(r: list) -> str:
+    """Headline list for a mover row: big or not, and buyer wording only when r[6] (demand) is set."""
+    up = r[3] > 0
+    kind = ("rise_big" if r[3] >= 0.5 else "rise") if up else ("fall_big" if r[3] <= -0.4 else "fall")
+    return kind + "_demand" if up and len(r) > 6 and r[6] else kind
+
+
+def supply_kind(r: list) -> str:
+    if r[3] > r[2]:
+        return "supply_up"
+    return "supply_down_demand" if len(r) > 7 and r[7] else "supply_down"
+
+
 def write_up(ed: dict, items: dict, hname: dict, say: Phraser) -> tuple[str, list[str]]:
     """Headline and summary sentences, from the numbers alone, worded by say (tone and phrasings).
     Also sets ed["dek"] (the market mood line) and ed["stories"]: up to six [kind, headline,
@@ -525,7 +557,7 @@ def write_up(ed: dict, items: dict, hname: dict, say: Phraser) -> tuple[str, lis
             continue
         told.add(r[0])
         up = r[3] > 0
-        kind = ("rise_big" if r[3] >= 0.5 else "rise") if up else ("fall_big" if r[3] <= -0.4 else "fall")
+        kind = mover_kind(r)
         stories.append((mover_score(r), "rise" if up else "fall",
                         say(kind, str(r[0]), n=nm(r[0]), p=_pct(abs(r[3]), False), h=hname[h]), r[0], h))
     best_up = max((x for x in movers if x[0][3] > 0), key=lambda x: mover_score(x[0]), default=None)
@@ -537,7 +569,7 @@ def write_up(ed: dict, items: dict, hname: dict, say: Phraser) -> tuple[str, lis
                              p=_pct(r[3]), q=_pct(r[3], False).lstrip("-")))
     for i, r in enumerate(ed["supply"][:2]):
         stories.append((supply_score(r) * (1 if i == 0 else 0.6), "supply",
-                        say("supply_up" if r[3] > r[2] else "supply_down", str(r[0]), n=nm(r[0]),
+                        say(supply_kind(r), str(r[0]), n=nm(r[0]),
                             t=_times(r[2], r[3]), h=hname[r[1]]), r[0], r[1]))
         if i == 0:
             lines.append(say("supply", t2=_tok(r[0], items), h=hname[r[1]], a=f"{r[2]:,}", b=f"{r[3]:,}",
@@ -623,11 +655,11 @@ def house_stories(ed: dict, h: int, items: dict, hname: dict, say: Phraser, supp
     out = []   # (score, kind, headline, item)
     for r in m["up"][:4] + m["down"][:4]:
         up = r[3] > 0
-        kind = ("rise_big" if r[3] >= 0.5 else "rise") if up else ("fall_big" if r[3] <= -0.4 else "fall")
+        kind = mover_kind(r)
         out.append((mover_score(r), "rise" if up else "fall",
                     say(kind, f"{h}:{r[0]}", n=nm(r[0]), p=_pct(abs(r[3]), False), h=hname[h]), r[0]))
     for r in [r for r in (supply if supply is not None else ed["supply"]) if r[1] == h][:3]:
-        out.append((supply_score(r), "supply", say("supply_up" if r[3] > r[2] else "supply_down",
+        out.append((supply_score(r), "supply", say(supply_kind(r),
                     f"{h}:{r[0]}", n=nm(r[0]), t=_times(r[2], r[3]), h=hname[h]), r[0]))
     dips = [r for r in ed["dips"]["new"] if r[1] == h]
     if len(dips) > 1:
