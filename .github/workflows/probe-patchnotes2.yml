@@ -1,0 +1,34 @@
+name: Probe Forever articles (temporary)
+on:
+  push:
+    branches: [debug/patchnotes-probe2]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: |
+          cd collector && python - <<'PY'
+          import re, collect, patchnotes as p
+          hdrs = {"User-Agent": p.BROWSER_UA, "Accept": "text/html", "Accept-Language": "en-US"}
+          seen = set()
+          for feed in [p.FEED_URL, p.FEED_URL + "?page=2", p.FEED_URL + "?page=3"]:
+              body, _ = collect.http_get(feed, hdrs, retries=1, timeout=60)
+              t = body.decode("utf-8", "replace")
+              for m in p.ARTICLE_RE.finditer(t):
+                  if m.group(1) in seen: continue
+                  seen.add(m.group(1))
+                  if "forever" not in m.group(2): continue
+                  try:
+                      b, _ = collect.http_get(p.ARTICLE_BASE + m.group(0), hdrs, retries=1, timeout=60)
+                      a = p.parse_article(b.decode("utf-8", "replace"))
+                      dates = sorted({n["d"] for n in a["notes"]})
+                      print(f"{m.group(0)} | {a['published']} | notes={len(a['notes'])} | tracked={p.is_forever_article(m.group(2))} | dates={dates[:3]}..{dates[-2:]}")
+                      for n in a["notes"][:4]: print("     ", n["cat"][:20], "|", n["text"][:110])
+                  except Exception as e:
+                      print(m.group(0), "ERR", e)
+          PY
