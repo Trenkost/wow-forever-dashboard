@@ -1118,6 +1118,7 @@ dialog#admin-dlg.ad-open { height: 94vh; }
 .detail-tabs .fk { min-height: 34px; padding: 0 16px; font-weight: 600; }
 .detail-tabs .fk .dim { font-weight: 400; margin-left: 6px; }
 .detail-craft { display: grid; gap: 10px; }
+.detail-craft[hidden] { display: none; }
 .ck-controls { padding: 8px; gap: 8px 16px; flex-wrap: wrap; align-items: center; }
 .ck-profs { color: var(--text-primary); font-weight: 500; }
 .ck-recipe + .ck-recipe { border-top: 1px solid var(--border); margin-top: 6px; }
