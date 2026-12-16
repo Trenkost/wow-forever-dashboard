@@ -7327,8 +7327,11 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 277070,,,,,,,
 277071,,,,,,,
 277072,,,,,,,
+277073,,,,,,,
 277074,,,,,,,
 277075,,,,,,,
+277076,,,,,,,
+277077,,,,,,,
 277078,,,,,,,
 277079,,,,,,,
 277483,Scroll of Frog Familiar,COMMON,Consumable,Scrolls,25,16,75
@@ -7359,16 +7362,20 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 279246,Torch of Light,EPIC,Weapon,Wands,65,60,13687
 279247,Steadfast Libram,EPIC,Armor,Libram,65,60,18929
 279248,Libram of Infusion,EPIC,Armor,Libram,65,60,18929
+279249,Totem of Urgency,EPIC,Armor,Totem,65,60,18929
 279250,Idol of Swiftness,EPIC,Armor,Idol,65,60,18929
 279251,Idol of the Ursine Twins,EPIC,Armor,Idol,65,60,18929
 279253,Outlaw's Collar,EPIC,Armor,Leather,65,60,21404
+279254,Elderwild Pants,EPIC,Armor,Leather,65,60,5252
 279255,Eternity Pauldrons,EPIC,Armor,Mail,65,60,22503
 279256,Tranquil Wristguards,EPIC,Armor,Mail,65,60,840
+279257,Mourning Handguards,EPIC,Armor,Mail,65,60,17210
 279258,Wild Leather Armor Kit,RARE,Consumable,Permanent,65,60,5000
 279259,Ironwood Blade,EPIC,Weapon,One-Handed Swords,65,60,10484
 279260,Forest Defender's Axe,EPIC,Weapon,Two-Handed Axes,65,60,5062
 279261,Greenhammer,EPIC,Weapon,One-Handed Maces,65,60,53222
 279262,Evergreen Shield,EPIC,Armor,Shield,65,60,19893
+279264,Heavy Thorium Gauntlets,EPIC,Armor,Plate,65,60,13149
 279266,Robes of Fiery Devastation,EPIC,Armor,Cloth,65,60,21117
 279269,Fel Cape,EPIC,Armor,Cloth,65,60,9999
 279270,Cloak of Earth and Sky,EPIC,Armor,Cloth,65,60,9999
@@ -7407,6 +7414,7 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 279969,Field Guide,COMMON,Consumable,Other,28,0,0
 279970,Fermenter,COMMON,Consumable,Other,28,0,0
 279972,Faction Banner,COMMON,Consumable,Other,4,0,0
+279973,Faction Banner,COMMON,Consumable,Other,4,0,0
 279974,Expert Campfire Kit,COMMON,Consumable,Other,40,0,0
 279976,Enchanted Lute,COMMON,Consumable,Other,4,0,0
 279978,Camp Tent,COMMON,Consumable,Other,4,0,0
@@ -7434,32 +7442,48 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 281018,Scroll: RARE SERVICHI RADAR,COMMON,Consumable,Scrolls,50,1,15
 281282,A Little Somethin',COMMON,Consumable,Food & Drink,47,0,20000
 281598,,,,,,,
+281599,,,,,,,
 281600,,,,,,,
 281661,,,,,,,
+281666,,,,,,,
 281750,,,,,,,
+281891,,,,,,,
 281896,,,,,,,
 281925,,,,,,,
+281926,,,,,,,
 281927,Boulderheart Band,UNCOMMON,Armor,Miscellaneous,27,22,903
 282003,,,,,,,
 282004,,,,,,,
+282005,,,,,,,
+282009,,,,,,,
 282012,,,,,,,
 282014,,,,,,,
+282019,,,,,,,
 282020,,,,,,,
+282021,,,,,,,
+282023,,,,,,,
 282026,Unyielding Battle Signet,UNCOMMON,Armor,Miscellaneous,58,53,1875
 282048,,,,,,,
+282049,,,,,,,
 282070,,,,,,,
 282071,,,,,,,
 282074,,,,,,,
 282080,Flame Seared Signet,UNCOMMON,Armor,Miscellaneous,57,52,17157
 282088,,,,,,,
 282094,,,,,,,
+282097,,,,,,,
+282550,,,,,,,
+282551,,,,,,,
 282556,,,,,,,
+282557,,,,,,,
 282568,,,,,,,
 282631,,,,,,,
 282632,,,,,,,
 282636,,,,,,,
 282642,,,,,,,
+282654,,,,,,,
 282658,,,,,,,
+282702,,,,,,,
 282703,,,,,,,
 282711,,,,,,,
 282712,,,,,,,
@@ -7480,12 +7504,15 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 283480,,,,,,,
 283545,,,,,,,
 284040,,,,,,,
+284041,,,,,,,
 284043,,,,,,,
 284046,,,,,,,
 284050,,,,,,,
 284061,,,,,,,
 284063,,,,,,,
+284065,,,,,,,
 284066,,,,,,,
+284067,,,,,,,
 284070,,,,,,,
 284104,,,,,,,
 284105,,,,,,,
@@ -7493,6 +7520,9 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 284157,,,,,,,
 284158,,,,,,,
 284161,,,,,,,
+284162,,,,,,,
+284165,,,,,,,
+284187,,,,,,,
 284192,,,,,,,
 284197,,,,,,,
 284199,,,,,,,
@@ -7502,8 +7532,11 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 284262,,,,,,,
 284266,,,,,,,
 284268,,,,,,,
+284272,,,,,,,
 284282,,,,,,,
+284283,,,,,,,
 284321,,,,,,,
+284322,,,,,,,
 284323,,,,,,,
 284361,,,,,,,
 284382,,,,,,,
@@ -7511,13 +7544,17 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 284587,,,,,,,
 284697,,,,,,,
 284699,,,,,,,
+284700,,,,,,,
+284702,,,,,,,
 284704,,,,,,,
+284707,,,,,,,
 284708,,,,,,,
 284712,,,,,,,
 284713,,,,,,,
 284717,,,,,,,
 284843,,,,,,,
 284847,,,,,,,
+284850,,,,,,,
 284859,,,,,,,
 284866,,,,,,,
 284869,Unsanctified Grenade,COMMON,Consumable,Explosives,52,0,1500
@@ -7527,11 +7564,14 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 285047,,,,,,,
 285088,,,,,,,
 285089,,,,,,,
+285093,,,,,,,
 285094,,,,,,,
 285095,,,,,,,
 285100,,,,,,,
 285101,,,,,,,
 285102,,,,,,,
+285103,,,,,,,
+285191,,,,,,,
 285192,,,,,,,
 285212,,,,,,,
 285253,,,,,,,
@@ -7540,6 +7580,7 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 285264,,,,,,,
 285268,,,,,,,
 285269,,,,,,,
+285272,,,,,,,
 285273,,,,,,,
 285274,,,,,,,
 285282,,,,,,,
@@ -7557,12 +7598,18 @@ item_id,name,quality,item_class,item_subclass,item_level,required_level,sell_pri
 286568,,,,,,,
 286569,,,,,,,
 286570,,,,,,,
+286571,,,,,,,
+286572,,,,,,,
 286597,,,,,,,
+286609,,,,,,,
 286612,,,,,,,
 286616,,,,,,,
+286618,,,,,,,
 286619,,,,,,,
 286745,,,,,,,
 286746,,,,,,,
+286748,,,,,,,
+286751,,,,,,,
 286752,,,,,,,
 286753,,,,,,,
 286754,,,,,,,
