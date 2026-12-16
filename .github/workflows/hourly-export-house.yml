@@ -36,7 +36,7 @@ jobs:
       - name: Export house ${{ inputs.house }}, pass ${{ matrix.pass }}
         env:
           PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
-        run: python collector/hourly_export.py --house ${{ inputs.house }} --out hourly-data --minutes 320
+        run: python collector/hourly_export.py --house ${{ inputs.house }} --out hourly-data/delta-dec16 --from 2026-12-12T12:00:00Z --minutes 320
 
       - name: Save to the hourly-data branch
         if: always()
@@ -47,10 +47,11 @@ jobs:
           for attempt in 1 2 3 4 5; do
             git fetch -q origin hourly-data
             git checkout -q -f -B hourly-data FETCH_HEAD
-            rm -rf "$H" && mkdir -p "$H"
-            cp -r "hourly-data/$H/." "$H/" 2>/dev/null || true
-            git add -A "$H"
-            git commit -q -m "Hourly export: house $H" || { echo "nothing new"; exit 0; }
+            D="delta-dec16/$H"
+            rm -rf "$D" && mkdir -p "$D"
+            cp -r "hourly-data/$D/." "$D/" 2>/dev/null || true
+            git add -A "$D"
+            git commit -q -m "Hourly export (Dec 12-16 top-up): house $H" || { echo "nothing new"; exit 0; }
             git push -q origin hourly-data && exit 0
             sleep $((attempt * 7))
           done

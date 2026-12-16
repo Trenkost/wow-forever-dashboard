@@ -6,6 +6,7 @@ name: Export hourly history from Forever AH (one-off)
 # since each response takes several seconds). Each house runs up to 4 passes
 # of ~5 hours, resuming where the last stopped. Results are committed to the
 # "hourly-data" branch; the dashboard's own data is not touched.
+# Dec 16 2026: a top-up run from Dec 12 12:00 UTC into delta-dec16/ for retraining the pricing engine.
 
 on:
   push:
