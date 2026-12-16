@@ -22,6 +22,7 @@ import argparse
 import base64
 import gzip
 import json
+import math
 import os
 import random
 import sys
@@ -64,8 +65,9 @@ def shard_of(key) -> int:
     return int(str(key).split(":")[0]) % SHARDS
 
 
-def item_stats(auctions: list[dict]) -> dict[int, list[int]]:
-    """Reduce raw listings to {item_id: [min, market, median, units, listings]}."""
+def item_stats(auctions: list[dict], p10: dict | None = None) -> dict[int, list[int]]:
+    """Reduce raw listings to {item_id: [min, market, median, units, listings]}.
+    With p10, also fills it with each item's 10th-percentile unit buyout (the pricing engine's price)."""
     by_item: dict[int, list[tuple[int, int]]] = {}
     for a in auctions:
         item = a.get("item") or {}
@@ -101,18 +103,30 @@ def item_stats(auctions: list[dict]) -> dict[int, list[int]]:
                 median = price
                 break
         out[item_id] = [rows[0][0], market, median, units, len(rows)]
+        if p10 is not None:
+            want = max(1, math.ceil(units * 0.10))
+            seen = 0
+            for price, qty in rows:
+                seen += qty
+                if seen >= want:
+                    p10[item_id] = price
+                    break
     return out
 
 
-def merge_history(entry: dict, hour: int, stats: list[int], keep_hours: int = HOURLY_KEEP_HOURS) -> dict:
+def merge_history(entry: dict, hour: int, stats: list[int], keep_hours: int = HOURLY_KEEP_HOURS,
+                  p10: int | None = None) -> dict:
     """Add one hourly point to an item's history for one house.
 
-    entry = {"h": [[hour, min, market, units], ...], "d": [[day, min, market, units, n], ...]}
+    entry = {"h": [[hour, min, market, units, p10], ...], "d": [[day, min, market, units, n], ...]}
+    p10 (10th-percentile unit buyout, for the pricing engine) is on hourly points from Dec 16 2026.
     Hourly points older than HOURLY_KEEP_HOURS are folded into daily rollups.
     """
     hourly = entry.setdefault("h", [])
     daily = entry.setdefault("d", [])
     point = [hour, stats[0], stats[1], stats[3]]
+    if p10:
+        point.append(p10)
     if hourly and hourly[-1][0] == hour:
         hourly[-1] = point
     elif not hourly or hourly[-1][0] < hour:
@@ -126,7 +140,7 @@ def prune_history(entry: dict, now_hour: int, keep_hours: int = HOURLY_KEEP_HOUR
     daily = entry.setdefault("d", [])
     cutoff = now_hour - keep_hours
     while hourly and hourly[0][0] <= cutoff:
-        h, mn, mkt, qty = hourly.pop(0)
+        h, mn, mkt, qty = hourly.pop(0)[:4]
         day = h // 24
         if daily and daily[-1][0] == day:
             d = daily[-1]
@@ -911,6 +925,7 @@ def main() -> int:
     suffix_names = variants.load_names(state["variants"])
     suffix_items = variants.known_items(state["variants"])
     vstats_by_house: dict[int, dict | None] = {}
+    p10s_by_house: dict[int, dict] = {}
     vladders: dict[int, dict] = {}
 
     if args.backfill:
@@ -1002,7 +1017,8 @@ def main() -> int:
                 stats_by_house[hid] = None
                 vstats_by_house[hid] = None
                 continue
-            stats = item_stats(auctions)
+            p10s = {}
+            stats = item_stats(auctions, p10s)
             fresh = last_mod != prev.get("lastModified") or not prev
             ladders_by_house[hid] = crafting.ladders(auctions)
             if args.listings_cache:
@@ -1041,6 +1057,7 @@ def main() -> int:
             print(f"House {hid} {name}: {len(auctions)} listings, {len(stats)} items, "
                   f"Last-Modified {last_mod} ({'new' if fresh else 'unchanged'})")
             stats_by_house[hid] = stats
+            p10s_by_house[hid] = p10s
             house_meta[hid] = {
                 "id": hid, "name": name, "cut": CUTS.get(name, 0.05),
                 "lastModified": last_mod, "scannedAt": now,
@@ -1050,7 +1067,7 @@ def main() -> int:
                 for item_id, s in stats.items():
                     shard = history[item_id % SHARDS]
                     entry = shard.setdefault(str(item_id), {}).setdefault(str(hid), {})
-                    merge_history(entry, hour, s)
+                    merge_history(entry, hour, s, p10=p10s_by_house.get(hid, {}).get(item_id))
         meta = {
             "region": args.region, "ruleset": args.ruleset, "updatedAt": now,
             "houses": [house_meta[h] for h, _ in houses if h in house_meta],
@@ -1365,6 +1382,18 @@ def main() -> int:
         except Exception as e:
             print(f"Vendor prices stopped: {e}", file=sys.stderr)
     write_json(out / "vendor.json", prices)
+
+    # Pricing engine (engine.py): fair price, 1- and 3-day forecasts with a range, engine buys.
+    try:
+        import engine
+        t_eng = time.monotonic()
+        eng = engine.build(history, SHARDS, houses, hour, items, prices,
+                           {h["name"]: h.get("cut", 0.05) for h in meta.get("houses", [])})
+        write_json(out / "engine.json", eng)
+        print(f"Engine: {len(eng['items'])} items, buys " + ", ".join(f"{h} {len(b)}" for h, b in eng["buys"].items())
+              + f" ({time.monotonic() - t_eng:.0f} s).")
+    except Exception as e:
+        print(f"Engine failed: {e}", file=sys.stderr)
 
     dips = None
     if spreads_by_house:
