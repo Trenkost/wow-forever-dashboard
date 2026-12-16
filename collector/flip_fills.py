@@ -90,7 +90,7 @@ def simulate(hours, low, units, sold, scanned, j0, buy, target, house, vendor, t
     return low[last] * 0.99 * (1 - CUT[house]) - buy - lost, None
 
 
-def signals(hours, low, units):
+def signals(hours, low, units, days=None):
     """Yield (strategy, j0, buy, target) for the snipe and dip signals in one item's history."""
     prev = {0.15: False, 0.25: False}
     for i, t in enumerate(hours):
@@ -110,6 +110,10 @@ def signals(hours, low, units):
     for i, t in enumerate(hours):
         by_day[t // 24].append(i)
     daily = {d: (st.mean(low[i] for i in ix), st.mean(units[i] for i in ix)) for d, ix in by_day.items() if len(ix) >= 12}
+    # Older days from the daily rollups ("d": [day, min, market, units, ...]), since hourly points
+    # aren't kept for a week everywhere.
+    for r in days or []:
+        daily.setdefault(r[0], (r[1], r[3]))
     for d in sorted(daily):
         before = [daily[x][0] for x in range(d - 7, d) if x in daily]
         if len(before) < 4:
@@ -147,7 +151,7 @@ def run(history_shards, meta, items, vendor):
                 units = [r[3] for r in rows]
                 sold = {r[0]: r[1] for r in e.get("s") or []}
                 per_day = sum(sold.values()) / max(1, len(scanned)) * 24
-                for strat, j0, buy, target in signals(hours, low, units):
+                for strat, j0, buy, target in signals(hours, low, units, e.get("d")):
                     if hours[j0] < first_sales:
                         continue
                     key = (HOUSES[house], strat, band(per_day))
