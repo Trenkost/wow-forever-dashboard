@@ -17,7 +17,7 @@ out = engine.build(hist, 1, [(114,'Horde'),(111,'Alliance'),(117,'Blackwater')],
 print('build secs', round(time.time()-t,1), 'items', len(out['items']), 'buys', {k: len(v) for k,v in out['buys'].items()})
 HT = pd.read_pickle('/home/user/engine/hourly_test.pkl'); HT = HT[HT.t == T0]
 feats = out['features']
-m24 = lgb.Booster(model_file='/home/user/engine/final_p_24.txt')
+m24 = lgb.Booster(model_file='/home/user/engine/final_p_72.txt')
 HT = HT.assign(p24=m24.predict(HT[feats]))
 diffs = []
 for r in HT.itertuples():

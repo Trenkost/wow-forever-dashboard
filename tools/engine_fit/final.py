@@ -35,7 +35,7 @@ if MODE == 'final':
         mt = {'None': 0, 'Zero': 1, 'NaN': 2}[node['missing_type']]
         out[k] = [node['split_feature'], round(node['threshold'], 6), l, r, 1 if node['default_left'] else 0, mt, round(node['internal_value'], 6)]
         return k
-    exp = {'features': FEATS, 'trained': 'Forever AH hourly snapshots, Nov 13 - Dec 12 2026', 'models': {}}
+    exp = {'features': FEATS, 'trained': 'Forever AH hourly snapshots, Nov 13 - Dec 16 2026', 'models': {}}
     for name, m in models.items():
         dm = m.dump_model()
         trees = []
