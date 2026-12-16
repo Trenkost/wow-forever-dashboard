@@ -22,7 +22,8 @@ crafting.json (computed every run):
   sell  = copper received for one craft's products after the house cut
   make  = suggested crafts: up to one day of this house's sales of the product,
           fewer if buying more reagents walks up the order book until a craft stops paying
-  flags = bit 1: a reagent has no price; bit 2: product not listed right now;
+  flags = bit 1: a reagent has no price; bit 2: product not listed right now; bit 8: product priced at the
+          pricing engine's fair price (else 1c under the lowest listing);
           bit 4: no sales data yet
 """
 
@@ -244,7 +245,7 @@ def reagent_cost(item: int, units: int, ladder, vendor: dict) -> int | None:
 
 
 def calc_recipe(rec: list, book_ladders: dict, vendor: dict, cut: float, sold_per_day: float | None,
-                bop: bool) -> list | None:
+                bop: bool, fair: int | None = None) -> list | None:
     name, prof, product, makes, reagents = rec
     if product is None or bop or not reagents:
         return None
@@ -260,6 +261,11 @@ def calc_recipe(rec: list, book_ladders: dict, vendor: dict, cut: float, sold_pe
     if not plad:
         flags |= 2
         sale_unit = None
+    elif fair:
+        # The pricing engine's fair price: where the product settles over the next day (engine.py). Listing
+        # there sold in about 12 hours in its backtest; the lowest listing can be a lone dip or a spike.
+        sale_unit = fair
+        flags |= 8
     else:
         sale_unit = max(plad[0][0] - 1, 1)   # undercut the lowest listing by 1 copper
     if sold_per_day is None:
@@ -299,7 +305,9 @@ def calc_recipe(rec: list, book_ladders: dict, vendor: dict, cut: float, sold_pe
     return [cost1, sell1, profit1, None if sold_per_day is None else round(sold_per_day, 1), make, make_profit, flags]
 
 
-def build(book: dict, ladders_by_house: dict, sold_by_house: dict, cuts: dict, house_ids: list[int], hour: int) -> dict:
+def build(book: dict, ladders_by_house: dict, sold_by_house: dict, cuts: dict, house_ids: list[int], hour: int,
+          fair: dict | None = None) -> dict:
+    """fair: {house: {item: engine fair price}} (engine.fair_prices); products sell there when given."""
     recipes = {rid: r for rid, r in book.get("recipes", {}).items() if r[2] is not None}
     products = book.get("products", {})
     vendor = {int(i): p[1] for i, p in products.items() if int(i) in VENDOR_REAGENTS and p[1]}
@@ -314,7 +322,7 @@ def build(book: dict, ladders_by_house: dict, sold_by_house: dict, cuts: dict, h
         for rid, rec in recipes.items():
             bop = (products.get(str(rec[2])) or [""])[0] == "ON_ACQUIRE"
             spd = None if sold is None else sold.get(rec[2], 0.0)
-            row = calc_recipe(rec, lad, vendor, cuts.get(hid, 0.05), spd, bop)
+            row = calc_recipe(rec, lad, vendor, cuts.get(hid, 0.05), spd, bop, ((fair or {}).get(hid) or {}).get(rec[2]))
             if row:
                 out[rid] = row
         calc[str(hid)] = out

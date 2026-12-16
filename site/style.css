@@ -1155,6 +1155,10 @@ dialog#admin-dlg.ad-open { height: 94vh; }
 #admin-dlg.ad-open .admin-body { height: auto; }
 #admin-dlg.ad-open .ad-frame { flex: none; height: 72vh; }
 
+/* Pricing engine (F3 Engine buys, item window panel) */
+.engine-buys { margin: 8px 0 18px; }
+.engine-grid td.why { white-space: normal; min-width: 220px; font-size: 12px; }
+.engine-grid td.why .good, .engine-grid td.why .bad { white-space: nowrap; }
 /* F5 Crafting: Crafting for Profit / Best Use switch, and the Best Use view (bestuse.js) */
 .craft-mode { padding: 8px 8px 10px; border-bottom: 1px solid var(--border); }
 .craft-mode .fk { min-height: 34px; padding: 0 16px; font-weight: 600; }

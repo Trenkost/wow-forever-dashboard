@@ -8,7 +8,7 @@ const HOUSE_STYLE = {
 };
 const state = {
   meta: null, latest: null, items: {}, houses: [], rows: [],
-  sort: { key: "units", dir: -1 }, metric: 1, shown: 100,
+  sort: { key: "units", dir: -1 }, metric: +(localStorage.getItem("metric") ?? 10), shown: 100,
   shards: {}, watch: new Set(JSON.parse(localStorage.getItem("watch") || "[]")),
   chartHidden: new Set(JSON.parse(localStorage.getItem("chartHidden") || "[]")), // house ids (as strings) and "classic"
   // Houses each tab (F2-F7) shows, by view name: house ids. Missing = all houses of the region and ruleset.
@@ -75,6 +75,8 @@ function applyCore(d) {
     };
   });
   state.rowsAll.push(...variantRows(tIdx));
+  state.engineRows = null;
+  injectFair();
   finishRows(state.rowsAll);
 }
 // The two files that load after the tables (they are large): refetched on every live update too.
@@ -97,6 +99,12 @@ function loadLate() {
     .catch(() => { state.news = state.news || { missing: true }; renderNews(); });
   // How long faction gaps last (collector/gap_history.py): a few MB, so it loads after the tables.
   getJSON("data/refs.json").then(rf => { state.refs = rf; renderGaps(); }).catch(() => { state.refs = { items: {}, houses: [] }; renderGaps(); });
+  // Pricing engine (collector/engine.py): fair price, forecasts and engine buys. F3 and the item window.
+  getJSON("data/engine.json").then(en => {
+    state.engine = en;
+    renderGaps();  // F4's engine check; it also redraws F3 (grades, engine buys)
+    onEngine();
+  }).catch(() => { state.engine = { missing: true }; renderEngineBuys(); });
   getJSON("data/gap_history.json").then(gh => {
     state.gapHist = gh; renderGaps();
     if (state.detailId != null) renderGapHist(state.detailId);
@@ -290,6 +298,11 @@ function renderNews() {
   const dipRow = r => `<tr><td>${nwItem(r[0])}</td><td>${nwHouseName(r[1])}</td><td class="num">${money(r[2])}</td><td class="num">${money(r[3])}</td><td class="num">${nwPct(r[4])}</td><td class="num hide-sm">${r[5].toLocaleString()}</td><td class="num hide-sm">${Math.round(r[6]).toLocaleString()}</td></tr>`;
   const dipHead = `<th>Item</th><th>House</th><th class="num">Cheapest</th><th class="num" title="Median daily low, last 7 days">Usual</th><th class="num">Off</th><th class="num hide-sm" title="Units listed under the dip line">Units</th><th class="num hide-sm">Sold / day</th>`;
   const d = ed.dips || {};
+  // Pricing engine outlook (bulletin.py outlook): biggest expected 3-day moves among items selling 20+ a day.
+  const olRows = list => (list || []).map(r => `<tr><td>${nwItem(r[0])}</td><td class="num">${money(r[2])} → ${money(r[3])}</td><td class="num">${nwPct(r[1])}</td><td class="num hide-sm">${Math.round(r[4]).toLocaleString()}</td></tr>`);
+  const olHead = `<th>Item</th><th class="num" title="Engine fair price now (next day) → expected in 3 days">Fair → 3 days</th><th class="num">Expected</th><th class="num hide-sm" title="Units sold a day, last 7 days">Sold / day</th>`;
+  const outlook = Object.entries(ed.outlook || {}).filter(([hid]) => nwShown(+hid)).map(([hid, o]) =>
+    `<div class="nw-pair">${table(`<span title="${esc(ENGINE_TIP)}">${nwHouseName(+hid)} · engine sees rising</span>`, olHead, olRows(o.up), "No 5%+ rises expected.")}${table(`${nwHouseName(+hid)} · engine sees falling`, olHead, olRows(o.down), "No 5%+ falls expected.")}</div>`).join("");
   const secName = s => esc(s.sub && s.sub !== s.cls ? `${s.sub} (${s.cls})` : s.sub || s.cls);
   const secList = (list, empty) => list?.length ? `<ul class="nw-list">${list.map(s => `<li>${secName(s)} ${nwPct(s.chg)} <span class="dim">${s.n} items</span></li>`).join("")}</ul>` : `<p class="note">${empty}</p>`;
   const hot = (ed.hotfix || []).map(n => `<li><b>${esc(pnDate(n.d))}</b> ${esc(n.text)}<div class="pn-meta">${n.items.map(i => nwHotItem(i, n.d)).join(" · ")}</div></li>`).join("");
@@ -306,6 +319,7 @@ function renderNews() {
       ${table("Supply shifts", `<th>Item</th><th>House</th><th class="num">Units listed</th><th class="num">Change</th><th class="num" title="Change in units × market value">Gold</th>`, supply, "No big changes in listings.")}</div>
     <div class="nw-pair">${table(`New dips <span class="dim">${d.n_new || 0}</span>`, dipHead, (d.new || []).filter(r => nwShown(r[1])).map(dipRow), "No new dips in this window.")}
       ${table(`Dips still open <span class="dim">${d.n_open || 0}</span>`, dipHead, (d.open || []).filter(r => nwShown(r[1])).map(dipRow), "No older dips open.")}</div>
+    ${outlook}
     ${hot ? `<div class="nw-block"><h3 class="nw-h">Hotfix watch</h3><ul class="pn-list">${hot}</ul></div>` : ""}`;
 }
 // The next scheduled edition, in the reader's own time zone.
@@ -332,7 +346,7 @@ document.getElementById("nw-pick")?.addEventListener("change", e => {
 // and one per house (that house's lead story, its other stories, and its numbers). Charts: each
 // story's item over 48 hours (market value solid, lowest buyout dashed) and a market index per house
 // (bulletin.json "index": gold-weighted market value of liquid items over the last 24 hours).
-const SPLASH_KINDS = { rise: "Movers", fall: "Movers", supply: "Supply", expire: "Expiries", dips: "Bargains", sector: "Sectors", hotfix: "Hotfixes", gap: "Cross-house" };
+const SPLASH_KINDS = { outlook: "Outlook", rise: "Movers", fall: "Movers", supply: "Supply", expire: "Expiries", dips: "Bargains", sector: "Sectors", hotfix: "Hotfixes", gap: "Cross-house" };
 // A line chart of [[x, y], ...] series as SVG. series: [{pts, cls, area}]; w/h in px.
 function splashChart(series, w, h, { pad = 2, axis = false, mark = null, bars = null } = {}) {
   const all = series.flatMap(s => s.pts).filter(p => p[1] != null);
@@ -908,6 +922,12 @@ const live = {
       const prevSnap = this.key(state.meta), old = new Map(state.rowsAll.map(r => [String(r.id), r.per]));
       const oldHouses = state.allHouses.map(h => h.id).join();
       applyCore(await fetchCore());
+      getJSON("data/engine.json").then(en => {  // the engine reruns with each hourly update
+        if (en.hour === state.engine?.hour) return;
+        state.engine = en;
+        renderGaps();
+        onEngine();
+      }).catch(() => {});
       // Which prices moved, per item and house: +1 up, -1 down (in the Price setting shown).
       const changes = new Map();
       let up = 0, down = 0;
@@ -1336,7 +1356,7 @@ function renderMovers() {
 const PRICE_COLS = 5;
 // What "market value" means, for every hover note that explains it. It is not the cheapest listing.
 const MV_NOTE = "Market value is not the cheapest listing. It blends what buyers paid with what is listed now. Listing part: the average price of the cheapest 15% of units listed in this house in the latest hourly scan. Sales part: the average price per unit sold. For items with 20+ sales in 7 days, recent days count more (a day's sales count half as much 24 hours later), so it follows price moves within the day. Slower items average every day of sales we keep, so one odd sale doesn't set the price. Weight on sales = units sold ÷ (units sold + 20): under 3 sales means listings only, 20 sold in a week means half and half, 180 sold means 90% sales. For items with 20+ sales whose sell-through is under 50% (most listings expire or get pulled), sales count for more, down to units sold ÷ (units sold + 5) at 12.5% sell-through. It never goes above the listing part: buyers take the cheapest listings first, so once the price falls, last week's higher sales no longer count. The sale price is this house's own (our snapshots, or WoWAuctions for tracked items early on); an outside price more than 3x from the listings is ignored. The 7-day sale average shown is the plain average. Lowest buyout: the cheapest single unit listed now.";
-const METRIC_NAMES = ["Lowest buyout", "Market value", "Median"];
+const METRIC_NAMES = { 0: "Lowest buyout", 1: "Market value", 2: "Median", 10: "Fair price" };
 const hg = (h, first, cls = "num") => `class="${cls} hg${first ? " hg0" : ""}" style="--hc:${HOUSE_STYLE[h.name]?.color || "var(--accent)"}"`;
 const velText = v => v >= 100 ? Math.round(v).toLocaleString() : v >= 1 ? v.toFixed(1) : v > 0 ? v.toFixed(2) : "0";
 function soldPerDay(r, h) { return (r.base ? null : liqOf(r, h)?.[0]) ?? null; }
@@ -1347,7 +1367,7 @@ function priceHeader(sort = state.sort) {
   HSORT = sort;
   const vt = h => ` title="Units sold in ${esc(h.name)}, average over the last 7 days"`;
   const cols = priceHouses().map(h =>
-    `<th ${hg(h, 1)} data-sort="p${h.idx}"${ariaSort(`p${h.idx}`)} title="${esc(houseTitle(h) + "\n\n" + (state.metric === 1 ? MV_NOTE : METRIC_NAMES[state.metric] + " per unit."))}">${swatch(h)}${esc(h.name)}${sortMark(`p${h.idx}`)}<span class="th-sub">${esc(METRIC_NAMES[state.metric])}${state.metric === 1 ? " · low under it" : ""}</span></th><th ${hg(h)} data-sort="c${h.idx}"${ariaSort(`c${h.idx}`)} title="Change in the last 24 hours">24h <span class="delta">Δ</span>${sortMark(`c${h.idx}`)}</th><th ${hg(h)} data-sort="q${h.idx}"${ariaSort(`q${h.idx}`)}>Qty${sortMark(`q${h.idx}`)}</th><th ${hg(h)} data-sort="v${h.idx}"${ariaSort(`v${h.idx}`)}${vt(h)}>Sold/h${sortMark(`v${h.idx}`)}</th><th ${hg(h)} data-sort="d${h.idx}"${ariaSort(`d${h.idx}`)}${vt(h)}>Sold/day${sortMark(`d${h.idx}`)}</th>`).join("");
+    `<th ${hg(h, 1)} data-sort="p${h.idx}"${ariaSort(`p${h.idx}`)} title="${esc(houseTitle(h) + "\n\n" + (state.metric === 1 ? MV_NOTE : state.metric === FAIR ? ENGINE_TIP : METRIC_NAMES[state.metric] + " per unit."))}">${swatch(h)}${esc(h.name)}${sortMark(`p${h.idx}`)}<span class="th-sub">${esc(METRIC_NAMES[state.metric])}${state.metric !== 0 ? " · low under it" : ""}</span></th><th ${hg(h)} data-sort="c${h.idx}"${ariaSort(`c${h.idx}`)} title="Change in the last 24 hours">24h <span class="delta">Δ</span>${sortMark(`c${h.idx}`)}</th><th ${hg(h)} data-sort="q${h.idx}"${ariaSort(`q${h.idx}`)}>Qty${sortMark(`q${h.idx}`)}</th><th ${hg(h)} data-sort="v${h.idx}"${ariaSort(`v${h.idx}`)}${vt(h)}>Sold/h${sortMark(`v${h.idx}`)}</th><th ${hg(h)} data-sort="d${h.idx}"${ariaSort(`d${h.idx}`)}${vt(h)}>Sold/day${sortMark(`d${h.idx}`)}</th>`).join("");
   return `<tr><th></th><th data-sort="name"${ariaSort("name")}>Item${sortMark("name")}</th>${cols}<th class="hide-sm">7d</th></tr>`;
 }
 const priceTitle = p => `Market value ${moneyText(p[1])} · lowest buyout ${moneyText(p[0])} · median ${moneyText(p[2])}`;
@@ -1548,7 +1568,7 @@ function renderWatch() {
   const table = document.getElementById("watch-table");
   const rows = state.rows.filter(r => state.watch.has(r.id)).sort((a, b) => a.name.localeCompare(b.name));
   document.getElementById("watch-count").textContent = rows.length ? String(rows.length) : "";
-  table.tHead.innerHTML = `<tr><th></th><th>Item</th><th class="num" title="${esc(state.metric === 1 ? MV_NOTE : METRIC_NAMES[state.metric] + " per unit")}">${esc(METRIC_NAMES[state.metric])}</th><th class="num" title="Change in the last 24 hours, in that house">24h <span class="delta">Δ</span></th></tr>`;
+  table.tHead.innerHTML = `<tr><th></th><th>Item</th><th class="num" title="${esc(state.metric === 1 ? MV_NOTE : state.metric === FAIR ? ENGINE_TIP : METRIC_NAMES[state.metric] + " per unit")}">${esc(METRIC_NAMES[state.metric])}</th><th class="num" title="Change in the last 24 hours, in that house">24h <span class="delta">Δ</span></th></tr>`;
   table.tBodies[0].innerHTML = rows.map(r => {
     const hs = priceHouses().filter(h => r.per[h.idx]);
     const h = hs.sort((a, b) => r.per[a.idx][state.metric] - r.per[b.idx][state.metric])[0];
@@ -1986,6 +2006,18 @@ const GAP_BT = {
   "Blackwater>Horde":    { lone: [92, 28], book: [78, 21], spike: [45, -7], steady: [92, 17], all: [70, 16] },
   "Blackwater>Alliance": { lone: [93, 29], book: [78, 20], spike: [46, -6], steady: [89, 16], all: [70, 16] },
 };
+// Engine check on a faction gap: the engine's fair price in the sell house, after its cut and one deposit, against
+// the buy price. Backtest Dec 1 - 12 (new gaps, non-gear, strict sold test): engine agreed 82-88% won, +0.12 to +0.19g
+// a unit on every route; disagreed 40-70% won and lost money on every route (BW -> faction 40%, -0.20g).
+function gapEngine(g) {
+  const base = baseOf(g.r.id), rec = engineRec(base, g.s.id);
+  if (!rec || GEAR_CLS.has(g.r.cls)) return g;
+  const dep = depositRate(g.s) * (state.vendor?.[String(base)] || 0);
+  g.engFair = rec[0];
+  g.engNet = (rec[0] * (1 - g.s.cut) - dep - g.buy) / g.buy;
+  g.engAgree = g.engNet >= ENGINE_MIN;
+  return g;
+}
 function gapWhy(g) {
   const ref = state.refs?.items?.[String(g.r.id)], hs = state.refs?.houses || [];
   const rb = ref?.[hs.indexOf(g.b.id)], rs = ref?.[hs.indexOf(g.s.id)];
@@ -2034,21 +2066,24 @@ function renderGaps() {
   fEl("g-active").textContent = filt.n ? `· ${filt.n} active` : "";
   const hideSpikes = document.getElementById("gap-spikes").checked;
   localStorage.setItem("gapHideSpikes", hideSpikes ? "1" : "0");
+  const onlyEngine = document.getElementById("gap-engine").checked;
+  localStorage.setItem("gapEngine", onlyEngine ? "1" : "0");
   buyWindow(document.getElementById("gap-window"), "gap");
-  const out = computeGaps(route, minQty, buy, sell, filt).map(gapWhy).filter(g => (!hideThin || !g.illiquid) && (!hideSpikes || !g.badSpike)).sort(byCol || SORTS[sortBy] || SORTS.day);
+  const out = computeGaps(route, minQty, buy, sell, filt).map(gapWhy).map(gapEngine)
+    .filter(g => (!hideThin || !g.illiquid) && (!hideSpikes || !g.badSpike) && (!onlyEngine || g.engAgree !== false)).sort(byCol || SORTS[sortBy] || SORTS.day);
   gapHeads();
   fEl("gap-hist-note").textContent = gapHistNote();
   document.querySelector("#gap-table tbody").innerHTML = out.slice(0, 200).map(g => `
     <tr data-id="${g.r.id}"${g.illiquid || g.badSpike ? ` class="illiquid"` : ""}><td>${itemCell(g.r)}</td>
       <td>${swatch(g.b)}${esc(g.b.name)}</td><td class="num">${money(g.buy)}</td>
-      <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="num">${money(g.sell)}</td>${gapWhyCells(g)}${buyCells(g)}
+      <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="num">${money(g.sell)}${engineTag(g)}</td>${gapWhyCells(g)}${buyCells(g)}
       <td class="num ${g.perDay > 0 ? "good" : "dim"}" title="${esc(`${money(g.profit).replace(/<[^>]+>/g, "")} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day × ${g.through == null ? "?" : Math.round(g.through * 100) + "%"} sell-through`)}">${g.perDay > 0 ? money(Math.round(g.perDay)) : "–"}${illiquidTag(g)}</td>
       <td class="num">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${liqCells(g)}${gapHistCells(g)}
       <td class="tr-act">${logBtn({ type: "buy", item: g.r.id, house: g.b.id, qty: g.qty || 1, price: g.qty ? Math.round(g.cost / g.qty) : g.buy, strat: "gap",
         note: `Sell in ${g.s.name} at ${moneyText(Math.round(g.sell / (1 - g.s.cut)))}` })}</td></tr>`).join("") ||
     `<tr><td colspan="20" class="dim">${routeHouses(route).length < 2 || !routeHouses(route).some(h => h.name === "Blackwater") ? "Every route goes through Blackwater: turn Blackwater on in Houses above, with Horde or Alliance." : "No profitable gaps right now with these filters."}</td></tr>`;
   // Side panel: most expected profit a day on the Horde route, liquid routes first.
-  const side = computeGaps("horde", 5).map(gapWhy).filter(g => !g.badSpike).sort((x, y) => x.illiquid - y.illiquid || y.perDay - x.perDay).slice(0, 8);
+  const side = computeGaps("horde", 5).map(gapWhy).map(gapEngine).filter(g => !g.badSpike && g.engAgree !== false).sort((x, y) => x.illiquid - y.illiquid || y.perDay - x.perDay).slice(0, 8);
   document.getElementById("side-gaps").innerHTML = side.map(g =>
     `<div class="mini" data-open="${g.r.id}"><span class="name q-${esc(g.r.quality)}">${esc(g.r.name)}</span>
       <span class="val"><span class="dim">${esc(g.b.name[0])}→${esc(g.s.name[0])}</span> ${g.perDay > 0 ? `+${money(Math.round(g.perDay))}<span class="dim">/day</span>` : `+${money(g.profit)} <span class="dim">each</span>`} <span class="${g.illiquid ? "dim" : "good"}" title="${esc(g.illiquid ? illiquidWhy(g) : "Sell-through at the sell house")}">${g.through == null ? "?" : Math.round(g.through * 100) + "%"}${g.illiquid ? " ⚠" : ""}</span></span></div>`).join("") ||
@@ -2176,6 +2211,34 @@ function flipSignal(g) {
   if (g.kind === "snipe") return !g.lone ? "book" : g.deep ? "deep" : "lone";
   return !g.first ? "dip2" : DIP_RULE_CLS.has(g.r.cls) && g.usual < 10000 ? "dip1" : "dip1x";
 }
+// Engine check on a flip (collector/engine.py): does selling at the engine's fair price clear 5%+ after the cut
+// and one deposit, at this flip's buy price? Backtest, Dec 1 - 12 (days the engine never saw, strict sold test):
+// Horde/Alliance lone snipes the engine agreed with won 94-96%, ones it didn't 65% with a losing average; book dips
+// 89-90% vs 46-51%; daily dips 85-90% vs 50-53%. Blackwater: agreed 83-92%, didn't 37-73% (losing on average).
+// So agreement lifts the certainty score to at least ENGINE_AGREE and disagreement caps it at ENGINE_DISAGREE.
+const ENGINE_AGREE = { lone: 90, deep: 90, book: 85, dip1: 82, dip1x: 82, dip2: 82 };
+const ENGINE_DISAGREE = { lone: 50, deep: 50, book: 40, dip1: 40, dip1x: 40, dip2: 40 };
+const ENGINE_BW = { agree: 75, disagree: 40 };
+const ENGINE_MIN = 0.05;
+function engineCheck(g) {
+  if (g.kind === "bid" || g.gear) return;
+  const base = baseOf(g.r.id), rec = engineRec(base, g.s.id);
+  if (!rec) return;
+  const dep = depositRate(g.s) * (state.vendor?.[String(base)] || 0);
+  g.engFair = rec[0];
+  g.engNet = (rec[0] * (1 - g.s.cut) - dep - g.buy) / g.buy;
+  g.engAgree = g.engNet >= ENGINE_MIN;
+  if (g.score == null || !(g.sig in ENGINE_AGREE)) return;
+  g.scoreOld = g.score;
+  const bw = g.s.cut >= 0.1;
+  g.score = g.engAgree ? Math.max(g.score, bw ? ENGINE_BW.agree : ENGINE_AGREE[g.sig])
+    : Math.min(g.score, bw ? ENGINE_BW.disagree : ENGINE_DISAGREE[g.sig]);
+}
+function engineTag(g) {
+  if (g.engNet == null) return "";
+  const tip = `Engine fair price ${moneyText(g.engFair)}: selling there makes ${Math.round(g.engNet * 100)}% on this buy after the cut and one deposit. ${g.engAgree ? "The engine agrees" : "The engine disagrees"} (5%+ needed).${g.scoreOld != null ? ` Certainty ${Math.round(g.scoreOld)} before the engine check, ${Math.round(g.score)} after.` : ""}`;
+  return ` <span class="call ${g.engAgree ? "good" : "bad"}" title="${esc(tip)}">${g.engAgree ? "✓" : "✗"} engine</span>`;
+}
 function flipGrade(g) {
   if (g.score == null) return "U";
   return GRADE_STEPS.find(([, min]) => g.score >= min)[0];
@@ -2225,7 +2288,7 @@ function computeSpreads(houses) {
       g.weekChg = wk;
       g.loses = g.profit <= 0;
       g.illiquid = !c || g.through == null || g.through < minThrough || c[0] < g.minDay || g.loses || g.spiking;
-      g.sig = flipSignal(g); Object.assign(g, flipCertainty(g)); g.grade = flipGrade(g);
+      g.sig = flipSignal(g); Object.assign(g, flipCertainty(g)); engineCheck(g); g.grade = flipGrade(g);
       out.push(g);
     };
     for (const [key, units, cost, relist, profit, listings, comm] of d.under || [])
@@ -2294,6 +2357,7 @@ function fillSpreadHouse() {
 }
 const SPREAD_SIGNALS = { all: () => true, snipe: g => g.kind === "snipe", dip1: g => g.kind === "dip" && g.first, dip: g => g.kind === "dip" && !g.first, under: g => g.kind === "under", bid: g => g.kind === "bid" };
 function renderSpreads() {
+  renderEngineBuys();
   const side = document.getElementById("side-flips");
   buyWindow(document.getElementById("flip-window"), "flip");
   if (!state.spreads?.items) {
@@ -2325,7 +2389,7 @@ function renderSpreads() {
     .filter(g => (SPREAD_SIGNALS[kind] || SPREAD_SIGNALS.all)(g) && okGrade(g) && (!hideThin || !g.illiquid)).sort(order);
   document.querySelector("#spread-table tbody").innerHTML = rows.slice(0, 200).map(g => `
     <tr data-id="${g.r.id}"${g.illiquid ? ` class="illiquid"` : ""}><td><span class="item-graded">${gradeBadge(g)}${itemCell(g.r)}</span></td>
-      <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="sig">${spreadKind(g)}</td>${btCell(g)}
+      <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="sig">${spreadKind(g)}${engineTag(g)}</td>${btCell(g)}
       <td class="num">${money(g.buy)}</td><td class="num" title="${esc(`${moneyText(g.net)} after the ${Math.round(g.s.cut * 100)}% cut`)}">${money(g.sell)}</td>${listCell(g)}
       <td class="num ${g.perDay > 0 ? "good" : "dim"}" title="${esc(g.dep != null ? `${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day` : `${moneyText(g.profit)} × ${num1(g.unitsDay).replace(/<[^>]+>/g, "")} a day × ${g.through == null ? "?" : Math.round(g.through * 100) + "%"} sell-through (no vendor price yet, so no deposits)`)}">${g.perDay > 0 ? money(Math.round(g.perDay)) : "–"}${g.illiquid ? ` <span class="call bad" title="${esc(spreadWhy(g))}">${g.loses ? "Deposits" : g.spiking ? "Spiking" : "Illiquid"}</span>` : ""}</td>
       <td class="num" title="${esc(`${moneyText(g.gross)} before deposits`)}">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${recentCells(g)}
@@ -2334,6 +2398,96 @@ function renderSpreads() {
       <td class="tr-act">${logBtn({ type: "buy", item: g.r.id, house: g.s.id, qty: 1, price: g.buy, strat: "flip", note: `${SIG_NAME[g.sig]} (grade ${g.grade}): relist at ${moneyText(g.sell)}${g.ct ? `, list ${listText(g)}` : ""}` })}</td></tr>`).join("") ||
     `<tr><td colspan="16" class="dim">No flips with these filters right now.${grade !== "all" ? " Lone snipes turn up most often 10 PM – 2 AM Central." : ""}</td></tr>`;
 }
+// ---------- pricing engine (collector/engine.py) ----------
+// engine.json: per item and house [fair, lo24, hi24, f72, lo72, hi72, r72, why72 ([[input index, effect]])] and per house
+// buys [item, low, fair, lo24, net, grade, leavePerDay]. Prices are where the item settles: the median of the
+// 10th-percentile buyout over the day ending 1 or 3 days from now. The range holds about 6 outcomes in 10.
+const ENGINE_TIP = "The pricing engine weighs every signal the dashboard tracks (how far the price sits from its 24-hour and 7-day typical level, momentum, RSI, Bollinger bands, supply against its norm, units leaving per day, volatility, the price in the other houses, the item type's own move, vendor price, quality, item level, hour of day and time since weekly reset) with weights learned from 29 days of hourly prices. Fair price: where the price settles over the next day. In a test on Dec 1 – 12, days it never saw, its forecasts tracked what happened far better than any single indicator (rank correlation 0.62 against 0.46), and when it called a 10%+ rise over 3 days it was right 78% of the time. The range holds about 6 outcomes in 10.";
+const ENGINE_BUY_TIP = "Engine buys: the lowest buyout is low enough that selling at the engine's fair price clears 10%+ profit after the AH cut and one 24-hour deposit. Non-gear, 20+ units listed, 20+ units leaving the book a day, 1s or more. Backtest on Dec 1 – 12 (days the engine never saw, strict sold test, 1 unit each): Horde 6,116 trades, 89% won, median +18%, 664g in total; Alliance 90% won, 661g; Blackwater 89% won, 104g. The best old rule (lone snipe 25%) made 72g in Horde. Grade A: even the low end of the engine's range clears a profit (91–93% won). Real fills will be worse: the test can't see other buyers.";
+// Price setting "Fair price": the engine's fair price at index FAIR of each house's price array (market value where
+// the engine has no forecast: suffix variants, items new this hour).
+const FAIR = 10;
+function injectFair() {
+  for (const r of state.rowsAll || []) {
+    const id = baseOf(r.id), fair = !isVariant(r.id) && state.engine?.items?.[String(id)];
+    r.per.forEach((p, i) => { if (p) p[FAIR] = (fair && fair[String(state.allHouses[i]?.id)]?.[0]) || p[1]; });
+  }
+}
+// Everything else that reads the engine redraws here when engine.json arrives or changes.
+function onEngine() {
+  injectFair();
+  if (state.view === "craft") renderCraft();
+  if (state.detailId != null) renderEnginePanel(state.detailId);
+  if (state.view === "prices") renderPrices();
+  state.buyCheck && refreshBuyCheck();
+}
+function engineRec(id, hid) { return state.engine?.items?.[String(id)]?.[String(hid)] || null; }
+function engineWhy(list) {
+  const L = state.engine?.labels || [];
+  return (list || []).map(([f, c]) => `<span class="${c > 0 ? "good" : "bad"}" title="${esc(`Moves the 3-day forecast ${pctTxt(c)}`)}">${c > 0 ? "▲" : "▼"} ${esc(L[f] ?? f)}</span>`).join(" · ");
+}
+function pctTxt(r) { const p = Math.expm1(r) * 100; return `${p >= 0 ? "+" : ""}${p.toFixed(Math.abs(p) < 10 ? 1 : 0)}%`; }
+function renderEnginePanel(id) {
+  const el = document.getElementById("engine-detail");
+  if (!el || state.detailId !== id) return;
+  const hs = state.houses.map(h => [h, engineRec(id, h.id)]).filter(([, rec]) => rec);
+  if (!hs.length) { el.hidden = true; return; }
+  const vend = state.vendor?.[String(baseOf(id))] || 0;
+  el.hidden = false;
+  el.innerHTML = `<h3 class="panel-head" title="${esc(ENGINE_TIP)}">Pricing engine <span>fair price and forecast · ⓘ</span></h3>
+    <div class="scroll"><table class="grid engine-grid"><thead><tr><th>House</th>
+      <th class="num" title="Where the price settles over the next day (median 10th-percentile buyout)">Fair price</th><th class="num" title="About 6 in 10 next-day outcomes fell inside this range in testing">Next-day range</th>
+      <th class="num" title="Where the engine expects the price to settle 3 days out, and the change from the fair price">In 3 days</th><th class="num">3-day range</th>
+      <th class="num" title="Highest buy price that still clears 10% profit selling at the fair price, after the cut and one 24-hour deposit">Buy under</th>
+      <th title="The inputs that moved this forecast most (▲ pushed it up, ▼ down)">Why (3 days)</th></tr></thead><tbody>
+      ${hs.map(([h, rec]) => {
+        const under = Math.floor((rec[0] * (1 - h.cut) - depositRate(h) * vend) / 1.10);
+        return `<tr><td>${swatch(h)}${esc(h.name)}</td><td class="num">${money(rec[0])}</td><td class="num dim">${money(rec[1])} – ${money(rec[2])}</td>
+          <td class="num ${rec[3] > rec[0] * 1.02 ? "good" : rec[3] < rec[0] * 0.98 ? "bad" : ""}">${money(rec[3])} <span class="dim">${pctTxt(Math.log(rec[3] / rec[0]))}</span></td><td class="num dim">${money(rec[4])} – ${money(rec[5])}</td>
+          <td class="num">${under > 0 ? money(under) : "–"}</td><td class="why">${engineWhy(rec[7]) || `<span class="dim">no strong signal</span>`}</td></tr>`;
+      }).join("")}</tbody></table></div>
+    <p class="note">Settled prices, not the lowest listing: the 10th-percentile buyout over the day ending 1 or 3 days out. Forecast from the ${state.engine.hour ? new Date(state.engine.hour * 3600e3).toLocaleString([], { hour: "numeric", minute: "2-digit", month: "short", day: "numeric" }) : "latest"} scan.</p>`;
+}
+function renderEngineBuys() {
+  const el = document.getElementById("engine-buys");
+  if (!el) return;
+  if (!state.engine || state.engine.missing || !state.engine.buys) {
+    el.innerHTML = `<p class="note">${state.engine?.missing ? "Engine buys appear after the next hourly update." : "Loading engine buys…"}</p>`;
+    return;
+  }
+  const pick = document.getElementById("spread-house")?.value || "any";
+  const byId = state.engineRows || (state.engineRows = new Map(state.rowsAll.map(r => [r.id, r])));
+  const rows = [];
+  for (const h of state.houses.filter(h => pick === "any" || String(h.id) === pick)) {
+    for (const [item, low0, fair, lo24, net, grade, leave] of state.engine.buys[String(h.id)] || []) {
+      const r = byId.get(item);
+      if (!r) continue;
+      const vend = state.vendor?.[String(item)] || 0, dep = depositRate(h) * vend;
+      const low = r.per[h.idx]?.[0] ?? low0;  // the lowest buyout now, in case it moved since the engine ran
+      const under = Math.floor((fair * (1 - h.cut) - dep) / 1.10);
+      const profit = Math.round(fair * (1 - h.cut) - dep - low);
+      rows.push({ r, h, low, fair, lo24, under, profit, ret: profit / low, grade, leave, gone: low > under });
+    }
+  }
+  rows.sort((a, b) => a.gone - b.gone || (a.grade < b.grade ? -1 : a.grade > b.grade ? 1 : 0) || b.profit - a.profit);
+  const live = rows.filter(x => !x.gone);
+  el.innerHTML = `<h3 class="panel-head" title="${esc(ENGINE_BUY_TIP)}">Engine buys <span>${live.length} under their buy-under price · ⓘ</span></h3>
+    <div class="scroll"><table class="grid" id="engine-table"><thead><tr><th title="A: even the low end of the engine's range clears a profit. B: 10%+ expected profit at the fair price">Item</th><th>House</th>
+      <th class="num" title="The lowest buyout now">Buy at</th><th class="num" title="Highest price that still clears 10% profit at the fair price">Buy under</th>
+      <th class="num" title="Relist here: where the engine expects the price to settle over the next day">Sell at (fair)</th><th class="num" title="Low end of the engine's next-day range">Low end</th>
+      <th class="num" title="Per unit, after the cut and one 24-hour deposit">Profit each</th><th class="num">Return</th>
+      <th class="num" title="Units leaving the book a day (sold, cancelled or expired), last 7 days">Leave / day</th><th>Log</th></tr></thead><tbody>
+      ${rows.slice(0, state.engineAll ? 300 : 40).map(x => `<tr data-id="${x.r.id}"${x.gone ? ` class="illiquid" title="The lowest buyout has moved above the buy-under price since the engine ran"` : ""}>
+        <td><span class="item-graded"><span class="grade g-${x.grade}" title="${esc(x.grade === "A" ? "Grade A: even the low end of the range clears a profit (backtest: 91–93% won)" : "Grade B: 10%+ expected profit at the fair price (backtest: 89–90% won)")}">${x.grade}</span>${itemCell(x.r)}</span></td>
+        <td>${swatch(x.h)}${esc(x.h.name)}</td><td class="num">${money(x.low)}</td><td class="num">${money(x.under)}</td><td class="num">${money(x.fair)}</td><td class="num dim">${money(x.lo24)}</td>
+        <td class="num ${x.profit > 0 ? "good" : "bad"}">${money(x.profit)}</td><td class="num">${Math.round(x.ret * 100)}%</td><td class="num">${x.leave.toLocaleString()}</td>
+        <td class="tr-act">${logBtn({ type: "buy", item: x.r.id, house: x.h.id, qty: 1, price: x.low, strat: "flip", note: `Engine buy (grade ${x.grade}): relist at ${moneyText(x.fair)}` })}</td></tr>`).join("") ||
+        `<tr><td colspan="10" class="dim">No engine buys in these houses right now.</td></tr>`}</tbody></table></div>
+    ${rows.length > 40 && !state.engineAll ? `<button type="button" class="fk" id="engine-more">Show all ${rows.length}</button>` : ""}`;
+  const more = document.getElementById("engine-more");
+  if (more) more.onclick = () => { state.engineAll = true; renderEngineBuys(); };
+}
+
 // ---------- item detail ----------
 async function priceHistory(id) {
   const shard = baseOf(id) % (state.meta.shards || 64);
@@ -2411,6 +2565,7 @@ async function openDetail(id, { keep = false } = {}) {
     <div id="detail-craft" class="detail-craft"${state.detailTab === "craft" ? "" : " hidden"}><p class="note">Loading recipes…</p></div>
     <div id="detail-market"${state.detailTab === "craft" ? " hidden" : ""}>
     ${investNote(id)}
+    <section class="panel detail-wide" id="engine-detail" hidden></section>
     <div class="detail-grid">
       <section class="panel">
         <h3 class="panel-head" title="${esc(MV_NOTE)} Daily points (All range) average that day's hourly values.">Market value and lowest buyout by house <span>hover for values · ⓘ</span></h3>
@@ -2475,6 +2630,7 @@ async function openDetail(id, { keep = false } = {}) {
   renderTooltip(id, wiki);
   renderDetailCraft(id);
   renderPatchPanel(id);
+  renderEnginePanel(id);
   renderGapHist(id);
   // Opening another item while this one's history loads must not wire this item's chart to that window.
   const token = state.detailToken = (state.detailToken || 0) + 1;
@@ -2541,7 +2697,7 @@ async function renderDetailCraft(id) {
     ["complete", "Hide recipes missing a price", ""]];
   const profs = [...state.profs].map(p => esc(p) + (craftLevel(p) ? ` ${craftLevel(p)}` : "")).join(" · ");
   el.innerHTML = `
-    <section class="panel"><h3 class="panel-head" title="Buy every material at today's buyouts (vendor price for thread, vials, flux and the like), craft, and list 1 copper under the cheapest listing, after the house's cut">Make it <span>${state.houses.length === 1 ? esc(state.houses[0].name) : "houses side by side"} · prices ${c.hour ? timeAgo(c.hour * 3600) : ""}</span></h3>
+    <section class="panel"><h3 class="panel-head" title="Buy every material at today's buyouts (vendor price for thread, vials, flux and the like), craft, and list at the pricing engine's fair price (where the product settles over the next day; 1 copper under the cheapest listing if the engine has none), after the house's cut">Make it <span>${state.houses.length === 1 ? esc(state.houses[0].name) : "houses side by side"} · prices ${c.hour ? timeAgo(c.hour * 3600) : ""}</span></h3>
       ${makes.length ? makes.slice(0, 4).map(([rid, rec]) => craftCompare(rid, rec, base)).join("") : `<p class="note">No recipe makes ${esc(craftName(base))}.</p>`}
     </section>
     <section class="panel"><h3 class="panel-head">Used in <span>${uses.length} recipe${uses.length === 1 ? "" : "s"} · F5 Crafting columns · <a href="#" class="ck-best" data-best-use="${base}" title="Split what you have of this across the recipes that use it">Best use of this ›</a></span></h3>
@@ -2584,7 +2740,7 @@ function craftCompare(rid, rec, base) {
     <div class="scroll"><table class="grid ck-tab"><thead><tr><th>Materials</th>${H.map((h, i) => `<th class="num${col(i)}">${swatch(h)}${esc(h.name)}</th>`).join("")}</tr></thead><tbody>
       ${mats}
       <tr class="ck-sumrow"><th scope="row">Mats</th>${xs.map((y, i) => `<td class="num${col(i)}">${money(y?.[0])}</td>`).join("")}</tr>
-      ${row("Sells for", y => y[1] == null ? `<span class="dim">not listed</span>` : money(y[1]), "1 copper under the cheapest listing, after the house's cut")}
+      ${row("Sells for", y => y[1] == null ? `<span class="dim">not listed</span>` : money(y[1]), "At the pricing engine's fair price (1 copper under the cheapest listing if the engine has none), after the house's cut")}
       <tr class="ck-sumrow"><th scope="row">Profit</th>${xs.map((y, i) => `<td class="num${col(i)} ${cls(y?.[2])}">${signed(y?.[2])}</td>`).join("")}</tr>
       ${row("Margin", y => y[2] != null && y[0] ? `${Math.round(y[2] / y[0] * 100)}%` : "–")}
       ${row("Sold/day", (y, ) => y[3] == null ? "–" : `≥ ${num1(y[3])}`, "Units of the product sold per day in that house")}
@@ -2865,6 +3021,18 @@ function buyCheckHouse(hist, r, h) {
   out.call = out.pctile <= 0.25 ? ["good", "Cheap"] : out.pctile >= 0.75 ? ["bad", "Pricey"] : ["warn", "Fair"];
   return out;
 }
+// The engine's view of buying here now: fair price, the most to pay for 10%+ profit relisting there (one deposit),
+// and a call that replaces the 7-day percentile one when the engine has the item.
+function buyCheckEngine(x, r) {
+  const rec = !isVariant(r.id) && engineRec(baseOf(r.id), x.h.id);
+  if (!rec) return;
+  const dep = depositRate(x.h) * (state.vendor?.[String(baseOf(r.id))] || 0);
+  x.eng = { fair: rec[0], lo: rec[1], hi: rec[2], f72: rec[3], under: Math.floor((rec[0] * (1 - x.h.cut) - dep) / 1.10), dep };
+  x.eng.net = (rec[0] * (1 - x.h.cut) - dep - x.now) / x.now;
+  x.call = x.now <= x.eng.under ? ["good", "Buy"] : x.now > rec[2] ? ["bad", "Pricey"] : ["warn", "Fair"];
+  x.callTip = x.now <= x.eng.under ? `Under the engine's buy-under price ${moneyText(x.eng.under)}: relisting at its fair price ${moneyText(rec[0])} makes ${Math.round(x.eng.net * 100)}% after the cut and one deposit`
+    : x.now > rec[2] ? `Above the top of the engine's next-day range (${moneyText(rec[1])} – ${moneyText(rec[2])})` : `Inside the engine's next-day range (${moneyText(rec[1])} – ${moneyText(rec[2])}), above its buy-under price ${moneyText(x.eng.under)}`;
+}
 // Redrawn when a trade is logged or an alert changes while the item window is open.
 function refreshBuyCheck() {
   const el = document.getElementById("buy-check"), b = state.buyCheck;
@@ -2874,6 +3042,7 @@ function buyCheck(hist, r) {
   const v = state.vendor?.[String(baseOf(r.id))] ?? null;
   const rows = state.houses.map(h => buyCheckHouse(hist, r, h));
   const listed = rows.filter(x => x.listed);
+  listed.forEach(x => buyCheckEngine(x, r));
   if (!listed.length) return `<p class="note">Not listed in ${esc(marketLabel())} right now.</p>`;
   // Your position: open lots of this item. Each lot sells in the house it was bought in, or a house that
   // trades with it (Horde or Alliance with Blackwater); a lot with no house logged can go anywhere.
@@ -2885,7 +3054,7 @@ function buyCheck(hist, r) {
       if (own && own.id !== x.h.id && !canTrade(own, x.h)) continue;
       qty += l.left; cost += l.left * l.each;
     }
-    x.qty = qty;
+    x.qty = qty; x.cost = cost;
     if (qty) { x.net = x.now * (1 - x.h.cut); x.pl = qty * x.net - cost; x.ret = x.pl / cost; }
   }
   const cheapest = listed.reduce((a, b) => b.now < a.now ? b : a);
@@ -2912,11 +3081,12 @@ function buyCheck(hist, r) {
   const house = x => {
     if (!x.listed) return `<div class="bc-box"><div class="line"><span>${swatch(x.h)}${esc(x.h.name)}</span><span class="dim">not listed</span></div></div>`;
     const pos = x.call && x.hi > x.lo ? Math.min(Math.max((x.now - x.lo) / (x.hi - x.lo), 0), 1) : null;
-    const sell = held ? (x.qty ? `<div class="line"><span>${x.qty < held.qty ? `Sell your ${x.qty.toLocaleString()} here` : "If you sell here"}</span><span>${signedMoney(x.pl)}</span></div>`
+    const sell = held ? (x.qty ? `<div class="line"><span>${x.qty < held.qty ? `Sell your ${x.qty.toLocaleString()} here` : "If you sell here"}</span><span>${signedMoney(x.pl)}</span></div>${x.eng ? `<div class="line sub" title="Listing at the engine's fair price instead of the lowest buyout, after the cut and one deposit each"><span>At the engine's fair price</span><span>${signedMoney(Math.round(x.qty * (x.eng.fair * (1 - x.h.cut) - x.eng.dep) - x.cost))}</span></div>` : ""}`
       : `<div class="line sub"><span>Can't sell yours here</span><span></span></div>`)
       : `<div class="line sub"><span>Nets after ${Math.round(x.h.cut * 100)}% cut</span><span>${money(Math.round(x.now * (1 - x.h.cut)))}</span></div>`;
     return `<div class="bc-box">
-      <div class="line"><span>${swatch(x.h)}${esc(x.h.name)}${x.call ? ` <span class="call ${x.call[0]}" title="${esc(`Lowest buyout is at the ${Math.round(x.pctile * 100)}th percentile of this house's last 7 days`)}">${x.call[1]}</span>` : ""}</span><span>${money(x.now)}</span></div>
+      <div class="line"><span>${swatch(x.h)}${esc(x.h.name)}${x.call ? ` <span class="call ${x.call[0]}" title="${esc(x.callTip || `Lowest buyout is at the ${Math.round(x.pctile * 100)}th percentile of this house's last 7 days`)}">${x.call[1]}</span>` : ""}</span><span>${money(x.now)}</span></div>
+      ${x.eng ? `<div class="line sub" title="${esc(ENGINE_TIP)}"><span>Engine fair ${money(x.eng.fair)} · buy under ${x.eng.under > 0 ? money(x.eng.under) : "–"}</span><span class="${x.eng.net >= 0.1 ? "good" : x.eng.net < 0 ? "loss" : ""}">${pctSigned(x.eng.net)}</span></div>` : ""}
       ${pos != null ? `<div class="bc-rng" title="Lowest buyout over the last 7 days: ${esc(moneyText(x.lo))} to ${esc(moneyText(x.hi))}"><div class="bar"><i style="left:${(pos * 100).toFixed(1)}%"></i></div>
         <div class="ends"><span>${money(x.lo)}</span><span class="dim">7-day low range</span><span>${money(x.hi)}</span></div></div>
       <div class="line sub"><span>vs usual low <b class="${x.now < x.usual ? "good" : x.now > x.usual ? "loss" : ""}">${pctSigned(x.now / x.usual - 1)}</b> · RSI ${x.rsi == null ? "–" : Math.round(x.rsi)}${v != null && x.now < v ? ` · <span class="good" title="${esc(`Vendor pays ${moneyText(v)}`)}">below vendor</span>` : ""}</span><span></span></div>`
@@ -4101,7 +4271,8 @@ acList.addEventListener("mousedown", e => {
   const li = e.target.closest("[data-ac]");
   if (li) { e.preventDefault(); acPick(toId(li.dataset.ac)); }
 });
-document.getElementById("metric").addEventListener("change", e => { state.metric = +e.target.value; renderPrices(); renderWatch(); });
+document.getElementById("metric").value = String(state.metric);
+document.getElementById("metric").addEventListener("change", e => { state.metric = +e.target.value; localStorage.setItem("metric", e.target.value); renderPrices(); renderWatch(); });
 document.getElementById("more").onclick = () => { state.shown += 200; renderPrices(); };
 document.getElementById("gap-route").onchange = renderGaps;
 document.getElementById("gap-sort").value = localStorage.getItem("gapSort") || "day";
@@ -4118,6 +4289,8 @@ document.getElementById("gap-sellat").onchange = renderGaps;
 document.getElementById("gap-liquid").onchange = renderGaps;
 document.getElementById("gap-spikes").checked = localStorage.getItem("gapHideSpikes") !== "0";
 document.getElementById("gap-spikes").onchange = renderGaps;
+document.getElementById("gap-engine").checked = localStorage.getItem("gapEngine") !== "0";
+document.getElementById("gap-engine").onchange = renderGaps;
 {
   let o = {};
   try { o = JSON.parse(localStorage.getItem("spreadOpts") || "{}"); } catch { o = {}; }

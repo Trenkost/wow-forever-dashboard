@@ -94,7 +94,8 @@ function trLedger(list = TR.list) {
 // highest. Lot houses don't depend on the Houses picker. Basis: market value or lowest buyout (the
 // Portfolio toggle, saved), used by the Portfolio and Position P/L alerts; F8 shows both.
 TR.basis = localStorage.getItem("portBasis") === "low" ? "low" : "mkt";
-const TR_BASIS_NAME = { mkt: "market value", low: "lowest buyout" };
+// "mkt" values holdings at the pricing engine's fair price (market value where the engine has none).
+const TR_BASIS_NAME = { mkt: "fair price", low: "lowest buyout" };
 // "Sell in" (Portfolio and F8 Holdings, saved): "auto" = the rule above, or one house for every lot that
 // can be sold there. A lot that can't reach it (the other faction's house) keeps the auto house, flagged.
 TR.sellIn = localStorage.getItem("sellIn") || "auto";
@@ -122,7 +123,7 @@ document.addEventListener("change", e => {
 function trValue(h) {
   const r = trRow(h.item);
   if (!r) return null;
-  const opt = x => { const p = r.per[x.idx]; return p ? { h: x, low: p[0] * (1 - x.cut), mkt: p[1] * (1 - x.cut), lowRaw: p[0], mktRaw: p[1] } : null; };
+  const opt = x => { const p = r.per[x.idx]; return p ? { h: x, low: p[0] * (1 - x.cut), mkt: (p[10] ?? p[1]) * (1 - x.cut), lowRaw: p[0], mktRaw: p[10] ?? p[1] } : null; };
   const out = { r, opts: state.allHouses.map(opt).filter(Boolean) };
   for (const basis of ["mkt", "low"]) {
     const v = { value: 0, qty: 0, cost: 0, houses: new Map() };
@@ -202,7 +203,7 @@ function renderTrades() {
   document.getElementById("trades-asof").textContent = TR.list.length ? `${TR.list.length} trade${TR.list.length === 1 ? "" : "s"} logged` : "";
   document.getElementById("tr-strip").innerHTML = `
     <div class="tr-kpi" title="Sales after the AH cut, minus what those units cost and deposits, ${esc(periodName)}"><span class="dim">Realized · ${esc(periodName)}</span><b>${trSigned(realized)}</b><span class="dim">${salesN} sale${salesN === 1 ? "" : "s"}${soldCost ? ` · ${trPct(realized / soldCost)} on cost` : ""}</span></div>
-    <div class="tr-kpi" title="What you hold, valued at market value after the cut, sold in: ${esc(trSellName())}, minus what it cost. At lowest buyout: ${esc(moneyText(Math.round(valLow - (tied - unpricedCost))))}"><span class="dim">Unrealized · now</span><b>${heldF.length ? trSigned(unreal) : trSigned(0)}</b><span class="dim">at lowest ${trSigned(valLow - (tied - unpricedCost))}</span></div>
+    <div class="tr-kpi" title="What you hold, valued at the engine's fair price after the cut, sold in: ${esc(trSellName())}, minus what it cost. At lowest buyout: ${esc(moneyText(Math.round(valLow - (tied - unpricedCost))))}"><span class="dim">Unrealized · now</span><b>${heldF.length ? trSigned(unreal) : trSigned(0)}</b><span class="dim">at lowest ${trSigned(valLow - (tied - unpricedCost))}</span></div>
     <div class="tr-kpi" title="What you paid for everything you still hold"><span class="dim">Gold tied up</span><b>${money(Math.round(tied))}</b><span class="dim">${heldF.length} item${heldF.length === 1 ? "" : "s"} · worth ${money(Math.round(valMkt))}</span></div>
     <div class="tr-kpi" title="Realized plus unrealized"><span class="dim">Total P/L</span><b>${trSigned(realized + unreal)}</b><span class="dim">spent ${money(Math.round(spent))} ${esc(periodName)}</span></div>
     ${TR.undo ? `<button type="button" class="fk" data-tr-undo><b>↶</b>Undo delete</button>` : ""}`;
@@ -295,13 +296,13 @@ function renderPortfolio() {
   document.getElementById("port-count").textContent = rows.length ? String(rows.length) : "";
   document.getElementById("port-sum").innerHTML = rows.length ? `
     <div class="port-basis" role="group" aria-label="Value holdings at"><span class="dim">Value at</span>
-      <button type="button" class="fk tr-mini" data-port-basis="mkt" aria-pressed="${basis === "mkt"}" title="Market value, after the cut, in the Sell in house">Market value</button>
+      <button type="button" class="fk tr-mini" data-port-basis="mkt" aria-pressed="${basis === "mkt"}" title="The pricing engine's fair price (where the price settles over the next day; market value if the engine has no forecast), after the cut, in the Sell in house">Fair price</button>
       <button type="button" class="fk tr-mini" data-port-basis="low" aria-pressed="${basis === "low"}" title="Lowest buyout, after the cut, in the Sell in house: what undercutting today would fetch">Lowest buyout</button></div>
     <div class="port-basis">${trSellPicker("port-sell-in")}</div>
     <div class="port-pl" title="Worth now at ${bName} after the AH cut, minus what it cost${unpriced ? `. Leaves out ${unpriced} item${unpriced === 1 ? "" : "s"} not listed where you can sell ${unpriced === 1 ? "it" : "them"}` : ""}"><span class="dim">Unrealized</span><b>${trSigned(worth - pCost)}</b>${trPct(pCost ? worth / pCost - 1 : null)}</div>
     <div title="What you paid for everything you still hold"><span class="dim">Cost</span><b>${money(Math.round(cost))}</b></div>
     <div title="At ${bName}, after the cut, sold in: ${esc(trSellName())}"><span class="dim">Worth now</span><b>${money(Math.round(worth))}</b></div>
-    <div title="Unrealized if valued at ${TR_BASIS_NAME[other]} instead"><span class="dim">At ${other === "low" ? "lowest" : "market"}</span><b>${trSigned(worthX - pCost)}</b></div>
+    <div title="Unrealized if valued at ${TR_BASIS_NAME[other]} instead"><span class="dim">At ${other === "low" ? "lowest" : "fair price"}</span><b>${trSigned(worthX - pCost)}</b></div>
     <div title="Profit already taken from sales, all time"><span class="dim">Realized</span><b>${trSigned(realized)}</b></div>` : "";
   const table = document.getElementById("port-table");
   table.tHead.innerHTML = rows.length ? `<tr><th>Item</th><th class="num" title="What it would fetch now at ${bName} after the AH cut, in the Sell in house. Per unit below, with that house's color; hover for every house">Worth</th><th class="num" title="Gain or loss against what you paid, at ${bName}">P/L</th></tr>` : "";

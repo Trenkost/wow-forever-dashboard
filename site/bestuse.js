@@ -57,9 +57,11 @@ async function renderBestUse() {
     // Without published order books (before the first hourly run that writes them), each material is bought at
     // today's unit price with no depth, and each product's competition is unknown (0 near the low).
     const market = (id, fallbackUnit) => {
-      const L = liq(id, hid), b = bookOf(id, hid), p0 = b?.[0]?.[0] ?? fallbackUnit;
+      // Price: the pricing engine's fair price (where it settles over the next day), else the cheapest listing.
+      const L = liq(id, hid), b = bookOf(id, hid), fair = typeof engineRec === "function" ? engineRec(id, hid)?.[0] : null;
+      const p0 = fair ?? b?.[0]?.[0] ?? fallbackUnit;
       const C = b ? b.filter(([p]) => p <= p0 * (1 + o.band)).reduce((s, x) => s + x[1], 0) : 0;
-      return { p0, net: p0 ? R((p0 - 1) * (1 - h.cut)) : null, C, V: L?.[0] ?? 0, t: Math.min(Math.max(L?.[1] ?? 0.5, 0.01), 1), dep: dr * vendorOf(id) };
+      return { p0, net: p0 ? R((fair ? p0 : p0 - 1) * (1 - h.cut)) : null, C, V: L?.[0] ?? 0, t: Math.min(Math.max(L?.[1] ?? 0.5, 0.01), 1), dep: dr * vendorOf(id) };
     };
     const untick = new Set(o.untick), locks = o.locks || {};
     const rows = Object.entries(c.recipes).filter(([, r]) => r[4].some(([m]) => m === M))
