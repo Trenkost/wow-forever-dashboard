@@ -1,0 +1,30 @@
+name: Probe hotfix post (temporary)
+on:
+  push:
+    branches: [debug/patchnotes-probe3]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: |
+          cd collector && python - <<'PY'
+          import collect, patchnotes as p, collections
+          hdrs = {"User-Agent": p.BROWSER_UA, "Accept": "text/html", "Accept-Language": "en-US"}
+          body, _ = collect.http_get(p.FEED_URL, hdrs)
+          print("feed:", p.find_articles(body.decode()))
+          for u in [p.ARTICLE_BASE + x for x in p.find_articles(body.decode())] + ["https://worldofwarcraft.blizzard.com/en-us/news/24315281"]:
+              try:
+                  b, h = collect.http_get(u, hdrs, retries=1)
+                  a = p.parse_article(b.decode("utf-8", "replace"))
+                  c = collections.Counter(n["d"] for n in a["notes"])
+                  print(u, "|", a["title"], "|", len(a["notes"]), sorted(c.items())[-3:])
+                  for n in a["notes"]:
+                      if n["d"] >= "2026-12-16": print("   ", n["cat"], "|", n["text"][:140])
+              except Exception as e:
+                  print(u, "ERR", repr(e))
+          PY
