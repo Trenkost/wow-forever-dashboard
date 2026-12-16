@@ -67,7 +67,7 @@ def recent_sales(entry: dict, last: int | None) -> list | None:
     if last is None:
         return None
     rows = entry.get("s") or []
-    return [sum(u for h, u in rows if h == last), sum(u for h, u in rows if last - 24 < h <= last)]
+    return [sum(r[1] for r in rows if r[0] == last), sum(r[1] for r in rows if last - 24 < r[0] <= last)]
 
 
 def build(history: dict, coverage_hours: dict[int, int], house_ids: list[int], item_ids, today: int,

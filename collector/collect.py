@@ -561,7 +561,8 @@ def track_velocity(history: dict, cache: dict, coverage: dict, hid: int, auction
     if prev and prev.get("lm") == last_mod:
         return  # same snapshot as last run: nothing new to compare
     usable = prev is not None and 1 <= snap - prev["hour"] <= velocity.MAX_GAP_HOURS
-    state, flows = velocity.diff(prev["state"] if usable else None, velocity.compact(auctions), snap)
+    floors: dict = {}
+    state, flows = velocity.diff(prev["state"] if usable else None, velocity.compact(auctions), snap, floors)
     cache[ckey] = {"hour": snap, "lm": last_mod, "state": state}
     what = "suffix variants" if variants else "items"
     if not usable:
@@ -579,7 +580,7 @@ def track_velocity(history: dict, cache: dict, coverage: dict, hid: int, auction
         entry = history[shard_of(item_id)].setdefault(str(item_id), {}).setdefault(str(hid), {})
         velocity.merge_rows(entry, day, flow)
         if one_hour:
-            velocity.merge_hourly(entry, snap, flow[0], flow[3], flow[4])
+            velocity.merge_hourly(entry, snap, flow[0], flow[3], flow[4], flow[1], floors.get(item_id))
     print(f"House {hid}: velocity for {len(flows)} {what} "
           f"({sum(f[0] for f in flows.values()):,} units sold, {sum(f[3] for f in flows.values()):,} expired).")
 
@@ -943,9 +944,12 @@ def main() -> int:
     market = dict(meta.get("market") or {})
     vhours = dict(meta.get("vhours") or {})
     xsince = meta.get("xsince") or hour   # first hour hourly expiries ("x" rows) were recorded
+    fxsince = meta.get("fxsince") or hour  # first hour expiries at the floor (expiry.py) were recorded
     ladders_by_house: dict[int, dict] = {}
     spreads_by_house: dict[int, dict] = {}
     bids_by_house: dict[int, dict] = {}
+    soon_by_house: dict[int, dict] = {}
+    vsoon_by_house: dict[int, dict] = {}
     vbids_by_house: dict[int, dict] = {}
     recipe_book = {}
     if args.base_url and meta:
@@ -1027,6 +1031,12 @@ def main() -> int:
             except Exception as e:  # an extra: never let it stop the price update
                 print(f"Suffix variants for house {hid} failed: {e}", file=sys.stderr)
                 vstats_by_house[hid] = None
+            try:  # cheap listings about to expire, and the lowest buyout once they're gone (expiry.py)
+                import expiry
+                soon_by_house[hid] = expiry.soon(auctions)
+                vsoon_by_house[hid] = expiry.soon(vauctions)
+            except Exception as e:  # an extra: never let it stop the price update
+                print(f"Expiry forecast for house {hid} failed: {e}", file=sys.stderr)
             try:  # current bids on gear, per item (bids.py)
                 import bids
                 bids_by_house[hid] = bids.house(auctions)
@@ -1055,9 +1065,16 @@ def main() -> int:
             "region": args.region, "ruleset": args.ruleset, "updatedAt": now,
             "houses": [house_meta[h] for h, _ in houses if h in house_meta],
             "shards": SHARDS, "velocity": coverage, "market": market, "vhours": vhours, "xsince": xsince,
+            "fxsince": fxsince,
         }
         set_listings(history, ladders_by_house)
         set_listings(vhistory, vladders)
+        try:
+            import expiry
+            expiry.store(history, soon_by_house, shard_of)
+            expiry.store(vhistory, vsoon_by_house, shard_of)
+        except Exception as e:  # an extra: never let it stop the price update
+            print(f"Expiry forecast failed: {e}", file=sys.stderr)
         try:
             import bids
             bids.store(history, bids_by_house, hour, shard_of)
