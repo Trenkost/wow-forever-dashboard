@@ -2371,7 +2371,7 @@ function renderSpreads() {
   buyWindow(document.getElementById("flip-window"), "flip");
   if (!state.spreads?.items) {
     side.innerHTML = `<div class="empty">Same-house flips appear after the next hourly update.</div>`;
-    document.querySelector("#spread-table tbody").innerHTML = `<tr><td colspan="16" class="dim">Same-house flips appear after the next hourly update.</td></tr>`;
+    document.querySelector("#spread-table tbody").innerHTML = `<tr><td colspan="17" class="dim">Same-house flips appear after the next hourly update.</td></tr>`;
     return;
   }
   const byGrade = (x, y) => GRADE_RANK[x.grade] - GRADE_RANK[y.grade];
@@ -2399,13 +2399,13 @@ function renderSpreads() {
   document.querySelector("#spread-table tbody").innerHTML = rows.slice(0, 200).map(g => `
     <tr data-id="${g.r.id}"${g.illiquid ? ` class="illiquid"` : ""}><td><span class="item-graded">${gradeBadge(g)}${itemCell(g.r)}</span></td>
       <td>${swatch(g.s)}${esc(g.s.name)}</td><td class="sig">${spreadKind(g)}${engineTag(g)}</td>${btCell(g)}
-      <td class="num">${money(g.buy)}</td><td class="num" title="${esc(`${moneyText(g.net)} after the ${Math.round(g.s.cut * 100)}% cut`)}">${money(g.sell)}</td>${listCell(g)}
-      <td class="num ${g.total > 0 ? "good" : "dim"}" title="${esc(`${moneyText(g.profit)} each × ${g.qty.toLocaleString()} units, if they all sell${g.capWhy ? `. ${g.units.toLocaleString()} listed; capped at ${g.qty.toLocaleString()}: ${g.capWhy}` : ""}${g.dep == null ? " (no vendor price yet, so no deposits)" : ""}`)}">${g.total > 0 ? money(Math.round(g.total)) : "–"}${g.capWhy ? ` <span class="dim">for ${g.qty.toLocaleString()}</span>` : ""}${g.illiquid ? ` <span class="call bad" title="${esc(spreadWhy(g))}">${g.loses ? "Deposits" : g.spiking ? "Spiking" : "Illiquid"}</span>` : ""}</td>
+      <td class="num">${money(g.buy)}</td><td class="num" title="${esc(`${g.units.toLocaleString()} listed at or under the buy price${g.capWhy ? `; capped at ${g.qty.toLocaleString()}: ${g.capWhy}` : ""}`)}">${g.qty.toLocaleString()}${g.capWhy ? ` <span class="dim">of ${g.units.toLocaleString()}</span>` : ""}</td><td class="num" title="${esc(`${moneyText(g.net)} after the ${Math.round(g.s.cut * 100)}% cut`)}">${money(g.sell)}</td>${listCell(g)}
+      <td class="num ${g.total > 0 ? "good" : "dim"}" title="${esc(`${moneyText(g.profit)} each × ${g.qty.toLocaleString()} units, if they all sell${g.capWhy ? `. ${g.units.toLocaleString()} listed; capped at ${g.qty.toLocaleString()}: ${g.capWhy}` : ""}${g.dep == null ? " (no vendor price yet, so no deposits)" : ""}`)}">${g.total > 0 ? money(Math.round(g.total)) : "–"}${g.illiquid ? ` <span class="call bad" title="${esc(spreadWhy(g))}">${g.loses ? "Deposits" : g.spiking ? "Spiking" : "Illiquid"}</span>` : ""}</td>
       <td class="num" title="${esc(`${moneyText(g.gross)} before deposits`)}">${money(g.profit)}</td><td class="num">${Math.round(g.margin * 100)}%</td>${recentCells(g)}
       <td class="num" title="${esc(g.relists == null ? "Needs sell-through" : `Sold by the 3rd listing ${Math.round((1 - Math.pow(1 - Math.min(Math.max(g.through, 0.01), 1), 3)) * 100)}% of the time`)}">${g.relists == null ? `<span class="dim">–</span>` : g.relists.toFixed(1)}</td>
       <td class="num" title="${esc(g.vendor == null ? "No vendor price yet" : `Vendor price ${moneyText(g.vendor)}; ${Math.round(depositRate(g.s) * 100)}% of it per 24-hour listing in ${g.s.name}`)}">${g.dep == null ? `<span class="dim">–</span>` : g.dep ? money(g.dep) : "0"}</td>
       <td class="tr-act">${logBtn({ type: "buy", item: g.r.id, house: g.s.id, qty: g.qty || 1, price: g.buy, strat: "flip", note: `${SIG_NAME[g.sig]} (grade ${g.grade}): relist at ${moneyText(g.sell)}${g.ct ? `, list ${listText(g)}` : ""}` })}</td></tr>`).join("") ||
-    `<tr><td colspan="16" class="dim">No flips with these filters right now.${grade !== "all" ? " Lone snipes turn up most often 10 PM – 2 AM Central." : ""}</td></tr>`;
+    `<tr><td colspan="17" class="dim">No flips with these filters right now.${grade !== "all" ? " Lone snipes turn up most often 10 PM – 2 AM Central." : ""}</td></tr>`;
 }
 // ---------- pricing engine (collector/engine.py) ----------
 // engine.json: per item and house [fair, lo24, hi24, f72, lo72, hi72, r72, why72 ([[input index, effect]])] and per house
