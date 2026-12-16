@@ -1310,6 +1310,7 @@ def main() -> int:
             craft = crafting.build(recipe_book, ladders_by_house, sold, cuts, house_ids, hour)
             craft["sold_src"] = {str(h): v for h, v in sources.items()}  # "own" or "seed" (TSM / WoWAuctions)
             write_json(out / "crafting.json", craft)
+            write_json(out / "crafting-books.json", crafting.books(craft["recipes"], ladders_by_house, house_ids, hour))
         except Exception as e:
             print(f"Crafting profit failed: {e}", file=sys.stderr)
     velocity.save_cache(args.listings_cache, cache)
