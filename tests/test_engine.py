@@ -85,3 +85,30 @@ class BuildTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReadersTest(unittest.TestCase):
+    def test_bulletin_outlook_ranks_busy_items(self):
+        import bulletin
+        eng = {"items": {"1": {"114": [100, 90, 110, 130, 0, 0, 0.3, []]},
+                         "2": {"114": [100, 90, 110, 80, 0, 0, -0.2, []]},
+                         "3": {"114": [100, 90, 110, 200, 0, 0, 0.7, []]},     # too few sales
+                         "4": {"114": [100, 90, 110, 102, 0, 0, 0.02, []]}}}   # under 5%
+        liq = {"houses": [114], "items": {"1": [[50, 0.8]], "2": [[40, 0.7]], "3": [[2, 0.5]], "4": [[90, 0.9]]}}
+        out = bulletin.outlook(eng, liq, [114], {114: 0})
+        self.assertEqual([r[0] for r in out["114"]["up"]], [1])
+        self.assertEqual([r[0] for r in out["114"]["down"]], [2])
+        self.assertAlmostEqual(out["114"]["up"][0][1], 0.3)
+
+    def test_crafting_sells_at_fair_price(self):
+        import crafting
+        rec = ["Thing", "Alchemy", 9, 1, [[5, 2]]]
+        lad = {5: [[100, 50, 5]], 9: [[1000, 10, 2]]}
+        plain = crafting.calc_recipe(rec, lad, {}, 0.05, 10.0, False)
+        fair = crafting.calc_recipe(rec, lad, {}, 0.05, 10.0, False, fair=1200)
+        self.assertEqual(plain[1], int(999 * 0.95))
+        self.assertEqual(fair[1], int(1200 * 0.95))
+        self.assertTrue(fair[6] & 8)
+
+    def test_fair_prices_map(self):
+        self.assertEqual(engine.fair_prices({"items": {"7": {"114": [55, 1, 2, 3, 4, 5, 0, []]}}}), {114: {7: 55}})

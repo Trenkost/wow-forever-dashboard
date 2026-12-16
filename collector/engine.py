@@ -359,3 +359,12 @@ def build(history: dict, shards: int, houses: list, now_hour: int, items: dict, 
 def _lmin_now(f: dict, lx: float):
     g = f.get("min_gap")
     return None if g is None else lx + g
+
+
+def fair_prices(eng: dict) -> dict:
+    """{house id: {item id: fair price}} from engine.build's output, for crafting and other readers."""
+    out = {}
+    for key, per in (eng.get("items") or {}).items():
+        for hid, rec in per.items():
+            out.setdefault(int(hid), {})[int(key)] = rec[0]
+    return out

@@ -1319,12 +1319,27 @@ def main() -> int:
     # Crafting profit per house: recipes x current listings x sales per day.
     if recipe_book.get("recipes"):
         write_json(out / "recipes.json", recipe_book)
+    # Pricing engine (engine.py): fair price, 1- and 3-day forecasts with a range, engine buys. Runs before
+    # crafting, which sells products at the fair price. Vendor prices: last run's (refreshed further down).
+    eng = None
+    try:
+        import engine
+        import vendor as vendor_mod
+        t_eng = time.monotonic()
+        eng = engine.build(history, SHARDS, houses, hour, items, vendor_mod.with_seed(state.get("vendor")),
+                           {h["name"]: h.get("cut", 0.05) for h in meta.get("houses", [])})
+        write_json(out / "engine.json", eng)
+        print(f"Engine: {len(eng['items'])} items, buys " + ", ".join(f"{h} {len(b)}" for h, b in eng["buys"].items())
+              + f" ({time.monotonic() - t_eng:.0f} s).")
+    except Exception as e:
+        print(f"Engine failed: {e}", file=sys.stderr)
     if recipe_book.get("recipes") and ladders_by_house:
         try:
             sources = {}
             sold = sold_per_day(history, coverage, house_ids, hour // 24, sources=sources)
             cuts = {h["id"]: h.get("cut", 0.05) for h in meta.get("houses", [])}
-            craft = crafting.build(recipe_book, ladders_by_house, sold, cuts, house_ids, hour)
+            craft = crafting.build(recipe_book, ladders_by_house, sold, cuts, house_ids, hour,
+                                   fair=engine.fair_prices(eng) if eng else None)
             craft["sold_src"] = {str(h): v for h, v in sources.items()}  # "own" or "seed" (TSM / WoWAuctions)
             write_json(out / "crafting.json", craft)
             write_json(out / "crafting-books.json", crafting.books(craft["recipes"], ladders_by_house, house_ids, hour))
@@ -1387,17 +1402,6 @@ def main() -> int:
             print(f"Vendor prices stopped: {e}", file=sys.stderr)
     write_json(out / "vendor.json", prices)
 
-    # Pricing engine (engine.py): fair price, 1- and 3-day forecasts with a range, engine buys.
-    try:
-        import engine
-        t_eng = time.monotonic()
-        eng = engine.build(history, SHARDS, houses, hour, items, prices,
-                           {h["name"]: h.get("cut", 0.05) for h in meta.get("houses", [])})
-        write_json(out / "engine.json", eng)
-        print(f"Engine: {len(eng['items'])} items, buys " + ", ".join(f"{h} {len(b)}" for h, b in eng["buys"].items())
-              + f" ({time.monotonic() - t_eng:.0f} s).")
-    except Exception as e:
-        print(f"Engine failed: {e}", file=sys.stderr)
 
     dips = None
     if spreads_by_house:
@@ -1424,7 +1428,7 @@ def main() -> int:
         import bulletin
         pn = json.loads((out / "patchnotes.json").read_text()) if (out / "patchnotes.json").exists() else None
         bl = bulletin.update(state.get("bulletin"), hour, now, lambda a, b, say=None: bulletin.build_edition(
-            history, items, houses, liq, meta.get("vhours"), dips, pn, a, b, say), bulletin.index_series(history, houses, liq, hour),
+            history, items, houses, liq, meta.get("vhours"), dips, pn, a, b, say, engine=eng), bulletin.index_series(history, houses, liq, hour),
             bulletin.patch_articles(pn, history, items, houses, liq, hour) if pn else None)
         write_json(out / "bulletin.json", bl)
         print(f"Bulletin: {len(bl['editions'])} editions; latest: {bl['editions'][0]['id'] if bl['editions'] else '-'}.")

@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import calendar
 import hashlib
+import math
 import time
 
 from bulletin_text import T, TONES
@@ -212,7 +213,8 @@ def _chg(a: float, b: float) -> float:
 # ---------------------------------------------------------------- the edition
 
 def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq: dict, vhours: dict,
-                  dips: dict | None, patch: dict | None, start: int, end: int, say: Phraser | None = None) -> dict:
+                  dips: dict | None, patch: dict | None, start: int, end: int, say: Phraser | None = None,
+                  engine: dict | None = None) -> dict:
     hids = [h for h, _ in houses]
     hname = dict(houses)
     lidx = {h: i for i, h in enumerate((liq or {}).get("houses") or hids)}
@@ -407,6 +409,7 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
           "hotfix": hot,
           # biggest moves left out because sales didn't drive them (expired or pulled listings)
           "held": [r for k in ("price", "supply") for r in sorted((x for x in held if x[0] == k), key=lambda r: -abs(r[3]))[:5]]}
+    ed["outlook"] = outlook(engine, liq, hids, lidx)
     say = say or Phraser(f"{start}-{end}", end)
     ed["headline"], ed["summary"] = write_up(ed, items, hname, say)
     ed["cross"] = cross_house(now_px, houses)
@@ -658,6 +661,36 @@ def cross_house(now_px: dict, houses: list[tuple[int, str]]) -> dict:
     return {"premium": prem, "gaps": gaps[:6]}
 
 
+OUTLOOK_MIN_SOLD = 20     # sold a day: only items busy enough for a forecast to matter
+OUTLOOK_MIN_MOVE = 0.05   # 5%+ expected over 3 days
+OUTLOOK_N = 5
+
+
+def outlook(engine: dict | None, liq: dict, hids: list, lidx: dict) -> dict:
+    """The pricing engine's (engine.py) biggest expected 3-day moves among busy items, per house:
+    {house: {"up": [[item, change, fair price now, price in 3 days, sold a day]], "down": [...]}}."""
+    out = {}
+    if not engine or not engine.get("items"):
+        return out
+    for h in hids:
+        rows = []
+        for iid, per in engine["items"].items():
+            rec = per.get(str(h))
+            if not rec:
+                continue
+            sold = liq_cell(liq, iid, lidx.get(h, 99))[0]
+            if sold < OUTLOOK_MIN_SOLD:
+                continue
+            chg = round(rec[3] / rec[0] - 1, 4) if rec[0] else 0
+            if abs(chg) >= OUTLOOK_MIN_MOVE:
+                rows.append([int(iid), chg, rec[0], rec[3], round(sold, 1)])
+        # ranked by move x a damped weight on how much it trades, like the movers
+        key = lambda r: abs(r[1]) * math.log10(10 + r[4])
+        out[str(h)] = {"up": sorted([r for r in rows if r[1] > 0], key=key, reverse=True)[:OUTLOOK_N],
+                       "down": sorted([r for r in rows if r[1] < 0], key=key, reverse=True)[:OUTLOOK_N]}
+    return out
+
+
 def house_stories(ed: dict, h: int, items: dict, hname: dict, say: Phraser, supply: list | None = None,
                   n: int = HOUSE_STORIES) -> list:
     """Up to n stories for one house, strongest first, as (score, [kind, headline, item, house]), all
@@ -678,6 +711,12 @@ def house_stories(ed: dict, h: int, items: dict, hname: dict, say: Phraser, supp
     for r in [r for r in ed.get("expired") or [] if r[1] == h][:EXPIRE_STORIES]:
         out.append((supply_score(r) * EXPIRE_WEIGHT, "expire", say("expire", f"{h}:{r[0]}", n=nm(r[0]),
                     t=_times(r[2], r[3]), h=hname[h], c=f"{r[7]:,}"), r[0]))
+    ol = (ed.get("outlook") or {}).get(str(h)) or {}
+    for kind, rows in (("outlook_up", ol.get("up") or []), ("outlook_down", ol.get("down") or [])):
+        if rows:   # one forecast story each way, scored below a real move of the same size
+            r = rows[0]
+            out.append((0.15 + min(abs(r[1]), 0.5) * 0.5, "outlook", say(kind, f"{h}:{r[0]}", n=nm(r[0]),
+                        p=_pct(abs(r[1]), False), h=hname[h]), r[0]))
     dips = [r for r in ed["dips"]["new"] if r[1] == h]
     if len(dips) > 1:
         out.append((0.3 + 0.05 * len(dips), "dips", say("dips", str(h), c=len(dips), n=nm(dips[0][0])), dips[0][0]))
