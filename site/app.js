@@ -2544,7 +2544,7 @@ async function renderDetailCraft(id) {
     <section class="panel"><h3 class="panel-head" title="Buy every material at today's buyouts (vendor price for thread, vials, flux and the like), craft, and list 1 copper under the cheapest listing, after the house's cut">Make it <span>${state.houses.length === 1 ? esc(state.houses[0].name) : "houses side by side"} · prices ${c.hour ? timeAgo(c.hour * 3600) : ""}</span></h3>
       ${makes.length ? makes.slice(0, 4).map(([rid, rec]) => craftCompare(rid, rec, base)).join("") : `<p class="note">No recipe makes ${esc(craftName(base))}.</p>`}
     </section>
-    <section class="panel"><h3 class="panel-head">Used in <span>${uses.length} recipe${uses.length === 1 ? "" : "s"} · F5 Crafting columns</span></h3>
+    <section class="panel"><h3 class="panel-head">Used in <span>${uses.length} recipe${uses.length === 1 ? "" : "s"} · F5 Crafting columns · <a href="#" class="ck-best" data-best-use="${base}" title="Split what you have of this across the recipes that use it">Best use of this ›</a></span></h3>
       ${uses.length ? `<div class="controls ck-controls">
         <label>House <select id="ck-house">${state.houses.map(h => `<option value="${h.id}"${String(h.id) === hid ? " selected" : ""}>${esc(h.name)}</option>`).join("")}</select></label>
         <span class="dim">Professions ${profs ? `<b class="ck-profs">${profs}</b>` : "all"} <a href="#" data-goto-craft>${profs ? "change" : "pick yours"} in F5 ›</a></span>
@@ -2607,9 +2607,10 @@ function renderCraftUses(base, uses) {
     <p class="note">${rows.length} of ${uses.length} recipes shown${state.profs.size && mine.length < all.length ? `, ${all.length - mine.length} are other professions` : ""}.${rows.length > n ? ` <a href="#" data-ck-all>Show all ${rows.length} ›</a>` : ""}</p>`;
 }
 document.getElementById("detail").addEventListener("click", e => {
-  const t = e.target.closest("[data-dtab], [data-ck-all], [data-goto-craft]");
+  const t = e.target.closest("[data-dtab], [data-ck-all], [data-goto-craft], [data-best-use]");
   if (!t) return;
   e.preventDefault();
+  if (t.dataset.bestUse && typeof openBestUse === "function") return openBestUse(+t.dataset.bestUse);
   if (t.dataset.dtab) return setDetailTab(t.dataset.dtab);
   if (t.hasAttribute("data-ck-all")) { state.ckShowAll = true; return renderDetailCraft(state.detailId); }
   document.getElementById("detail").close();
@@ -3871,6 +3872,8 @@ async function renderCraft() {
     return;
   }
   document.getElementById("craft-asof").textContent = c.hour ? `prices ${timeAgo(c.hour * 3600)}` : "";
+  // Best Use (bestuse.js) shares the professions, house and checkboxes above, and draws its own view.
+  if (state.craftMode === "best" && typeof renderBestUse === "function") return renderBestUse();
   if (!state.profs.size) {
     tbody.innerHTML = `<tr><td colspan="10" class="dim">Pick one or more professions above, and type your skill in each to see only what you can craft.</td></tr>`;
     return;
