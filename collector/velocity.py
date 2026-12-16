@@ -40,6 +40,14 @@ Hourly expiries, for the item chart's "Left the AH" pane: likewise "x":
 listing of the item expired or was cancelled, kept as long as "s". meta.json's
 "xsince" is the first hour these were recorded: an hour from then on that is in
 vhours but has no "x" row means "scanned, none expired or cancelled".
+
+From Dec 16 2026 (meta.json "fxsince") both carry more, for the flip backtests
+(tools/flip_fills.py): "s" rows are [hour, units sold, copper paid], and an "x" row
+for an hour when listings at the floor ran out unsold gets three more fields,
+[hour, expired, cancelled, floor units, their average price, average hours up or -1].
+"At the floor" = priced at or under the cheapest 15% of the item's units the hour
+before. Those are listings a buyer would have reached first and still didn't take:
+when units leave the book that way, it's not a fill at that price.
 """
 
 from __future__ import annotations
@@ -124,7 +132,7 @@ def diff(prev: dict[int, list] | None, cur: dict[int, list], hour: int,
     prev: listing state from the previous snapshot, or None when there is no usable
           previous snapshot (first run, cache lost, or a gap of more than MAX_GAP_HOURS).
     cur:  compact() of the new snapshot.
-    floor_out: if given, filled with expiries at the floor (expiry.py), per item:
+    floor_out: if given, filled with expiries at the floor, per item:
           [units, copper, units with a known posting hour, unit-hours they were up].
           "At the floor" = priced at or under the cheapest 15% of the item's units last hour:
           among the cheapest listings, and still nobody bought it while it was up.
@@ -250,7 +258,7 @@ def merge_hourly(entry: dict, hour: int, sold: int, expired: int = 0, cancelled:
     value: copper paid for the units sold, kept as the s row's third field (from Dec 16 2026).
     floor: expiries at the floor that hour, from diff(floor_out=...): [units, copper, units with
     a known posting hour, unit-hours up]. Kept on the x row as three more fields: units, average
-    price, and average hours those listings were up (-1 if unknown), see expiry.py."""
+    price, and average hours those listings were up (-1 if unknown)."""
     xvals = [expired, cancelled]
     if floor and floor[0] > 0:
         xvals += [floor[0], int(round(floor[1] / floor[0])),

@@ -28,7 +28,7 @@ async function getJSON(path) {
 
 // Every file the tables are built from, fetched together. Optional ones come back null when missing.
 async function fetchCore() {
-  const [meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads, gapLad, vendor] = await Promise.all([
+  const [meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads, gapLad, vendor, flipFills] = await Promise.all([
     getJSON("data/meta.json"), getJSON("data/latest.json"), getJSON("data/items.json"),
     getJSON("data/trends.json").catch(() => null), // optional: written by newer collector runs
     getJSON("data/invest.json").catch(() => null),  // optional: investment signals
@@ -39,12 +39,14 @@ async function fetchCore() {
     getJSON("data/spreads.json").catch(() => null),  // optional: same-house undercuts and gear bids
     getJSON("data/gaps.json").catch(() => null),  // optional: cheap listings per house, for "how many to buy"
     getJSON("data/vendor.json").catch(() => null),  // optional: vendor sell prices, for deposits
+    getJSON("data/flip_fills.json").catch(() => null),  // optional: flip backtest re-scored without expiries
   ]);
-  return { meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads, gapLad, vendor };
+  return { meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads, gapLad, vendor, flipFills };
 }
 // Put fetched data into state and build the item rows (state.rowsAll).
 function applyCore(d) {
   state.vendor = d.vendor || {};
+  state.flipFills = d.flipFills;
   state.spreads = d.spreads;
   state.gapLad = d.gapLad;
   state.variants = d.variants;
@@ -2105,13 +2107,43 @@ function flipCertainty(g) {
     const strat = crate ? CT_CRATE[g.sig] : CT_STRAT[g.sig], band = crate ? "all" : velBand(g.soldDay);
     const ct = FLIP_CT[`${g.s.name}|${strat}|${band}`] || FLIP_CT[`${g.s.name}|${strat}|all`];
     if (!ct) return { score: null };
-    let score = wilsonLow(ct[1] / 100, ct[0]) * 100;
-    if (ct[4] < 0) score -= 5;
-    if (ct[3] <= 0) score = Math.min(score, 44);
-    return { score, ct, band: FLIP_CT[`${g.s.name}|${strat}|${band}`] ? band : "all", crate };
+    const fx = fillAdjust(g.s.name, strat, band);
+    const c = fx ? [ct[0], Math.min(100, ct[1] * fx.win), Math.min(100, ct[2] * fx.sold), ct[3] + fx.ret, ...ct.slice(4)] : ct;
+    let score = wilsonLow(c[1] / 100, c[0]) * 100;
+    if (c[4] < 0) score -= 5;
+    if (c[3] <= 0) score = Math.min(score, 44);
+    return { score, ct: c, ctRaw: ct, fx, band: FLIP_CT[`${g.s.name}|${strat}|${band}`] ? band : "all", crate };
   }
   const bt = FLIP_BT[g.sig]?.[g.s.name];
   return bt ? { score: Math.max(0, bt[0] - 15), bt } : { score: null };
+}
+// Expiries in the backtest (collector/flip_fills.py, data/flip_fills.json). The Nov 13 – Dec 12 backtest had no sales, so
+// it counted a fill whenever the lowest other listing was at or above your price and units listed fell, and units also
+// fall when listings expire. The hourly job re-runs the same signals on our own scans, which record sales and expiries
+// apart, and scores each both ways; the grade scales the old made-money and sold rates by new ÷ old for the same house,
+// signal and speed band (every band together when that one is thin), and shifts the median return by the difference.
+const FX_STRAT = { lone15: "snipe15", lone15_crates: "snipe15", lone25: "snipe25", lone25_crates: "snipe25",
+  dip_day1: "dip_day1", dip_day1_rule: "dip_day1", dip_crates_day1: "dip_day1", dip_day2plus: "dip_day2plus", dip_crates_day2plus: "dip_day2plus" };
+const FX_MIN = 100;   // signals a re-scored row needs before it changes a grade
+function fillAdjust(house, strat, band) {
+  const rows = (state.flipFills?.rows || []).filter(r => r.house === house && r.strategy === FX_STRAT[strat]);
+  let r = rows.find(x => x.band === band && x.old.n >= FX_MIN);
+  if (!r) {
+    const n = rows.reduce((a, x) => a + x.old.n, 0);
+    if (n < FX_MIN) return null;
+    const avg = (side, k) => rows.reduce((a, x) => a + x[side][k] * x[side].n, 0) / n;
+    r = { band: "all", old: { n, made_money: avg("old", "made_money"), sold: avg("old", "sold"), median_return: avg("old", "median_return") },
+      new: { n, made_money: avg("new", "made_money"), sold: avg("new", "sold"), median_return: avg("new", "median_return") },
+      old_fills_without_a_sale: rows.reduce((a, x) => a + x.old_fills_without_a_sale * x.old.n, 0) / n };
+  }
+  if (!r.old.made_money || !r.old.sold) return null;
+  return { win: r.new.made_money / r.old.made_money, sold: r.new.sold / r.old.sold, ret: r.new.median_return - r.old.median_return, row: r };
+}
+function fillAdjustText(g) {
+  const fx = g.fx;
+  if (!fx) return "Not yet re-checked against recorded sales, so expiries may count as fills here.";
+  const r = fx.row, since = state.flipFills?.since != null ? new Date(state.flipFills.since * 3600000).toLocaleDateString([], { month: "short", day: "numeric" }) : "";
+  return `Corrected for expiries: re-run on our own scans since ${since} (${r.old.n.toLocaleString()} signals${r.band === "all" ? ", every speed" : ""}), ${Math.round(r.old_fills_without_a_sale)}% of the old test's fills were hours when nothing sold and listings just ran out or were pulled. Counting only hours with recorded sales took made money from ${Math.round(r.old.made_money)}% to ${Math.round(r.new.made_money)}% and sold from ${Math.round(r.old.sold)}% to ${Math.round(r.new.sold)}%, so the figures above are scaled the same way (unscaled: ${g.ctRaw[1]}% made money, ${g.ctRaw[2]}% sold).`;
 }
 const GEAR_CLS = new Set(["Weapon", "Armor"]);
 const DIP_RULE_CLS = new Set(["Consumable", "Recipe", "Quest"]);
@@ -2231,8 +2263,8 @@ function btCell(g) {
   if (g.grade === "U") return `<td class="num dim" title="${esc(GRADE_TIP.U)}">untested</td>`;
   const cls = GRADE_CLS[g.grade[0]];
   if (g.ct) {
-    const c = g.ct, med = `${c[3] > 0 ? "+" : ""}${c[3]}%`;
-    const tip = `${btWhat(g)}, ${g.crate ? "" : BAND_NAME[g.band] + ", "}backtest Nov 13 – Dec 12: ${c[0].toLocaleString()} signals. Listed as suggested, ${c[1]}% made money and ${c[2]}% sold within 48 hours; median ${med}, sold in about ${c[5]}h. ${c[4] < 0 ? "The average trade lost gold: a few big losers. " : ""}Sold rates there are upper bounds: its source had no sales.`;
+    const c = g.ct, med = `${c[3] > 0 ? "+" : ""}${Math.round(c[3] * 10) / 10}%`;
+    const tip = `${btWhat(g)}, ${g.crate ? "" : BAND_NAME[g.band] + ", "}backtest Nov 13 – Dec 12: ${c[0].toLocaleString()} signals. Listed as suggested, ${Math.round(c[1] * 10) / 10}% made money and ${Math.round(c[2] * 10) / 10}% sold within 48 hours; median ${med}, sold in about ${c[5]}h. ${c[4] < 0 ? "The average trade lost gold: a few big losers. " : ""}${fillAdjustText(g)}`;
     return `<td class="num ${cls}" title="${esc(tip)}">${Math.round(c[1])}% <span class="dim">${c[3] > 0 ? "+" : ""}${Math.round(c[3])}%</span></td>`;
   }
   const s = g.bt;
@@ -2437,14 +2469,6 @@ async function openDetail(id, { keep = false } = {}) {
         </div>
         <div id="vheat"><p class="note">Loading…</p></div>
       </section>
-    <section class="panel detail-wide">
-        <h3 class="panel-head" ${tipHead("expiry")}>Expiry timing · when the cheapest price sells <span>your time zone · ⓘ</span></h3>
-        <div class="chart-controls">
-          <label class="dim">House <select id="xt-house"></select></label>
-          <div class="seg" role="group" aria-label="Listing length">${EXP_DURS.map(d => `<button class="fk" data-xdur="${d}" aria-pressed="${d === 24}">${d} h</button>`).join("")}</div>
-        </div>
-        <div id="xt"><p class="note">Loading…</p></div>
-      </section>
     </div>`;
   if (!dlg.open) dlg.showModal();  // switching from a base item to one of its suffixes reuses the open window
   body.scrollTop = 0; dlg.scrollTop = kept ? kept.top : 0;
@@ -2465,7 +2489,6 @@ async function openDetail(id, { keep = false } = {}) {
   refreshBuyCheck();
   initItemHeat(hist, r);
   initSalesHeat(hist, r);
-  initExpiryTiming(hist, r);
   // range: "1d" | "7d" | "14d" | "All", or { t0, t1 } after a drag to zoom. Double-click or Reset zoom
   // goes back to the last range button; a range button clears the zoom.
   // The last range button picked is remembered (localStorage "chartRange"), so every item opens on it.
@@ -3422,10 +3445,6 @@ const CHART_TIPS = {
   sales: "Sales: units of this item sold in the chosen house between one hourly scan and the next (about :30 past each hour). " +
     "Sold = stacks that shrank, plus listings that vanished with lots of time left at a believable price; ones that may have expired or look like reposts aren't counted, so it's a floor. Brighter green = more sold, dark gray = scanned, none sold. " +
     HEAT_GRID_HOW + " The brightest Avg hours are when buyers are on: the best time to have a listing up.",
-  expiry: "Expiry timing: whether a listing at the cheapest price sells or runs out, by when it's up. " +
-    "Expiring soon: cheap listings with under 2 or 12 hours left at the last scan, and where the lowest buyout goes once they run out. " +
-    "Posting now: of the units listed among the cheapest 15% during the hours of the week a listing posted now would be up, how many sold and how many ran out unsold, from past weeks; with the price sales went through at then, and a better start time if one sold clearly more. " +
-    "The grid shows the same per weekday and hour against the item's all-week rate. A listing that runs out unsold counts against every hour it was up, since the hour it expires mostly reflects when it was posted.",
   goldTraded: "Gold traded: estimated gold that changed hands per day in the chosen house (or all houses added up), last 14 days. " +
     "Each bar = units counted as sold between hourly scans × their price, scaled up to 24 hours when some hours weren't scanned; today's lighter bar is projected from the hours so far. " +
     "It's a floor: a listing posted and bought between two scans is never seen, and doubtful disappearances aren't counted. Top by gold: the items with the most gold traded a day over 7 days; click one to open it. Hover a bar for the day.",
@@ -3586,170 +3605,6 @@ function initSalesHeat(hist, r) {
   sel.onchange = draw;
   draw();
 }
-// ---------- expiry timing (collector/expiry.py) ----------
-// A listing at the floor (among the cheapest 15% of units) that runs out unsold says nobody wanted
-// it at that price for the whole time it was up, so each such unit is spread over the scanned hours
-// it was up ("x" rows from meta.fxsince: [hour, expired, cancelled, floor units, floor avg price,
-// hours up or -1]) and set against the units sold in those hours ("s" rows: [hour, units, copper]).
-// Sell rate for an hour of the week = sold ÷ (sold + floor units that sat unsold through it).
-// The hour a listing expires on its own mostly echoes when it was posted, which is why the whole
-// stretch counts, not the expiry hour.
-const EXP_DURS = [12, 24, 48];
-const EXP_MIN_DAYS = 3;       // days of floor-expiry tracking before any pattern is shown
-const EXP_MIN_UNITS = 20;     // sold + unsold floor units a window needs to be compared
-const EXP_BETTER = 0.1;       // a start time must beat posting now by 10 points to be suggested
-const WEEK_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const hourOfWeek = h => { const d = new Date(h * 3600000); return d.getDay() * 24 + d.getHours(); };
-function expiryCells(e, hid) {
-  const since = state.meta?.fxsince;
-  const scanned = (state.meta?.vhours?.[hid] || []).map(r => r[0]).filter(h => since != null && h >= since);
-  if (!scanned.length) return null;
-  const S = new Set(scanned);
-  const mkt = new Map((e?.h || []).map(p => [p[0], p[2]]));
-  const cells = Array.from({ length: 168 }, () => ({ sold: 0, unsold: 0, sv: 0, sm: 0, ev: 0, em: 0, n: 0 }));
-  for (const h of scanned) cells[hourOfWeek(h)].n++;
-  for (const r of e?.s || []) {
-    if (!S.has(r[0])) continue;
-    const c = cells[hourOfWeek(r[0])], m = mkt.get(r[0]);
-    c.sold += r[1];
-    if (r[2] && m) { c.sv += r[2] / m; c.sm += r[1]; }   // sum of (price ÷ market) per unit sold
-  }
-  for (const r of e?.x || []) {
-    if (r.length < 6 || !S.has(r[0])) continue;
-    const L = Math.min(48, r[5] > 0 ? r[5] : 24), m = mkt.get(r[0]);
-    const up = [];
-    for (let h = r[0] - L + 1; h <= r[0]; h++) if (S.has(h)) up.push(h);
-    if (!up.length) continue;
-    for (const h of up) {
-      const c = cells[hourOfWeek(h)], u = r[3] / up.length;
-      c.unsold += u;
-      if (m) { c.ev += u * r[4] / m; c.em += u; }   // its price ÷ market value when it ran out
-    }
-  }
-  return { cells, days: scanned.length / 24 };
-}
-// Totals over the hours of the week a listing posted at hour-of-week `start` for `dur` hours is up.
-function expiryWindow(cells, start, dur) {
-  const t = { sold: 0, unsold: 0, sv: 0, sm: 0, ev: 0, em: 0, n: 0 };
-  for (let i = 0; i < dur; i++) { const c = cells[(start + i) % cells.length]; for (const k in t) t[k] += c[k]; }
-  t.rate = t.sold + t.unsold >= EXP_MIN_UNITS ? t.sold / (t.sold + t.unsold) : null;
-  return t;
-}
-function expiryTiming(e, hid, dur, nowHour = Math.floor(Date.now() / 3600000)) {
-  const ec = expiryCells(e, hid);
-  if (!ec) return null;
-  const { days } = ec;
-  // Under a week of scans most hours of the week haven't been seen yet: fold the days together and
-  // compare by hour of day instead.
-  const weekly = days >= 7;
-  const cells = weekly ? ec.cells : Array.from({ length: 24 }, (_, x) => {
-    const o = { sold: 0, unsold: 0, sv: 0, sm: 0, ev: 0, em: 0, n: 0 };
-    for (let d = 0; d < 7; d++) for (const k in o) o[k] += ec.cells[d * 24 + x][k];
-    return o;
-  });
-  const all = expiryWindow(cells, 0, cells.length);
-  const start = hourOfWeek(nowHour) % cells.length, now = expiryWindow(cells, start, dur);
-  let best = null;
-  for (let s = 0; s < cells.length; s++) {
-    const w = expiryWindow(cells, s, dur);
-    if (w.rate != null && (!best || w.rate > best.rate)) best = { ...w, start: s };
-  }
-  return { cells: ec.cells, days, weekly, all, now, start, best, dur };
-}
-const howText = (s, weekly = true) => `${weekly ? WEEK_DAYS[Math.floor(s / 24)] + " " : ""}${new Date(2000, 0, 1, s % 24).toLocaleTimeString([], { hour: "numeric" })}`;
-// Lowest buyout once the cheapest listings about to run out are gone (expiry.py "e": [after 2 h, units, after 12 h, units]).
-function expiringSoonText(e, plain = false) {
-  const x = e?.e, low = e?.l?.[0]?.[0];
-  if (!x || !low) return "";
-  const m = plain ? moneyText : money;
-  const part = (after, units, within) => {
-    if (!units) return null;
-    if (!after) return `all ${units.toLocaleString()} listed run out within ${within} unless they sell`;
-    if (after < low * 1.05) return null;
-    return `${units.toLocaleString()} under ${m(after)} run out within ${within}: the lowest buyout goes to ${m(after)} (+${Math.round((after / low - 1) * 100)}%) unless someone lists lower`;
-  };
-  const a = part(x[0], x[1], "2 h"), b = x[2] !== x[0] ? part(x[2], x[3], "12 h") : null;
-  return [a, b].filter(Boolean).join("; ");
-}
-// Short form for the listings panel: "Lowest buyout → 24c (+20%) within 2 h, 27c (+35%) within 12 h".
-function expiringSoonShort(e) {
-  const x = e?.e, low = e?.l?.[0]?.[0];
-  if (!x || !low) return "";
-  const p = (after, units, within) => !units ? null : !after ? `nothing left within ${within}`
-    : after >= low * 1.05 ? `${money(after)} (+${Math.round((after / low - 1) * 100)}%) within ${within}` : null;
-  const parts = [p(x[0], x[1], "2 h"), x[2] !== x[0] ? p(x[2], x[3], "12 h") : null].filter(Boolean);
-  return parts.length ? `⏳ As cheap listings expire, lowest buyout → ${parts.join(", ")}` : "";
-}
-function expiryPanel(hist, r, hid, dur) {
-  const e = hist[hid], h = state.houses.find(x => x.id === hid), notes = [];
-  const soon = expiringSoonText(e);
-  if (soon) notes.push(`<p><b>Expiring soon:</b> ${soon}. Rises like this held at least half their gain 3 hours later about 7 times in 10 (Dec 13–16), so it can pay to wait before undercutting.</p>`);
-  const t = expiryTiming(e, hid, dur);
-  const since = state.meta?.fxsince;
-  if (!t || t.days < EXP_MIN_DAYS) {
-    const ready = since != null ? new Date((since + EXP_MIN_DAYS * 24) * 3600000).toLocaleDateString([], { month: "short", day: "numeric" }) : null;
-    notes.push(`<p class="note">Timing needs ${EXP_MIN_DAYS} days of expiry prices${ready ? `; the first pattern shows around ${ready}` : ""}, and weekday patterns need 2 weeks or more. Until then it can't say which times of the week the floor price goes unsold.</p>`);
-    return notes.join("");
-  }
-  if (t.all.rate == null) {
-    notes.push(`<p class="note">Too few sales or expiries at the floor in ${esc(h.name)} yet to compare times (${Math.round(t.all.sold + t.all.unsold)} units).</p>`);
-    return notes.join("");
-  }
-  const P = v => `${Math.round(v * 100)}%`;
-  const mv = r.per[h.idx]?.[1];
-  const lines = [];
-  const span = t.weekly ? "of the week" : "of the day", allTxt = t.weekly ? "all week" : "all day";
-  const wholeDay = !t.weekly && dur >= 24;
-  const nowTxt = wholeDay ? `<b>${P(t.all.rate)}</b> of the cheapest-priced units in past scans sold and the rest ran out unsold. A ${dur} h listing is up through every hour of the day, so when you post it only starts to matter once weekdays can be compared`
-    : t.now.rate == null ? `too few units at the cheapest price in those hours ${span} to judge a ${dur} h listing posted now`
-    : `of the cheapest-priced units up over the same ${dur} h ${span} in past scans, <b>${P(t.now.rate)}</b> sold and the rest ran out unsold (${allTxt}: ${P(t.all.rate)})`;
-  lines.push(`<b>Posting now</b> (${howText(t.start, t.weekly)}): ${nowTxt}.`);
-  const sr = w => w.sm >= EXP_MIN_UNITS ? w.sv / w.sm : null;
-  const nowSr = sr(t.now), allSr = sr(t.all);
-  if (nowSr != null) lines.push(`Sales in that stretch went through at ${P(nowSr)} of market value at the time${allSr != null ? ` (${allTxt} ${P(allSr)})` : ""}${mv ? `, about <b>${money(Math.round(mv * nowSr))}</b> at today's market value` : ""}.`);
-  if (t.now.em >= 5) {
-    const xr = t.now.ev / t.now.em;
-    lines.push(`Cheapest-priced listings that ran out unsold then were at ${P(xr)} of market value${nowSr != null && xr > nowSr ? ": list under that" : ""}.`);
-  }
-  if (wholeDay) {}
-  else if (t.best && t.now.rate != null && t.best.rate >= t.now.rate + EXP_BETTER && t.best.start !== t.start)
-    lines.push(`Better: post at <b>${howText(t.best.start, t.weekly)}</b> for ${dur} h, when ${P(t.best.rate)} sold.`);
-  else if (t.now.rate != null) lines.push(`No time ${span} does clearly better for a ${dur} h listing.`);
-  if (!t.weekly) lines.push(`<span class="dim">By hour of day until there's a full week of scans; weekdays after that.</span>`);
-  notes.push(`<p>${lines.join(" ")}</p>`);
-  // Grid: sell rate by weekday x hour against this item's all-week rate (gold = sells better, blue = worse).
-  const hourLabel = x => new Date(2000, 0, 1, x).toLocaleTimeString([], { hour: "numeric" });
-  let g = `<div class="heat" role="img" aria-label="${esc(`${r.name}, ${h.name}: share of cheapest-priced units that sold, by weekday and hour`)}"><span></span>`;
-  for (let x = 0; x < 24; x++) g += `<span class="hh">${x % 3 === 0 ? hourLabel(x) : ""}</span>`;
-  for (const d of [1, 2, 3, 4, 5, 6, 0]) {
-    g += `<span class="hd">${WEEK_DAYS[d]}</span>`;
-    for (let x = 0; x < 24; x++) {
-      const c = t.cells[d * 24 + x], tot = c.sold + c.unsold;
-      const rate = tot >= 1 ? c.sold / tot : null;
-      const title = `${WEEK_DAYS[d]} ${hourLabel(x)}` + (!c.n ? " · not scanned" : rate == null ? " · nothing at the floor" : ` · ${P(rate)} sold (${Math.round(c.sold)} sold, ${Math.round(c.unsold)} ran out) over ${c.n} scan${c.n === 1 ? "" : "s"}`);
-      g += `<span class="hc" style="background:${rate == null ? (c.n ? "#3a3833" : "transparent") : heatColor(rate - t.all.rate, 0.3)}" title="${esc(title)}"></span>`;
-    }
-  }
-  g += `</div><div class="heat-legend"><span>30 pts worse</span>${[-1, -.6, -.25, 0, .25, .6, 1].map(k => `<i style="background:${heatColor(k * 0.3, 0.3)}"></i>`).join("")}<span>30 pts better</span><span class="dim">· than this item's average ${P(t.all.rate)}</span></div>`;
-  notes.push(g);
-  notes.push(`<p class="note">From ${Math.floor(t.days)} day${Math.floor(t.days) === 1 ? "" : "s"} of hourly scans in ${esc(h.name)}. A listing priced among the cheapest that runs out unsold counts against every hour it was up, not just the hour it expired, since that hour mostly reflects when it was posted. ${t.days < 14 ? "Each hour of the week has only been seen once or twice, so treat single squares as noise; the posting-now figures add up a whole listing's hours and are steadier. " : ""}Listings that left in their last 2 hours are counted as expired, so a few late sales are missed.</p>`);
-  return notes.join("");
-}
-function initExpiryTiming(hist, r) {
-  const sel = document.getElementById("xt-house"), el = document.getElementById("xt");
-  const houses = state.houses.filter(h => hist[h.id]);
-  if (!houses.length) { el.innerHTML = `<p class="note">Not listed in any house shown.</p>`; return; }
-  const top = houses.slice().sort((a, b) => (r.per[b.idx]?.[3] || 0) - (r.per[a.idx]?.[3] || 0))[0];
-  sel.innerHTML = houses.map(h => `<option value="${h.id}" ${h === top ? "selected" : ""}>${esc(h.name)}</option>`).join("");
-  let dur = 24;
-  const draw = () => { el.innerHTML = expiryPanel(hist, r, +sel.value, dur); };
-  sel.onchange = draw;
-  document.querySelectorAll("[data-xdur]").forEach(b => b.onclick = () => {
-    document.querySelectorAll("[data-xdur]").forEach(x => x.setAttribute("aria-pressed", x === b));
-    dur = +b.dataset.xdur; draw();
-  });
-  draw();
-}
 function renderMarketHeat() {
   const sel = document.getElementById("heat-market-house"), el = document.getElementById("side-heat");
   const hm = state.heat;
@@ -3887,7 +3742,7 @@ function listingsPanel(hist, r) {
     if (!levels || !levels.length) return `<div class="book"><div class="label">${swatch(h)}${esc(h.name)}</div><p class="note">Not listed</p></div>`;
     const shown = levels.reduce((s, l) => s + l[1], 0);
     const more = p && p[3] > shown ? `<p class="note">${(p[3] - shown).toLocaleString()} more units at higher prices</p>` : "";
-    return `<div class="book"><div class="label">${swatch(h)}${esc(h.name)} <span class="dim">${p ? `${p[3].toLocaleString()} units · ${p[4].toLocaleString()} listings` : ""}</span></div>${expiringSoonShort(hist[h.id]) ? `<p class="note xsoon" title="${esc(`From the time left on each listing at the last scan: ${expiringSoonText(hist[h.id], true)}. Unless someone lists lower. See Expiry timing below.`)}">${expiringSoonShort(hist[h.id])}</p>` : ""}
+    return `<div class="book"><div class="label">${swatch(h)}${esc(h.name)} <span class="dim">${p ? `${p[3].toLocaleString()} units · ${p[4].toLocaleString()} listings` : ""}</span></div>
       <div class="book-scroll"><table class="grid"><thead><tr><th class="num">Price each</th><th class="num">Qty</th><th class="num" title="Number of listings at this price">Lst</th></tr></thead><tbody>
       ${levels.map(l => `<tr><td class="num">${money(l[0])}</td><td class="num">${l[1].toLocaleString()}</td><td class="num dim">${l[2].toLocaleString()}</td></tr>`).join("")}
       </tbody></table></div>${more}</div>`;

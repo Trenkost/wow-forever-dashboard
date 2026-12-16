@@ -944,12 +944,10 @@ def main() -> int:
     market = dict(meta.get("market") or {})
     vhours = dict(meta.get("vhours") or {})
     xsince = meta.get("xsince") or hour   # first hour hourly expiries ("x" rows) were recorded
-    fxsince = meta.get("fxsince") or hour  # first hour expiries at the floor (expiry.py) were recorded
+    fxsince = meta.get("fxsince") or hour  # first hour expiries at the floor (velocity.diff floor_out) were recorded
     ladders_by_house: dict[int, dict] = {}
     spreads_by_house: dict[int, dict] = {}
     bids_by_house: dict[int, dict] = {}
-    soon_by_house: dict[int, dict] = {}
-    vsoon_by_house: dict[int, dict] = {}
     vbids_by_house: dict[int, dict] = {}
     recipe_book = {}
     if args.base_url and meta:
@@ -1031,12 +1029,6 @@ def main() -> int:
             except Exception as e:  # an extra: never let it stop the price update
                 print(f"Suffix variants for house {hid} failed: {e}", file=sys.stderr)
                 vstats_by_house[hid] = None
-            try:  # cheap listings about to expire, and the lowest buyout once they're gone (expiry.py)
-                import expiry
-                soon_by_house[hid] = expiry.soon(auctions)
-                vsoon_by_house[hid] = expiry.soon(vauctions)
-            except Exception as e:  # an extra: never let it stop the price update
-                print(f"Expiry forecast for house {hid} failed: {e}", file=sys.stderr)
             try:  # current bids on gear, per item (bids.py)
                 import bids
                 bids_by_house[hid] = bids.house(auctions)
@@ -1069,12 +1061,6 @@ def main() -> int:
         }
         set_listings(history, ladders_by_house)
         set_listings(vhistory, vladders)
-        try:
-            import expiry
-            expiry.store(history, soon_by_house, shard_of)
-            expiry.store(vhistory, vsoon_by_house, shard_of)
-        except Exception as e:  # an extra: never let it stop the price update
-            print(f"Expiry forecast failed: {e}", file=sys.stderr)
         try:
             import bids
             bids.store(history, bids_by_house, hour, shard_of)
@@ -1434,6 +1420,13 @@ def main() -> int:
               f"{max(gh['hours'].values(), default=0)} scanned hours.")
     except Exception as e:
         print(f"Gap history failed: {e}", file=sys.stderr)
+    try:  # flip backtest with fills that ignore expiries, to correct F3's grades (flip_fills.py)
+        import flip_fills
+        ff = flip_fills.build(history.values(), meta, items, prices)
+        write_json(out / "flip_fills.json", ff)
+        print(f"Flip fills: {len(ff['rows'])} rows re-scored with recorded sales.")
+    except Exception as e:
+        print(f"Flip fills failed: {e}", file=sys.stderr)
     # Suffix variants: latest stats and trends per "<item>:<bonus>", plus suffix names.
     prev_v = state["variants"] if state["variants"].get("houses") == house_ids else {}
     vlatest = (prev_v.get("items") or {}) if not vstats_by_house else {}
