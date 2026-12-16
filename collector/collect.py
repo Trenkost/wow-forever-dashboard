@@ -561,7 +561,8 @@ def track_velocity(history: dict, cache: dict, coverage: dict, hid: int, auction
     if prev and prev.get("lm") == last_mod:
         return  # same snapshot as last run: nothing new to compare
     usable = prev is not None and 1 <= snap - prev["hour"] <= velocity.MAX_GAP_HOURS
-    state, flows = velocity.diff(prev["state"] if usable else None, velocity.compact(auctions), snap)
+    floors: dict = {}
+    state, flows = velocity.diff(prev["state"] if usable else None, velocity.compact(auctions), snap, floors)
     cache[ckey] = {"hour": snap, "lm": last_mod, "state": state}
     what = "suffix variants" if variants else "items"
     if not usable:
@@ -579,7 +580,7 @@ def track_velocity(history: dict, cache: dict, coverage: dict, hid: int, auction
         entry = history[shard_of(item_id)].setdefault(str(item_id), {}).setdefault(str(hid), {})
         velocity.merge_rows(entry, day, flow)
         if one_hour:
-            velocity.merge_hourly(entry, snap, flow[0], flow[3], flow[4])
+            velocity.merge_hourly(entry, snap, flow[0], flow[3], flow[4], flow[1], floors.get(item_id))
     print(f"House {hid}: velocity for {len(flows)} {what} "
           f"({sum(f[0] for f in flows.values()):,} units sold, {sum(f[3] for f in flows.values()):,} expired).")
 
@@ -943,6 +944,7 @@ def main() -> int:
     market = dict(meta.get("market") or {})
     vhours = dict(meta.get("vhours") or {})
     xsince = meta.get("xsince") or hour   # first hour hourly expiries ("x" rows) were recorded
+    fxsince = meta.get("fxsince") or hour  # first hour expiries at the floor (velocity.diff floor_out) were recorded
     ladders_by_house: dict[int, dict] = {}
     spreads_by_house: dict[int, dict] = {}
     bids_by_house: dict[int, dict] = {}
@@ -1055,6 +1057,7 @@ def main() -> int:
             "region": args.region, "ruleset": args.ruleset, "updatedAt": now,
             "houses": [house_meta[h] for h, _ in houses if h in house_meta],
             "shards": SHARDS, "velocity": coverage, "market": market, "vhours": vhours, "xsince": xsince,
+            "fxsince": fxsince,
         }
         set_listings(history, ladders_by_house)
         set_listings(vhistory, vladders)
@@ -1417,6 +1420,13 @@ def main() -> int:
               f"{max(gh['hours'].values(), default=0)} scanned hours.")
     except Exception as e:
         print(f"Gap history failed: {e}", file=sys.stderr)
+    try:  # flip backtest with fills that ignore expiries, to correct F3's grades (flip_fills.py)
+        import flip_fills
+        ff = flip_fills.build(history.values(), meta, items, prices)
+        write_json(out / "flip_fills.json", ff)
+        print(f"Flip fills: {len(ff['rows'])} rows re-scored with recorded sales.")
+    except Exception as e:
+        print(f"Flip fills failed: {e}", file=sys.stderr)
     # Suffix variants: latest stats and trends per "<item>:<bonus>", plus suffix names.
     prev_v = state["variants"] if state["variants"].get("houses") == house_ids else {}
     vlatest = (prev_v.get("items") or {}) if not vstats_by_house else {}

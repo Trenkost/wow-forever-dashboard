@@ -28,7 +28,7 @@ async function getJSON(path) {
 
 // Every file the tables are built from, fetched together. Optional ones come back null when missing.
 async function fetchCore() {
-  const [meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads, gapLad, vendor] = await Promise.all([
+  const [meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads, gapLad, vendor, flipFills] = await Promise.all([
     getJSON("data/meta.json"), getJSON("data/latest.json"), getJSON("data/items.json"),
     getJSON("data/trends.json").catch(() => null), // optional: written by newer collector runs
     getJSON("data/invest.json").catch(() => null),  // optional: investment signals
@@ -39,12 +39,14 @@ async function fetchCore() {
     getJSON("data/spreads.json").catch(() => null),  // optional: same-house undercuts and gear bids
     getJSON("data/gaps.json").catch(() => null),  // optional: cheap listings per house, for "how many to buy"
     getJSON("data/vendor.json").catch(() => null),  // optional: vendor sell prices, for deposits
+    getJSON("data/flip_fills.json").catch(() => null),  // optional: flip backtest re-scored without expiries
   ]);
-  return { meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads, gapLad, vendor };
+  return { meta, latest, items, trends, invest, market, retailLaunches, variants, liquidity, spreads, gapLad, vendor, flipFills };
 }
 // Put fetched data into state and build the item rows (state.rowsAll).
 function applyCore(d) {
   state.vendor = d.vendor || {};
+  state.flipFills = d.flipFills;
   state.spreads = d.spreads;
   state.gapLad = d.gapLad;
   state.variants = d.variants;
@@ -2105,13 +2107,43 @@ function flipCertainty(g) {
     const strat = crate ? CT_CRATE[g.sig] : CT_STRAT[g.sig], band = crate ? "all" : velBand(g.soldDay);
     const ct = FLIP_CT[`${g.s.name}|${strat}|${band}`] || FLIP_CT[`${g.s.name}|${strat}|all`];
     if (!ct) return { score: null };
-    let score = wilsonLow(ct[1] / 100, ct[0]) * 100;
-    if (ct[4] < 0) score -= 5;
-    if (ct[3] <= 0) score = Math.min(score, 44);
-    return { score, ct, band: FLIP_CT[`${g.s.name}|${strat}|${band}`] ? band : "all", crate };
+    const fx = fillAdjust(g.s.name, strat, band);
+    const c = fx ? [ct[0], Math.min(100, ct[1] * fx.win), Math.min(100, ct[2] * fx.sold), ct[3] + fx.ret, ...ct.slice(4)] : ct;
+    let score = wilsonLow(c[1] / 100, c[0]) * 100;
+    if (c[4] < 0) score -= 5;
+    if (c[3] <= 0) score = Math.min(score, 44);
+    return { score, ct: c, ctRaw: ct, fx, band: FLIP_CT[`${g.s.name}|${strat}|${band}`] ? band : "all", crate };
   }
   const bt = FLIP_BT[g.sig]?.[g.s.name];
   return bt ? { score: Math.max(0, bt[0] - 15), bt } : { score: null };
+}
+// Expiries in the backtest (collector/flip_fills.py, data/flip_fills.json). The Nov 13 – Dec 12 backtest had no sales, so
+// it counted a fill whenever the lowest other listing was at or above your price and units listed fell, and units also
+// fall when listings expire. The hourly job re-runs the same signals on our own scans, which record sales and expiries
+// apart, and scores each both ways; the grade scales the old made-money and sold rates by new ÷ old for the same house,
+// signal and speed band (every band together when that one is thin), and shifts the median return by the difference.
+const FX_STRAT = { lone15: "snipe15", lone15_crates: "snipe15", lone25: "snipe25", lone25_crates: "snipe25",
+  dip_day1: "dip_day1", dip_day1_rule: "dip_day1", dip_crates_day1: "dip_day1", dip_day2plus: "dip_day2plus", dip_crates_day2plus: "dip_day2plus" };
+const FX_MIN = 100;   // signals a re-scored row needs before it changes a grade
+function fillAdjust(house, strat, band) {
+  const rows = (state.flipFills?.rows || []).filter(r => r.house === house && r.strategy === FX_STRAT[strat]);
+  let r = rows.find(x => x.band === band && x.old.n >= FX_MIN);
+  if (!r) {
+    const n = rows.reduce((a, x) => a + x.old.n, 0);
+    if (n < FX_MIN) return null;
+    const avg = (side, k) => rows.reduce((a, x) => a + x[side][k] * x[side].n, 0) / n;
+    r = { band: "all", old: { n, made_money: avg("old", "made_money"), sold: avg("old", "sold"), median_return: avg("old", "median_return") },
+      new: { n, made_money: avg("new", "made_money"), sold: avg("new", "sold"), median_return: avg("new", "median_return") },
+      old_fills_without_a_sale: rows.reduce((a, x) => a + x.old_fills_without_a_sale * x.old.n, 0) / n };
+  }
+  if (!r.old.made_money || !r.old.sold) return null;
+  return { win: r.new.made_money / r.old.made_money, sold: r.new.sold / r.old.sold, ret: r.new.median_return - r.old.median_return, row: r };
+}
+function fillAdjustText(g) {
+  const fx = g.fx;
+  if (!fx) return "Not yet re-checked against recorded sales, so expiries may count as fills here.";
+  const r = fx.row, since = state.flipFills?.since != null ? new Date(state.flipFills.since * 3600000).toLocaleDateString([], { month: "short", day: "numeric" }) : "";
+  return `Corrected for expiries: re-run on our own scans since ${since} (${r.old.n.toLocaleString()} signals${r.band === "all" ? ", every speed" : ""}), ${Math.round(r.old_fills_without_a_sale)}% of the old test's fills were hours when nothing sold and listings just ran out or were pulled. Counting only hours with recorded sales took made money from ${Math.round(r.old.made_money)}% to ${Math.round(r.new.made_money)}% and sold from ${Math.round(r.old.sold)}% to ${Math.round(r.new.sold)}%, so the figures above are scaled the same way (unscaled: ${g.ctRaw[1]}% made money, ${g.ctRaw[2]}% sold).`;
 }
 const GEAR_CLS = new Set(["Weapon", "Armor"]);
 const DIP_RULE_CLS = new Set(["Consumable", "Recipe", "Quest"]);
@@ -2231,8 +2263,8 @@ function btCell(g) {
   if (g.grade === "U") return `<td class="num dim" title="${esc(GRADE_TIP.U)}">untested</td>`;
   const cls = GRADE_CLS[g.grade[0]];
   if (g.ct) {
-    const c = g.ct, med = `${c[3] > 0 ? "+" : ""}${c[3]}%`;
-    const tip = `${btWhat(g)}, ${g.crate ? "" : BAND_NAME[g.band] + ", "}backtest Nov 13 – Dec 12: ${c[0].toLocaleString()} signals. Listed as suggested, ${c[1]}% made money and ${c[2]}% sold within 48 hours; median ${med}, sold in about ${c[5]}h. ${c[4] < 0 ? "The average trade lost gold: a few big losers. " : ""}Sold rates there are upper bounds: its source had no sales.`;
+    const c = g.ct, med = `${c[3] > 0 ? "+" : ""}${Math.round(c[3] * 10) / 10}%`;
+    const tip = `${btWhat(g)}, ${g.crate ? "" : BAND_NAME[g.band] + ", "}backtest Nov 13 – Dec 12: ${c[0].toLocaleString()} signals. Listed as suggested, ${Math.round(c[1] * 10) / 10}% made money and ${Math.round(c[2] * 10) / 10}% sold within 48 hours; median ${med}, sold in about ${c[5]}h. ${c[4] < 0 ? "The average trade lost gold: a few big losers. " : ""}${fillAdjustText(g)}`;
     return `<td class="num ${cls}" title="${esc(tip)}">${Math.round(c[1])}% <span class="dim">${c[3] > 0 ? "+" : ""}${Math.round(c[3])}%</span></td>`;
   }
   const s = g.bt;

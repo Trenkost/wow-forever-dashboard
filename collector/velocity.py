@@ -40,6 +40,14 @@ Hourly expiries, for the item chart's "Left the AH" pane: likewise "x":
 listing of the item expired or was cancelled, kept as long as "s". meta.json's
 "xsince" is the first hour these were recorded: an hour from then on that is in
 vhours but has no "x" row means "scanned, none expired or cancelled".
+
+From Dec 16 2026 (meta.json "fxsince") both carry more, for the flip backtests
+(tools/flip_fills.py): "s" rows are [hour, units sold, copper paid], and an "x" row
+for an hour when listings at the floor ran out unsold gets three more fields,
+[hour, expired, cancelled, floor units, their average price, average hours up or -1].
+"At the floor" = priced at or under the cheapest 15% of the item's units the hour
+before. Those are listings a buyer would have reached first and still didn't take:
+when units leave the book that way, it's not a fill at that price.
 """
 
 from __future__ import annotations
@@ -117,12 +125,17 @@ def _median(values: list[int]) -> int:
     return values[len(values) // 2]
 
 
-def diff(prev: dict[int, list] | None, cur: dict[int, list], hour: int) -> tuple[dict[int, list], dict[int, list]]:
+def diff(prev: dict[int, list] | None, cur: dict[int, list], hour: int,
+         floor_out: dict | None = None) -> tuple[dict[int, list], dict[int, list]]:
     """Compare two snapshots of one house.
 
     prev: listing state from the previous snapshot, or None when there is no usable
           previous snapshot (first run, cache lost, or a gap of more than MAX_GAP_HOURS).
     cur:  compact() of the new snapshot.
+    floor_out: if given, filled with expiries at the floor, per item:
+          [units, copper, units with a known posting hour, unit-hours they were up].
+          "At the floor" = priced at or under the cheapest 15% of the item's units last hour:
+          among the cheapest listings, and still nobody bought it while it was up.
     Returns (new listing state, flows {item: row without the day column}).
     """
     cheapest: dict[int, int] = {}
@@ -181,6 +194,16 @@ def diff(prev: dict[int, list] | None, cur: dict[int, list], hour: int) -> tuple
             r[6 + N_SELL + N_CUT - 1] += 1                        # left without being undercut
         if bucket <= 1:
             r[3] += qty                                           # expired
+            if floor_out is not None:
+                if item not in floors:
+                    floors[item] = _unit_floor(units[item])
+                if price <= floors[item]:
+                    f = floor_out.setdefault(item, [0, 0, 0, 0])
+                    f[0] += qty
+                    f[1] += qty * price
+                    if 0 <= first < hour:
+                        f[2] += qty
+                        f[3] += qty * (hour - first)
             continue
         if comm and item in kept_min:
             # Cheapest survivor first, then a cap: a stack priced far above where the item
@@ -227,10 +250,21 @@ def merge_rows(entry: dict, day: int, flow: list) -> None:
         rows.pop(0)
 
 
-def merge_hourly(entry: dict, hour: int, sold: int, expired: int = 0, cancelled: int = 0) -> None:
+def merge_hourly(entry: dict, hour: int, sold: int, expired: int = 0, cancelled: int = 0,
+                 value: int | None = None, floor: list | None = None) -> None:
     """Record one scanned hour's units sold ("s" rows) and units expired and cancelled ("x" rows)
-    for an item. Hours with none are left out."""
-    for key, vals in (("s", [sold]), ("x", [expired, cancelled])):
+    for an item. Hours with none are left out.
+
+    value: copper paid for the units sold, kept as the s row's third field (from Dec 16 2026).
+    floor: expiries at the floor that hour, from diff(floor_out=...): [units, copper, units with
+    a known posting hour, unit-hours up]. Kept on the x row as three more fields: units, average
+    price, and average hours those listings were up (-1 if unknown)."""
+    xvals = [expired, cancelled]
+    if floor and floor[0] > 0:
+        xvals += [floor[0], int(round(floor[1] / floor[0])),
+                  int(round(floor[3] / floor[2])) if floor[2] else -1]
+    svals = [sold] if value is None or not sold else [sold, value]
+    for key, vals in (("s", svals), ("x", xvals)):
         if not any(v > 0 for v in vals):
             continue
         rows = entry.setdefault(key, [])
