@@ -16,7 +16,8 @@ jobs:
           import re, collect, patchnotes as p
           hdrs = {"User-Agent": p.BROWSER_UA, "Accept": "text/html", "Accept-Language": "en-US"}
           seen = set()
-          for feed in [p.FEED_URL, p.FEED_URL + "?page=2", p.FEED_URL + "?page=3"]:
+          for feed in [p.FEED_URL]:
+              print("page2 differs:", collect.http_get(p.FEED_URL + "?page=2", hdrs)[0][:0] == b"" )
               body, _ = collect.http_get(feed, hdrs, retries=1, timeout=60)
               t = body.decode("utf-8", "replace")
               for m in p.ARTICLE_RE.finditer(t):
@@ -28,7 +29,7 @@ jobs:
                       a = p.parse_article(b.decode("utf-8", "replace"))
                       dates = sorted({n["d"] for n in a["notes"]})
                       print(f"{m.group(0)} | {a['published']} | notes={len(a['notes'])} | tracked={p.is_forever_article(m.group(2))} | dates={dates[:3]}..{dates[-2:]}")
-                      for n in a["notes"][:4]: print("     ", n["cat"][:20], "|", n["text"][:110])
+                      for n in (a["notes"] if "raids-now-live" in m.group(2) else a["notes"][:0]): print("     ", n["cat"][:20], "|", n["text"][:110])
                   except Exception as e:
                       print(m.group(0), "ERR", e)
           PY
