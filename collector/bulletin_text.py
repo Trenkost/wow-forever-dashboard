@@ -118,6 +118,20 @@ T = {
         "flavor": ["{h} buyers clear out {n}, listings {t}", "Coin changes hands for {n} in {h}: listings {t}",
                    "Adventurers buy up {n} in {h}: listings {t}", "{n} carted off by {h} buyers, listings {t}"],
     },
+    # Listings that shrank without buyers: they timed out unsold. {c} units sold in the window.
+    "expire": {
+        "wire": ["{n} expires unsold in {h}: listings {t}", "{h}: {n} auctions lapse, listings {t}",
+                 "{n} supply {t} in {h} as auctions run out", "Expiries cut {n} in {h}: listings {t}",
+                 "{n} listings {t} in {h}; only {c} sold"],
+        "desk": ["No bid: {n} times out in {h}, listings {t}", "{n} inventory {t} in {h} on expiries, not sales",
+                 "Unsold {n} rolls off the {h} book: listings {t}", "{n} listings {t} in {h}; buyers took just {c}",
+                 "Expiry wave in {n}, {h}: listings {t}"],
+        "color": ["Nobody's buying: {n} expires in {h}, listings {t}", "{n} goes stale in {h}: listings {t}",
+                  "Timed out: {n} listings {t} in {h}", "{n} sits and expires in {h}, listings {t}"],
+        "flavor": ["{n} gathers dust, then vanishes from {h} stalls: listings {t}", "Unsold {n} returned to sellers' mailboxes in {h}: listings {t}",
+                   "The {h} auctioneer sends {n} home unsold: listings {t}", "{n} goes back in the bags in {h}, listings {t}",
+                   "No takers for {n} in {h}: listings {t}, only {c} sold"],
+    },
     "dips": {
         "wire": ["{c} new dips open, led by {n}", "{c} items trade under usual price; {n} deepest", "{n} leads {c} new dips",
                  "Dips: {c} new, {n} the deepest", "{c} items below normal; {n} furthest"],

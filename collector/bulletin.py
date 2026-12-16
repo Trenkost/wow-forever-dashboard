@@ -85,6 +85,11 @@ SALES_COVER = 0.5               # with fewer than half the window's hours scanne
 # through is often 30-40%), so "more bought than usual" is the test, not "more bought than expired".
 # Otherwise a rise or a shrinking supply is told in price-only words.
 DEMAND_PACE = 1.0
+# Listings that shrank by a supply story's size without buyers (the sales check failed), on days when
+# more units expired than were cancelled, make an "expired" story instead: listings timing out unsold.
+# Ranked like supply stories, times EXPIRE_WEIGHT; up to EXPIRE_STORIES per house.
+EXPIRE_WEIGHT = 0.7
+EXPIRE_STORIES = 2
 DEMAND_SHARE = 0.25
 SUPPLY_MIN_RATIO = 0.25
 SUPPLY_MIN_UNITS = 20
@@ -217,7 +222,7 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
                      "u0": 0, "u1": 0} for h in hids}
     sectors: dict[tuple, dict] = {}
     movers = {h: [] for h in hids}
-    swings, supply = [], []
+    swings, supply, expired = [], [], []
     item_moves: dict[int, list] = {}   # for hotfix tie-ins: [sum w*ratio, sum w]
     start_low: dict[tuple, int] = {}   # (item, house) -> lowest buyout at the start, for "new dip"
     day0 = time.strftime("%Y-%m-%d", time.gmtime((start - 72) * 3600))
@@ -319,6 +324,11 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
                                        demand(e, h, sold, thr, ws, gone) if du < 0 else 0])
                     else:
                         held.append(["supply", int(key), h, round(du / max(a[3], 1), 4), ws, gone])
+                        days = range(start // 24, end // 24 + 1)
+                        rows = [r for r in e.get("v") or [] if r[0] in days]
+                        exp, canc = sum(r[4] for r in rows), sum(r[5] for r in rows)
+                        if exp > 0 and exp >= canc:   # mostly timed out, not pulled by their sellers
+                            expired.append([int(key), h, a[3], b[3], int(du * b[2]), round(sold), min(a[2], b[2]), ws])
 
     # Gold traded: vhours [hour, units sold, copper] cover the hour before each key.
     def traded(h, lo, hi):
@@ -356,6 +366,7 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
                           "down": sorted([r for r in rows if r[3] < 0], key=lambda r: -mover_score(r))[:TOP]}
     swings.sort(key=lambda r: -abs(r[4]))
     supply.sort(key=lambda r: -supply_score(r))
+    expired.sort(key=lambda r: -supply_score(r))
 
     dip_new, dip_open = [], []
     for h in hids:
@@ -389,6 +400,9 @@ def build_edition(history: dict, items: dict, houses: list[tuple[int, str]], liq
 
     ed = {"start": start, "end": end, "houses": house_out, "sectors": {"up": sec_up, "down": sec_dn},
           "movers": mv_out, "swings": swings[:8], "supply": supply[:8],
+          # listings that shrank by expiring unsold: [id, house, units at start, at end, gold change,
+          # sold a day, market, units sold in the window]
+          "expired": [r for h in hids for r in [x for x in expired if x[1] == h][:4]],
           "dips": {"new": dip_new[:8], "open": dip_open[:8], "n_new": len(dip_new), "n_open": len(dip_open)},
           "hotfix": hot,
           # biggest moves left out because sales didn't drive them (expired or pulled listings)
@@ -661,6 +675,9 @@ def house_stories(ed: dict, h: int, items: dict, hname: dict, say: Phraser, supp
     for r in [r for r in (supply if supply is not None else ed["supply"]) if r[1] == h][:3]:
         out.append((supply_score(r), "supply", say(supply_kind(r),
                     f"{h}:{r[0]}", n=nm(r[0]), t=_times(r[2], r[3]), h=hname[h]), r[0]))
+    for r in [r for r in ed.get("expired") or [] if r[1] == h][:EXPIRE_STORIES]:
+        out.append((supply_score(r) * EXPIRE_WEIGHT, "expire", say("expire", f"{h}:{r[0]}", n=nm(r[0]),
+                    t=_times(r[2], r[3]), h=hname[h], c=f"{r[7]:,}"), r[0]))
     dips = [r for r in ed["dips"]["new"] if r[1] == h]
     if len(dips) > 1:
         out.append((0.3 + 0.05 * len(dips), "dips", say("dips", str(h), c=len(dips), n=nm(dips[0][0])), dips[0][0]))

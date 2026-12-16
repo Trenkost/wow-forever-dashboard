@@ -330,7 +330,7 @@ document.getElementById("nw-pick")?.addEventListener("change", e => {
 // and one per house (that house's lead story, its other stories, and its numbers). Charts: each
 // story's item over 48 hours (market value solid, lowest buyout dashed) and a market index per house
 // (bulletin.json "index": gold-weighted market value of liquid items over the last 24 hours).
-const SPLASH_KINDS = { rise: "Movers", fall: "Movers", supply: "Supply", dips: "Bargains", sector: "Sectors", hotfix: "Hotfixes", gap: "Cross-house" };
+const SPLASH_KINDS = { rise: "Movers", fall: "Movers", supply: "Supply", expire: "Expiries", dips: "Bargains", sector: "Sectors", hotfix: "Hotfixes", gap: "Cross-house" };
 // A line chart of [[x, y], ...] series as SVG. series: [{pts, cls, area}]; w/h in px.
 function splashChart(series, w, h, { pad = 2, axis = false, mark = null, bars = null } = {}) {
   const all = series.flatMap(s => s.pts).filter(p => p[1] != null);
@@ -366,7 +366,7 @@ function spDir(pts) {
 // Sparklines: market value coloured by direction (green up, red down, gold flat), lowest buyout dashed.
 const splashStoryChart = (st, w, h, opts) => {
   const mkt = (st[4] || []).map(p => [p[0], p[2]]);
-  const bars = st[0] === "supply" ? (st[4] || []).filter(p => p[3] != null).map(p => [p[0], p[3]]) : null;
+  const bars = st[0] === "supply" || st[0] === "expire" ? (st[4] || []).filter(p => p[3] != null).map(p => [p[0], p[3]]) : null;
   return splashChart([{ pts: (st[4] || []).map(p => [p[0], p[1]]), cls: "low" }, { pts: mkt, cls: `mkt ${spDir(mkt)}`, area: !bars }], w, h, { ...opts, bars });
 };
 const splashHouseChart = (nb, hid, w, h, opts) => {
@@ -423,7 +423,7 @@ const splashAgoText = ed => `${timeAgo(ed.at)} · ${ed.id === "rolling" ? "last 
 const splashAgo = ed => ed?.at ? `<span class="sp-ago" data-ed="${esc(ed.id)}">${esc(splashAgoText(ed))}</span>` : "";
 function splashLead(st, ed, nb, fallback, house = true) {
   const chart = st?.[4]?.length > 1
-    ? `${liveChart({ kind: "item", id: st[2], house: st[3], pts: st[4], range: ed?.id === "rolling" ? "6h" : "24h", bars: st[0] === "supply" })}<figcaption>${esc(state.items[st[2]]?.[0] || "")}, ${esc(nwHouse(st[3])?.name || "")}: market value (solid) and lowest buyout (dashed)${st[0] === "supply" ? ", units listed (bars)" : ""}. Hover for prices, drag to zoom, double-click to reset.</figcaption>`
+    ? `${liveChart({ kind: "item", id: st[2], house: st[3], pts: st[4], range: ed?.id === "rolling" ? "6h" : "24h", bars: st[0] === "supply" || st[0] === "expire" })}<figcaption>${esc(state.items[st[2]]?.[0] || "")}, ${esc(nwHouse(st[3])?.name || "")}: market value (solid) and lowest buyout (dashed)${st[0] === "supply" || st[0] === "expire" ? ", units listed (bars)" : ""}. Hover for prices, drag to zoom, double-click to reset.</figcaption>`
     : fallback;
   return `<div class="sp-lead-txt">${splashAgo(ed)}${st ? splashKicker(st, house) + splashHead(st, "h2") : `<h2 class="sp-hl">${esc(ed.headline)}</h2>`}</div>
     <figure class="sp-fig">${chart}</figure>`;

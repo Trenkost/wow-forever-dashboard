@@ -161,6 +161,20 @@ class Edition(unittest.TestCase):
         self.assertEqual(bulletin.supply_kind([1, 114, 100, 40, 0, 0, 0, 0]), "supply_down")
         self.assertEqual(bulletin.supply_kind([1, 114, 100, 40, 0, 0, 0, 1]), "supply_down_demand")
 
+    def test_listings_that_expire_unsold_get_their_own_story(self):
+        vh = {"114": [[h, 10, 1000] for h in range(1001, 1008)]}
+        day = 1007 // 24
+        mk = lambda exp, canc: {0: {"4": {"114": {"h": series(990, 1007, 900, 1000, 400, 900, 1000, 40), "s": [[1004, 10]],
+                                                  "v": [[day, 10, 0, 0, exp, canc, 0]]}}}}
+        liq = {"houses": [114, 111], "items": {"4": [[150, 0.8, "own"], None]}}
+        ed = bulletin.build_edition(mk(300, 50), ITEMS, HOUSES, liq, vh, None, None, 1000, 1007)
+        self.assertEqual([r[:4] + r[7:] for r in ed["expired"]], [[4, 114, 400, 40, 10]])   # 360 gone, 10 sold
+        st = ed["house_stories"]["114"][0]
+        self.assertEqual((st[0], st[2]), ("expire", 4))
+        # pulled by sellers rather than timed out: no expiry story
+        ed = bulletin.build_edition(mk(50, 300), ITEMS, HOUSES, liq, vh, None, None, 1000, 1007)
+        self.assertEqual(ed["expired"], [])
+
     def test_tokens_link_items(self):
         self.assertTrue(any("[[1|Black Lotus]]" in s for s in self.ed["summary"]))
 
