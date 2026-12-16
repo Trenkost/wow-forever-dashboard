@@ -1,7 +1,7 @@
 """Pricing engine: fair price, 1-day and 3-day forecasts with a likely range, and engine-picked buys.
 
 Standard library only. The models are gradient-boosted trees fitted offline (tools/engine_fit/,
-see README "Pricing engine") on Forever AH's hourly listing snapshots, Nov 13 - Dec 12 2026,
+see README "Pricing engine") on Forever AH's hourly listing snapshots, Nov 13 - Dec 16 2026,
 and exported to engine_model.json. Each hourly run computes the same inputs from this site's
 own hourly history and walks the trees.
 
