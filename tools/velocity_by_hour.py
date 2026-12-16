@@ -78,7 +78,7 @@ def item_link(entry: dict, scanned: list[int]) -> float | None:
     days = defaultdict(list)
     for h, p in price.items():
         days[h // 24].append(p)
-    sold = dict((h, n) for h, n in entry.get("s") or [])
+    sold = dict((r[0], r[1]) for r in entry.get("s") or [])
     xs, ys = [], []
     for h in scanned:
         if h in price and len(days[h // 24]) >= 6:
@@ -119,7 +119,7 @@ def main() -> None:
             if (items.get(item) or [None] * 3)[2] == "Projectile":
                 continue
             for hid, e in entry.items():
-                if sum(n for _, n in e.get("s") or []) < MIN_SALES or hid not in vh:
+                if sum(r[1] for r in e.get("s") or []) < MIN_SALES or hid not in vh:
                     continue
                 if cut_war(e):
                     skipped += 1

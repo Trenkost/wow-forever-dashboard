@@ -154,12 +154,12 @@ class Diff(unittest.TestCase):
         collect.track_velocity(hist, cache, cov, 114, [com(1, 5, 10, 20), com(2, 5, 12, 4, "SHORT")], lm(15), 0, hours=hours)
         collect.track_velocity(hist, cache, cov, 114, [com(1, 5, 10, 7)], lm(16), 0, hours=hours)
         snap = v.snapshot_hour(lm(16), 0)
-        self.assertEqual(hist[5]["5"]["114"]["s"], [[snap, 13]])
+        self.assertEqual(hist[5]["5"]["114"]["s"], [[snap, 13, 130]])   # units, copper paid
         self.assertEqual(hist[5]["5"]["114"]["x"], [[snap, 4, 0]])   # the SHORT stack ran out
         self.assertEqual(hours["114"], [[snap, 13, 130]])
         # A two-hour gap still counts for the day but not for the hour of day.
         collect.track_velocity(hist, cache, cov, 114, [com(1, 5, 10, 2)], lm(18), 0, hours=hours)
-        self.assertEqual(hist[5]["5"]["114"]["s"], [[snap, 13]])
+        self.assertEqual(hist[5]["5"]["114"]["s"], [[snap, 13, 130]])
         self.assertEqual(len(hours["114"]), 1)
         self.assertEqual(hist[5]["5"]["114"]["v"][0][1], 18)
 

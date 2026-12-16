@@ -224,8 +224,13 @@
       </section>
 
       <section id="view-craft" class="view panel" hidden>
-        <h2 class="panel-head">Crafting for profit <span id="craft-asof"></span></h2>
+        <h2 class="panel-head"><span id="craft-title">Crafting for profit</span> <span id="craft-asof"></span></h2>
+        <div class="seg craft-mode" id="craft-mode" role="tablist" aria-label="Crafting view">
+          <button class="fk" role="tab" data-craft-mode="profit" aria-selected="true">Crafting for Profit</button>
+          <button class="fk" role="tab" data-craft-mode="best" aria-selected="false" title="Split a material you have across the recipes that use it">Best Use <span class="dim">of a material</span></button>
+        </div>
         <div class="controls craft-profs" id="craft-profs" role="group" aria-label="Professions and your skill levels"></div>
+        <div id="craft-profit">
         <div class="controls">
           <label>House <select id="craft-house"></select></label>
           <label>Min profit <input id="craft-min" type="number" min="0" step="0.1" value="0" style="width:5em"> g</label>
@@ -240,6 +245,8 @@
             <tbody></tbody>
           </table>
         </div>
+        </div>
+        <div id="craft-best" hidden></div>
       </section>
 
       <section id="view-invest" class="view panel" hidden>
@@ -492,6 +499,8 @@
   <script src="trades.js?v=dev"></script>
   <script src="alerts.js?v=dev"></script>
   <script src="app.js?v=dev"></script>
+  <script src="bestuse-solver.js?v=dev"></script>
+  <script src="bestuse.js?v=dev"></script>
   <script src="admin.js?v=dev"></script>
 </body>
 </html>

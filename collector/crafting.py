@@ -331,3 +331,33 @@ def build(book: dict, ladders_by_house: dict, sold_by_house: dict, cuts: dict, h
             "skills": {rid: s for rid, s in skills.items() if s},
             "names": {k: v for k, v in book.get("names", {}).items()},
             "vendor": sorted(VENDOR_REAGENTS), "calc": calc, "reagents": reagent_prices}
+
+
+# --------------------------------------------------------------------------
+# Order books for F5's Best Use view
+# --------------------------------------------------------------------------
+
+BOOK_LEVELS = 25  # cheapest price levels per item and house, as the item window's listings
+
+
+def books(recipes: dict, ladders_by_house: dict, house_ids: list[int], hour: int) -> dict:
+    """crafting-books.json: the cheapest listings of every recipe product and reagent, per house.
+
+    {"houses": [ids], "hour": h, "items": {item: [[[unit_price, units], ...] | null per house]}}
+    Best Use buys other materials up these books and sizes each product's market from the units
+    listed near its lowest price. Loaded only when Best Use opens.
+    """
+    want = set()
+    for rec in recipes.values():
+        if rec[2] is not None:
+            want.add(rec[2])
+        want.update(i for i, _ in rec[4])
+    items = {}
+    for item in sorted(want, key=str):
+        row = []
+        for hid in house_ids:
+            lad = (ladders_by_house.get(hid) or {}).get(item)
+            row.append([[p, u] for p, u, _ in lad[:BOOK_LEVELS]] if lad else None)
+        if any(row):
+            items[str(item)] = row
+    return {"houses": house_ids, "hour": hour, "items": items}
