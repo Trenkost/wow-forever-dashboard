@@ -4,6 +4,20 @@ FEATS = ['dev24','dev7d','bb7d','bb20h','rsi_h','mom24','mom72','mom7d','min_gap
          'lqty','vol7d','lprice','vs_vendor','xhouse','sec_mom24','sec_dev7d','quality','ilvl','hod','since_reset','cat_code','house_code']
 D = pd.read_pickle('/home/user/engine/table.pkl'); SPLIT = 20788*24
 MODE = sys.argv[1]  # 'check' (fit on Nov, score Dec) or 'final' (fit on all)
+# Hotfix supply shocks stay out of training: rows of a shocked item (and what's crafted from it) from 3 days
+# before the change, whose targets straddle it, to a week after. SHOCKS=<site data folder> with
+# patchnotes.json and recipes.json, e.g. the live site's data/ saved locally. Dec 17 2026's herb change is one.
+if os.environ.get('SHOCKS'):
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'collector'))
+    import engine
+    src = os.environ['SHOCKS']
+    sh = engine.shocks(json.load(open(f'{src}/patchnotes.json')), json.load(open(f'{src}/recipes.json')),
+                       10**9, lambda i: 1, days=None)  # no prices here: reagent share by count
+    bad = np.zeros(len(D), bool)
+    for k, v in sh.items():
+        bad |= ((D['item'] == int(k)) & (D['t'] >= v[0] - 72) & (D['t'] < v[0] + engine.SHOCK_DAYS * 24)).values
+    print('shock rows dropped', int(bad.sum()), 'of', len(D))
+    D = D[~bad]
 NT = {'p': 200, 'q': 120}
 def params(kind, a=None):
     p = dict(learning_rate=0.06, num_leaves=31, min_data_in_leaf=500, feature_fraction=0.8, bagging_fraction=0.7,

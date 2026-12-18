@@ -77,6 +77,42 @@ class BuildTest(unittest.TestCase):
                            {"7": 10}, {"Horde": 0.05}, spec=set())
         self.assertEqual(out["buys"]["114"], [])
 
+    def test_shock_pauses_buys_and_widens_ranges(self):
+        now, hist = self.history(cheap_now=True)
+        items = {"7": ["Thing", "COMMON", "Trade Goods", "Herb", "", 20]}
+        args = (hist, 1, [(114, "Horde"), (111, "Alliance")], now, items, {"7": 10}, {"Horde": 0.05, "Alliance": 0.05})
+        base = engine.build(*args, spec=set())
+        out = engine.build(*args, spec=set(), shock={"7": [now - 20, -1, "More herbs", "note"]})
+        self.assertEqual(out["buys"]["114"], [])
+        self.assertEqual(out["shocks"]["7"][4], [114, 111])
+        a, b = base["items"]["7"]["114"], out["items"]["7"]["114"]
+        self.assertLess(b[1], b[0])
+        self.assertGreater((b[2] - b[1]) / b[0], (a[2] - a[1]) / a[0])
+
+    def test_shock_reads_only_hours_after_the_change(self):
+        now = 500000
+        pts = [[h, 2000 if h < now - 30 else 1000, 2000, 100, 2000 if h < now - 30 else 1000] for h in range(now - 240, now + 1)]
+        e = {"h": pts}
+        lx, lmin, lq, Qf = engine.series(e, now)
+        self.assertLess(engine.base_features(lx, lmin, lq, Qf)["dev7d"], -0.5)   # half its 7-day price: "cheap"
+        f = engine.base_features(*engine.series(e, now, since=now - 30), post=31)
+        self.assertAlmostEqual(f["dev7d"], 0.0)                                   # typical since the change
+
+    def test_shocks_from_notes_and_products(self):
+        now = 500000
+        pn = {"notes": [
+            {"d": "2026-12-17", "seen": now - 10, "items": [
+                {"id": 1, "name": "Herb", "role": "group", "dir": -1, "conf": "medium", "why": "More herbs"},
+                {"id": 2, "name": "Food", "role": "group", "dir": 1, "conf": "low", "why": "Less food"}]},
+            {"d": "2026-11-01", "seen": now - 24 * 30, "items": [
+                {"id": 3, "name": "Old", "role": "item", "dir": 1, "conf": "medium", "why": "x"}]}]}
+        recipes = {"recipes": {"9": ["Flask", "Alchemy", 5, 1, [[1, 10], [4, 1]]]}}
+        got = engine.shocks(pn, recipes, now, lambda i: 10)
+        self.assertEqual(sorted(got), ["1", "5"])          # low-confidence and old notes don't reset
+        self.assertEqual(got["5"][3], "product")
+        self.assertEqual(engine.note_hour({"d": "2026-12-17"}), 20804 * 24 + 24)
+        self.assertIn("3", engine.shocks(pn, recipes, now, lambda i: 10, days=None))
+
     def test_rsi_matches_known_values(self):
         self.assertIsNone(engine._rsi([0.0] * 5))
         up = engine._rsi([i * 0.01 for i in range(40)])
