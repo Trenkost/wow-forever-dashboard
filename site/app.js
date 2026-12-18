@@ -166,7 +166,8 @@ function pnMove(h, d) {
 const pnDate = d => new Date(d + "T12:00:00Z").toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 function pnItemLine(h, d, link = true) {
   const r = state.rowsAll?.find(x => x.id === h.id);
-  const name = esc(h.name) + (h.role === "material" ? ` <span class="dim">(reagent)</span>` : h.role === "recipe" ? ` <span class="dim">(recipe)</span>` : "");
+  const tag = { material: "reagent", recipe: "recipe", group: "in a group the note names", product: "crafted from a changed reagent" }[h.role];
+  const name = esc(h.name) + (tag ? ` <span class="dim">(${tag})</span>` : "");
   const label = link ? `<a href="#" data-open="${h.id}" class="q-${esc(r?.quality || "COMMON")}">${name}</a>` : name;
   return `<div class="pn-item">${label} ${pnCall(h)} <span class="pn-why dim">${esc(h.why)}</span> <span class="pn-move">${pnMove(h, d)}</span></div>`;
 }

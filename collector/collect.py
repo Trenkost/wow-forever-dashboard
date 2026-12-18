@@ -858,7 +858,8 @@ def seed_candidates(latest_prev: dict) -> list[int]:
     return ids
 
 
-def update_patchnotes(args, out: Path, items: dict, history: dict, house_ids: list[int], hour: int, now: int) -> None:
+def update_patchnotes(args, out: Path, items: dict, history: dict, house_ids: list[int], hour: int, now: int,
+                      recipes: dict | None = None) -> None:
     import patchnotes
     prev = None
     if args.base_url:
@@ -871,7 +872,7 @@ def update_patchnotes(args, out: Path, items: dict, history: dict, house_ids: li
     fresh = [] if args.no_patchnotes else patchnotes.fetch_articles(lambda u, h: http_get(u, h, retries=2, timeout=60))
     articles = patchnotes.merge_articles((prev or {}).get("articles"), fresh)
     write_json(out / "patchnotes_src.json", {"updatedAt": now, "articles": articles})
-    pn = patchnotes.build(articles, items, history, SHARDS, house_ids, hour // 24, now)
+    pn = patchnotes.build(articles, items, history, SHARDS, house_ids, hour // 24, now, recipes)
     write_json(out / "patchnotes.json", pn)
     n = sum(1 for x in pn["notes"] if x["items"])
     print(f"Patch notes: {len(fresh)} articles fetched, {len(pn['notes'])} notes, {n} naming auction house items.")
@@ -1302,7 +1303,7 @@ def main() -> int:
     # articles are carried forward from the live site, so a failed fetch or an article
     # that dropped off the news feed loses nothing. Never stops the update.
     try:
-        update_patchnotes(args, out, items, history, house_ids, hour, now)
+        update_patchnotes(args, out, items, history, house_ids, hour, now, recipe_book)
     except Exception as e:
         print(f"Patch notes failed: {e}", file=sys.stderr)
 

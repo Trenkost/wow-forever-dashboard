@@ -264,6 +264,66 @@ def reagent_changes(text: str) -> tuple[str | None, list[tuple[str, int, bool]]]
     return m.group(1), changes
 
 
+# Lines that change a whole kind of item without naming one ("herbs harvested per node",
+# "drop mana potions twice as often"). Each pattern maps to a test on the item's
+# [name, quality, class, subclass].
+def _is_recipe(name: str) -> bool:
+    return "Writ" in name or name.startswith(tuple(RECIPE_PREFIXES) + ("Manual",))
+
+
+GROUPS = [
+    (re.compile(r"\bherbs?\b", re.I), "herbs",
+     lambda i: i[2] == "Trade Goods" and i[3] == "Herb" and "Seed" not in i[0]),
+    (re.compile(r"\b(ore|mining nodes?|mineral (veins?|deposits?))\b", re.I), "ore",
+     lambda i: i[2] == "Trade Goods" and i[3] == "Metal & Stone" and i[0].endswith(" Ore")),
+    (re.compile(r"\bmana potions?\b", re.I), "mana potions", lambda i: "Mana Potion" in i[0] and not _is_recipe(i[0])),
+    (re.compile(r"\bhealing potions?\b", re.I), "healing potions",
+     lambda i: "Healing Potion" in i[0] and not _is_recipe(i[0])),
+    (re.compile(r"\b(leathers?|hides?|skins)\b", re.I), "leather",
+     lambda i: i[2] == "Trade Goods" and i[3] == "Leather" and not i[0].startswith(("Cured", "Pattern"))),
+    (re.compile(r"\bfood\b", re.I), "food", lambda i: i[2] == "Consumable" and i[3] == "Food & Drink" and not _is_recipe(i[0])),
+]
+# Only lines about getting more or less of something (gathering, drops) use the groups,
+# so "food" in "Well Fed food" or "herbs" in a quest name doesn't pull in every item.
+GROUP_LINE = re.compile(r"harvest|gather|per node|\bdrops?\b|dropped|loot|skinn|min(e|ing)\b|spawn", re.I)
+
+
+def group_items(text: str, items: dict) -> dict[str, list[int]]:
+    """{group label: [item ids]} for the item groups a supply line talks about."""
+    if not GROUP_LINE.search(text):
+        return {}
+    out: dict[str, list[int]] = {}
+    for rx, label, test in GROUPS:
+        if rx.search(text):
+            ids = [int(k) for k, v in items.items() if ":" not in str(k) and v and len(v) > 3 and test(v)]
+            if ids:
+                out[label] = ids
+    return out
+
+
+def group_guess(text: str, label: str) -> tuple[int, str, str]:
+    """Direction for a group named on a supply line. Each group is judged on its own
+    clause, so "mana potions twice as often and food somewhat less often" splits."""
+    key = re.compile(r"\b" + label.split()[0].rstrip("s"))
+    others = re.compile(r"\b(" + "|".join(g[1].split()[0].rstrip("s") for g in GROUPS if g[1] != label) + ")")
+    conf = "low" if label == "food" else "medium"  # "food" is hundreds of items that trade differently
+    less = r"less often|reduced|decreased|lowered|fewer|no longer drop"
+    more = r"twice|more often|increased|doubled|more common|additional|bonus|\d+% more|can now drop"
+    for part in re.split(r",|;|\.\s| and | but ", text.lower()):
+        found = key.search(part)
+        if not found:
+            continue
+        own = part[found.start():]
+        # "healing potions now drop mana potions twice as often": the verb belongs to mana potions
+        cut = others.search(own, 1)
+        own = own[:cut.start()] if cut else own
+        if re.search(more, own):
+            return DOWN, f"More {label} dropping or gathered: more supply", conf
+        if re.search(less, own):
+            return UP, f"Fewer {label} dropping or gathered: less supply", conf
+    return NONE, "Named on a drop line, but its own amount isn't changed", "low"
+
+
 def match_items(text: str, idx: dict[str, list[int]], rx=None, cat: str = "") -> list[tuple[str, str]]:
     """[(name, role)] named in the text. role: "item" when named outright,
     "recipe" for the recipe that teaches a named enchant or craft, "material"
@@ -276,6 +336,13 @@ def match_items(text: str, idx: dict[str, list[int]], rx=None, cat: str = "") ->
         for m in rx.finditer(text):
             if not _inside_longer_name(text, m.start(1), m.end(1)):
                 found.setdefault(m.group(1), "item")
+    # "The following recipes ...: Bat Hachee, Flank au Poivre" names the dishes; the change is
+    # to the recipe items, so those are matched too.
+    if re.search(r"\b(recipes?|patterns?|formulas?|plans|schematics?)\b", text, re.I):
+        for dish in [n for n, r in found.items() if r == "item"]:
+            for p in RECIPE_PREFIXES:
+                if p + dish in idx:
+                    found.setdefault(p + dish, "recipe")
     # "Enchant Bracer - Lesser Deflection" is a spell; the tradeable thing is its formula.
     for m in re.finditer(r"Enchant [A-Z][\w]* ?-? [A-Z][\w' ]*?(?= and |,|\.| now| is| has| \(|$)", text):
         for p in RECIPE_PREFIXES:
@@ -358,16 +425,29 @@ def guess(text: str, name: str, role: str, sub: str = "") -> tuple[int, str, str
             return DOWN, "Recipes now need less of it: less demand", "medium"
     if COSMETIC.search(t) and not re.search(r"\d+%|increased|reduced|now (grants?|gives?)", t):
         return NONE, "Looks or text only: no effect on price", "low"
+    # "no longer Bind-on-Pickup" is the opposite of "now Bind-on-Pickup": check it first.
+    if re.search(r"no longer (be )?(soulbound|bind[- ]on[- ]pickup|bop)|now tradeable|can now be traded|"
+                 r"bind[- ]on[- ]equip \(was (soulbound|bind[- ]on[- ]pickup)", t):
+        if role == "item" and re.search(r"\brecipes?\b|\bpatterns?\b|\bformulas?\b", t):
+            return DOWN, "More players can learn to make it: more supply", "low"
+        return DOWN, "Becomes tradeable: more supply on the auction house", "medium"
     if re.search(r"soulbound|bind[- ]on[- ]pickup|no longer (be )?trad", t):
         return NONE, "Becomes untradeable: new copies leave the auction house", "medium"
-    if re.search(r"now tradeable|can now be traded|bind[- ]on[- ]equip \(was (soulbound|bind[- ]on[- ]pickup)", t):
-        return DOWN, "Becomes tradeable: more supply on the auction house", "medium"
     if re.search(r"(sell|vendor) (value|price)[^.]*(reduced|lowered|decreased)|sell to vendors for \d+ copper each \(was", t):
         return NONE, "Vendor price change: matters only near the vendor floor", "low"
     if sub in GATHERED and GATHER.search(t) and re.search(r"increased|now work|working correctly|succeed|more reliabl|fixed|now provides?", t):
         return DOWN, "Easier to gather: more supply", "low"
+    # "1-3% chance to also contain 1 bonus Black Lotus": the bonus item gets more supply; the
+    # other items on the line are only where it comes from.
+    m = re.search(r"bonus ([A-Z][\w']*(?: [A-Z][\w']*)*)", text)
+    if m:
+        if n == m.group(1).lower():
+            return DOWN, "Easier to get: more supply", "medium"
+        if sub in GATHERED:  # gathering it now also pays out the bonus: more people farm it
+            return DOWN, f"Gathering it now also gives bonus {m.group(1)}: more people farm it", "low"
+        return NONE, "Named as a source of the bonus, not changed itself", "low"
     if re.search(r"(can again be purchased|now (sold|available) (by|from|at)|can now be purchased|drop (rate|chance)[^.]*increased|"
-                 r"now drops|more common)", t):
+                 r"now drops|can now drop|more common|twice as often|more often|harvested[^.]*increased|doubled)", t):
         return DOWN, "Easier to get: more supply", "medium"
     if re.search(r"drop (rate|chance)[^.]*(reduced|decreased|lowered)|no longer (sold|drops|available)|removed from", t):
         return UP, "Harder to get: less supply", "medium"
@@ -489,14 +569,59 @@ def score(direction: int, move) -> str | None:
 # Build
 # --------------------------------------------------------------------------
 
+DOWNSTREAM_SHARE = 0.3   # a reagent must be this share of a recipe's reagent cost to pass its move on
+DOWNSTREAM_MAX = 40      # products listed per note
+
+
+def _last_price(entries: dict, house_ids: list[int]):
+    import invest
+    vals = []
+    for h in house_ids:
+        s = invest.daily_series((entries or {}).get(str(h)) or {})
+        if s:
+            vals.append(s[-1][1])
+    return sum(vals) / len(vals) if vals else None
+
+
+def downstream(calls: dict[int, tuple[int, str]], recipes: dict | None, price) -> dict[int, tuple[int, str]]:
+    """{product id: (direction, reason)} for crafted items whose reagents a note makes
+    cheaper or dearer. calls: {reagent id: (direction, name)} (medium-confidence material
+    and supply calls). A product follows when the changed reagents are at least
+    DOWNSTREAM_SHARE of its reagent cost at current prices, and all move the same way."""
+    out: dict[int, tuple[int, str]] = {}
+    for r in ((recipes or {}).get("recipes") or {}).values():
+        try:
+            product, reagents = int(r[2]), [(int(i), q) for i, q in r[4]]
+        except (IndexError, TypeError, ValueError):
+            continue
+        hit = [(i, q) for i, q in reagents if i in calls]
+        if not hit or product in calls or product in out:
+            continue
+        dirs = {calls[i][0] for i, _ in hit}
+        if len(dirs) != 1:
+            continue
+        cost = {i: (price(i) or 0) * q for i, q in reagents}
+        total = sum(cost.values())
+        if total <= 0 or sum(cost[i] for i, _ in hit) / total < DOWNSTREAM_SHARE:
+            continue
+        d = dirs.pop()
+        names = ", ".join(sorted({calls[i][1] for i, _ in hit}))
+        out[product] = (d, f"Made from {names}: {'cheaper' if d < 0 else 'dearer'} to craft")
+    return out
+
+
 def build(articles: list[dict], items: dict, history: dict, shards: int, house_ids: list[int], today: int,
-          now: int) -> dict:
+          now: int, recipes: dict | None = None) -> dict:
     """articles: [{"url", "title", "published", "notes"}] -> patchnotes.json.
 
     Each item on a note gets move (its own change), mkt (the whole market's change
     over the same days) and net (move with mkt taken out). The score uses net, so a
     guess isn't marked right or wrong just because every price fell that week.
-    score tallies every call; scoreSure only the medium-confidence ones."""
+    score tallies every call; scoreSure only the medium-confidence ones.
+
+    Besides items a note names, a note adds item groups it changes ("herbs", "mana
+    potions": role "group") and, with the recipe book, the crafted items made from
+    what it changes (role "product")."""
     try:
         from crafting import VENDOR_REAGENTS
     except Exception:  # pragma: no cover
@@ -512,24 +637,60 @@ def build(articles: list[dict], items: dict, history: dict, shards: int, house_i
             seen.add(key)
             pending.append((art, n))
     market = market_moves(history, house_ids, {day_of(n["d"]) for _, n in pending}, today)
+
+    def entries_of(iid):
+        sh = history.get(iid % shards, {})
+        return sh.get(str(iid)) or sh.get(iid)
+
+    prices: dict[int, float | None] = {}
+
+    def price(iid):
+        if iid not in prices:
+            prices[iid] = _last_price(entries_of(iid), house_ids)
+        return prices[iid]
+
     notes = []
     for art, n in pending:
-        hits = []
+        hits, have = [], {}
         day = day_of(n["d"])
+
+        def add(iid, name, role, direction, why, conf):
+            entries = entries_of(iid)
+            if not entries:
+                return  # never priced here: not worth listing
+            if iid in have and (direction == NONE or hits[have[iid]]["dir"] != NONE):
+                return  # keep the first call, unless it had no direction and this one does
+            c, w = conf, why
+            if iid in VENDOR_REAGENTS and direction != NONE:
+                c, w = "low", why + " (vendors sell it too, which caps the price)"
+            move = price_move(entries, house_ids, day, today)
+            net = net_move(move, market.get(day))
+            hit = {"id": iid, "name": name, "role": role, "dir": direction, "why": w, "conf": c,
+                   "move": move, "mkt": market.get(day), "net": net, "score": score(direction, net)}
+            if iid in have:
+                hits[have[iid]] = hit
+            else:
+                have[iid] = len(hits)
+                hits.append(hit)
+
         for name, role in match_items(n["text"], idx, rx, n.get("cat", "")):
             info = items.get(str(idx[name][0])) or []
             direction, why, conf = guess(n["text"], name, role, info[3] if len(info) > 3 else "")
             for iid in idx[name]:
-                entries = history.get(iid % shards, {}).get(str(iid)) or history.get(iid % shards, {}).get(iid)
-                if not entries:
-                    continue  # never priced here: not worth listing
-                c, w = conf, why
-                if iid in VENDOR_REAGENTS and direction != NONE:
-                    c, w = "low", why + " (vendors sell it too, which caps the price)"
-                move = price_move(entries, house_ids, day, today)
-                net = net_move(move, market.get(day))
-                hits.append({"id": iid, "name": name, "role": role, "dir": direction, "why": w, "conf": c,
-                             "move": move, "mkt": market.get(day), "net": net, "score": score(direction, net)})
+                add(iid, name, role, direction, why, conf)
+        for label, ids in group_items(n["text"], items).items():
+            direction, why, conf = group_guess(n["text"], label)
+            if direction == NONE:
+                continue  # the group is named, but this line doesn't change how much of it there is
+            for iid in ids:
+                add(iid, items[str(iid)][0], "group", direction, why, conf)
+        calls = {h["id"]: (h["dir"], h["name"]) for h in hits
+                 if h["dir"] != NONE and h["conf"] == "medium" and h["role"] in ("material", "group", "item")}
+        if calls and recipes:
+            prod = downstream(calls, recipes, price)
+            for iid, (direction, why) in sorted(prod.items(), key=lambda kv: -(price(kv[0]) or 0))[:DOWNSTREAM_MAX]:
+                if str(iid) in items:
+                    add(iid, items[str(iid)][0], "product", direction, why, "low")
         notes.append({"d": n["d"], "cat": n["cat"], "sub": n["sub"], "text": n["text"],
                       "src": art["url"], "items": hits})
     notes.sort(key=lambda n: n["d"], reverse=True)
