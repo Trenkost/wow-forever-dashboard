@@ -859,7 +859,7 @@ def seed_candidates(latest_prev: dict) -> list[int]:
 
 
 def update_patchnotes(args, out: Path, items: dict, history: dict, house_ids: list[int], hour: int, now: int,
-                      recipes: dict | None = None) -> None:
+                      recipes: dict | None = None) -> dict:
     import patchnotes
     prev = None
     if args.base_url:
@@ -871,11 +871,14 @@ def update_patchnotes(args, out: Path, items: dict, history: dict, house_ids: li
                 raise
     fresh = [] if args.no_patchnotes else patchnotes.fetch_articles(lambda u, h: http_get(u, h, retries=2, timeout=60))
     articles = patchnotes.merge_articles((prev or {}).get("articles"), fresh)
+    if prev is not None:
+        patchnotes.stamp_seen(prev.get("articles"), articles, hour)
     write_json(out / "patchnotes_src.json", {"updatedAt": now, "articles": articles})
     pn = patchnotes.build(articles, items, history, SHARDS, house_ids, hour // 24, now, recipes)
     write_json(out / "patchnotes.json", pn)
     n = sum(1 for x in pn["notes"] if x["items"])
     print(f"Patch notes: {len(fresh)} articles fetched, {len(pn['notes'])} notes, {n} naming auction house items.")
+    return pn
 
 
 def write_json(path: Path, obj) -> None:
@@ -1302,8 +1305,9 @@ def main() -> int:
     # Blizzard hotfix and patch notes, matched to items (patchnotes.py). The parsed
     # articles are carried forward from the live site, so a failed fetch or an article
     # that dropped off the news feed loses nothing. Never stops the update.
+    patch = None
     try:
-        update_patchnotes(args, out, items, history, house_ids, hour, now, recipe_book)
+        patch = update_patchnotes(args, out, items, history, house_ids, hour, now, recipe_book)
     except Exception as e:
         print(f"Patch notes failed: {e}", file=sys.stderr)
 
@@ -1326,11 +1330,18 @@ def main() -> int:
     try:
         import engine
         import vendor as vendor_mod
+        import patchnotes
         t_eng = time.monotonic()
+
+        def last_price(iid):
+            sh = history.get(iid % SHARDS) or history.get(str(iid % SHARDS)) or {}
+            return patchnotes._last_price(sh.get(str(iid)), house_ids)
+        shock = engine.shocks(patch, recipe_book, hour, last_price)
         eng = engine.build(history, SHARDS, houses, hour, items, vendor_mod.with_seed(state.get("vendor")),
-                           {h["name"]: h.get("cut", 0.05) for h in meta.get("houses", [])})
+                           {h["name"]: h.get("cut", 0.05) for h in meta.get("houses", [])}, shock=shock)
         write_json(out / "engine.json", eng)
-        print(f"Engine: {len(eng['items'])} items, buys " + ", ".join(f"{h} {len(b)}" for h, b in eng["buys"].items())
+        print(f"Engine: {len(eng['items'])} items, {len(eng['shocks'])} reset by a hotfix, buys "
+              + ", ".join(f"{h} {len(b)}" for h, b in eng["buys"].items())
               + f" ({time.monotonic() - t_eng:.0f} s).")
     except Exception as e:
         print(f"Engine failed: {e}", file=sys.stderr)

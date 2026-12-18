@@ -2017,7 +2017,8 @@ function gapEngine(g) {
   const dep = depositRate(g.s) * (state.vendor?.[String(base)] || 0);
   g.engFair = rec[0];
   g.engNet = (rec[0] * (1 - g.s.cut) - dep - g.buy) / g.buy;
-  g.engAgree = g.engNet >= ENGINE_MIN;
+  g.engShock = enginePaused(base, g.s.id);
+  g.engAgree = g.engNet >= ENGINE_MIN && !g.engShock;
   return g;
 }
 function gapWhy(g) {
@@ -2230,7 +2231,8 @@ function engineCheck(g) {
   const dep = depositRate(g.s) * (state.vendor?.[String(base)] || 0);
   g.engFair = rec[0];
   g.engNet = (rec[0] * (1 - g.s.cut) - dep - g.buy) / g.buy;
-  g.engAgree = g.engNet >= ENGINE_MIN;
+  g.engShock = enginePaused(base, g.s.id);
+  g.engAgree = g.engNet >= ENGINE_MIN && !g.engShock;
   if (g.score == null || !(g.sig in ENGINE_AGREE)) return;
   g.scoreOld = g.score;
   const bw = g.s.cut >= 0.1;
@@ -2239,7 +2241,7 @@ function engineCheck(g) {
 }
 function engineTag(g) {
   if (g.engNet == null) return "";
-  const tip = `Engine fair price ${moneyText(g.engFair)}: selling there makes ${Math.round(g.engNet * 100)}% on this buy after the cut and one deposit. ${g.engAgree ? "The engine agrees" : "The engine disagrees"} (5%+ needed).${g.scoreOld != null ? ` Certainty ${Math.round(g.scoreOld)} before the engine check, ${Math.round(g.score)} after.` : ""}`;
+  const tip = `Engine fair price ${moneyText(g.engFair)}: selling there makes ${Math.round(g.engNet * 100)}% on this buy after the cut and one deposit. ${g.engShock ? `No engine call: ${g.engShock}` : g.engAgree ? "The engine agrees (5%+ needed)." : "The engine disagrees (5%+ needed)."}${g.scoreOld != null ? ` Certainty ${Math.round(g.scoreOld)} before the engine check, ${Math.round(g.score)} after.` : ""}`;
   return ` <span class="call ${g.engAgree ? "good" : "bad"}" title="${esc(tip)}">${g.engAgree ? "✓" : "✗"} engine</span>`;
 }
 function flipGrade(g) {
@@ -2413,7 +2415,7 @@ function renderSpreads() {
 // buys [item, low, fair, lo24, net, grade, leavePerDay]. Prices are where the item settles: the median of the
 // 10th-percentile buyout over the day ending 1 or 3 days from now. The range holds about 6 outcomes in 10.
 const ENGINE_TIP = "The pricing engine weighs every signal the dashboard tracks (how far the price sits from its 24-hour and 7-day typical level, momentum, RSI, Bollinger bands, supply against its norm, units leaving per day, volatility, the price in the other houses, the item type's own move, vendor price, quality, item level, hour of day and time since weekly reset) with weights learned from 29 days of hourly prices. Fair price: where the price settles over the next day. In a test on Dec 1 – 12, days it never saw, its forecasts tracked what happened far better than any single indicator (rank correlation 0.62 against 0.46), and when it called a 10%+ rise over 3 days it was right 78% of the time. The range holds about 6 outcomes in 10.";
-const ENGINE_BUY_TIP = "Engine buys: the lowest buyout is low enough that selling at the engine's fair price clears 10%+ profit after the AH cut and one 24-hour deposit. Non-gear, 20+ units listed, 20+ units leaving the book a day, 1s or more. Backtest on Dec 1 – 12 (days the engine never saw, strict sold test, 1 unit each): Horde 6,116 trades, 89% won, median +18%, 664g in total; Alliance 90% won, 661g; Blackwater 89% won, 104g. The best old rule (lone snipe 25%) made 72g in Horde. Grade A: even the low end of the engine's range clears a profit (91–93% won). Real fills will be worse: the test can't see other buyers.";
+const ENGINE_BUY_TIP = "Engine buys: the lowest buyout is low enough that selling at the engine's fair price clears 10%+ profit after the AH cut and one 24-hour deposit. Non-gear, 20+ units listed, 20+ units leaving the book a day, 1s or more. Backtest on Dec 1 – 12 (days the engine never saw, strict sold test, 1 unit each): Horde 6,116 trades, 89% won, median +18%, 664g in total; Alliance 90% won, 661g; Blackwater 89% won, 104g. The best old rule (lone snipe 25%) made 72g in Horde. Grade A: even the low end of the engine's range clears a profit (91–93% won). Real fills will be worse: the test can't see other buyers. Items a hotfix just changed (and what's crafted from them) are left out until their listings and price settle.";
 // Price setting "Fair price": the engine's fair price at index FAIR of each house's price array (market value where
 // the engine has no forecast: suffix variants, items new this hour).
 const FAIR = 10;
@@ -2432,6 +2434,18 @@ function onEngine() {
   state.buyCheck && refreshBuyCheck();
 }
 function engineRec(id, hid) { return state.engine?.items?.[String(id)]?.[String(hid)] || null; }
+// Supply shocks (engine.py shocks): a recent hotfix changed this item's supply, or a reagent's. The engine reads
+// it from the change on, and makes no buy calls in a house until units listed and price settle there.
+// shocks[id] = [since hour, dir, why, source, paused house ids].
+function engineShock(id) { return state.engine?.shocks?.[String(id)] || null; }
+function shockText(sh) {
+  const when = new Date(sh[0] * 3600e3).toLocaleString([], { month: "short", day: "numeric", hour: "numeric" });
+  return `${sh[3] === "product" ? "a hotfix changed what it's made from" : "a hotfix changed its supply"} (${sh[2]}), from ${when}`;
+}
+function enginePaused(id, hid) {
+  const sh = engineShock(id);
+  return sh && (sh[4] || []).includes(+hid) ? `${shockText(sh)}. Buy calls are paused until listings and price settle.` : null;
+}
 function engineWhy(list) {
   const L = state.engine?.labels || [];
   return (list || []).map(([f, c]) => `<span class="${c > 0 ? "good" : "bad"}" title="${esc(`Moves the 3-day forecast ${pctTxt(c)}`)}">${c > 0 ? "▲" : "▼"} ${esc(L[f] ?? f)}</span>`).join(" · ");
@@ -2456,6 +2470,7 @@ function renderEnginePanel(id) {
           <td class="num ${rec[3] > rec[0] * 1.02 ? "good" : rec[3] < rec[0] * 0.98 ? "bad" : ""}">${money(rec[3])} <span class="dim">${pctTxt(Math.log(rec[3] / rec[0]))}</span></td><td class="num dim">${money(rec[4])} – ${money(rec[5])}</td>
           <td class="num">${under > 0 ? money(under) : "–"}</td><td class="why">${engineWhy(rec[7]) || `<span class="dim">no strong signal</span>`}</td></tr>`;
       }).join("")}</tbody></table></div>
+    ${(sh => sh ? `<p class="note warn">Reset after a hotfix: ${esc(shockText(sh))}. The engine reads this item only from then on, with wider ranges for a week${(sh[4] || []).length ? `; no buy calls yet in ${esc(sh[4].map(h => state.allHouses.find(x => x.id === h)?.name || h).join(", "))}` : ""}.</p>` : "")(engineShock(baseOf(id)))}
     <p class="note">Settled prices, not the lowest listing: the 10th-percentile buyout over the day ending 1 or 3 days out. Forecast from the ${state.engine.hour ? new Date(state.engine.hour * 3600e3).toLocaleString([], { hour: "numeric", minute: "2-digit", month: "short", day: "numeric" }) : "latest"} scan.</p>`;
 }
 function renderEngineBuys() {
@@ -3040,6 +3055,12 @@ function buyCheckEngine(x, r) {
   x.eng = { fair: rec[0], lo: rec[1], hi: rec[2], f72: rec[3], under: Math.floor((rec[0] * (1 - x.h.cut) - dep) / 1.10), dep };
   x.eng.net = (rec[0] * (1 - x.h.cut) - dep - x.now) / x.now;
   x.call = x.now <= x.eng.under ? ["good", "Buy"] : x.now > rec[2] ? ["bad", "Pricey"] : ["warn", "Fair"];
+  const paused = enginePaused(baseOf(r.id), x.h.id);
+  if (paused && x.call[1] === "Buy") {
+    x.call = ["warn", "Wait"];
+    x.callTip = `Under the engine's buy-under price, but ${paused}`;
+    return;
+  }
   x.callTip = x.now <= x.eng.under ? `Under the engine's buy-under price ${moneyText(x.eng.under)}: relisting at its fair price ${moneyText(rec[0])} makes ${Math.round(x.eng.net * 100)}% after the cut and one deposit`
     : x.now > rec[2] ? `Above the top of the engine's next-day range (${moneyText(rec[1])} – ${moneyText(rec[2])})` : `Inside the engine's next-day range (${moneyText(rec[1])} – ${moneyText(rec[2])}), above its buy-under price ${moneyText(x.eng.under)}`;
 }

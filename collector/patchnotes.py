@@ -692,7 +692,7 @@ def build(articles: list[dict], items: dict, history: dict, shards: int, house_i
                 if str(iid) in items:
                     add(iid, items[str(iid)][0], "product", direction, why, "low")
         notes.append({"d": n["d"], "cat": n["cat"], "sub": n["sub"], "text": n["text"],
-                      "src": art["url"], "items": hits})
+                      "src": art["url"], "items": hits, **({"seen": n["seen"]} if n.get("seen") else {})})
     notes.sort(key=lambda n: n["d"], reverse=True)
     tally = {"hit": 0, "miss": 0, "flat": 0}
     tally_sure = {"hit": 0, "miss": 0, "flat": 0}
@@ -740,6 +740,22 @@ def fetch_articles(get, log=print) -> list[dict]:
 def article_id(url: str) -> str:
     m = re.search(r"/article/(\d+)", url)
     return m.group(1) if m else url
+
+
+def stamp_seen(prev: list[dict] | None, articles: list[dict], hour: int) -> None:
+    """Gives each note new since the last run "seen": this hour (epoch hours). The engine uses it as
+    the hour a hotfix took effect. Notes already known keep what they had (older ones have none)."""
+    known = {}
+    for a in prev or ():
+        for n in a.get("notes") or ():
+            known[(n["d"], n["text"])] = n.get("seen")
+    for a in articles:
+        for n in a.get("notes") or ():
+            k = (n["d"], n["text"])
+            if k not in known:
+                n["seen"] = hour
+            elif known[k] and not n.get("seen"):
+                n["seen"] = known[k]
 
 
 def merge_articles(prev: list[dict] | None, fresh: list[dict]) -> list[dict]:
