@@ -27,6 +27,13 @@ ITEMS = {
     "8846": ["Gromsblood", "COMMON", "Trade Goods", "Herb", "", 1],
     "785": ["Mageroyal", "COMMON", "Trade Goods", "Herb", "", 1],
     "4300": ["Thick Hide", "COMMON", "Trade Goods", "Leather", "", 1],
+    "13444": ["Major Mana Potion", "COMMON", "Consumable", "Potion", "", 1],
+    "13446": ["Major Healing Potion", "COMMON", "Consumable", "Potion", "", 1],
+    "13501": ["Recipe: Major Mana Potion", "COMMON", "Recipe", "Alchemy", "", 1],
+    "8952": ["Roasted Quail", "COMMON", "Consumable", "Food & Drink", "", 1],
+    "13468": ["Black Lotus", "COMMON", "Trade Goods", "Herb", "", 1],
+    "21023": ["Dirge's Kickin' Chimaerok Chops", "COMMON", "Consumable", "Food & Drink", "", 1],
+    "21025": ["Recipe: Dirge's Kickin' Chimaerok Chops", "COMMON", "Recipe", "Cooking", "", 1],
 }
 
 
@@ -171,6 +178,45 @@ class Guess(unittest.TestCase):
         self.assertNotEqual(pn.guess("The Fishing Rack now provides lures for everyone.", "Fishing Rack", "item", "Other")[0], pn.DOWN)
 
 
+class Groups(unittest.TestCase):
+    DROPS = "All enemies that drop food, mana potions, and healing potions now drop mana potions twice as often and food somewhat less often."
+
+    def test_each_group_judged_on_its_own_clause(self):
+        self.assertEqual(pn.group_guess(self.DROPS, "mana potions")[:1], (pn.DOWN,))
+        self.assertEqual(pn.group_guess(self.DROPS, "food"), (pn.UP, "Fewer food dropping or gathered: less supply", "low"))
+        self.assertEqual(pn.group_guess(self.DROPS, "healing potions")[0], pn.NONE)
+
+    def test_groups_skip_recipes_and_need_a_supply_line(self):
+        got = pn.group_items(self.DROPS, ITEMS)
+        self.assertEqual(sorted(got["mana potions"]), [13444])      # not the recipe
+        self.assertEqual(sorted(got["food"]), [8952, 21023])
+        self.assertEqual(pn.group_items("Herbs in Feralas now have the correct tooltip.", ITEMS), {})
+        herbs = pn.group_items("Herbs now yield twice as many herbs when gathered.", ITEMS)["herbs"]
+        self.assertEqual(sorted(herbs), [785, 8846, 13463, 13468])
+
+    def test_no_longer_bop_means_more_supply(self):
+        self.assertEqual(pn.guess("Gromsblood is no longer Bind-on-Pickup.", "Gromsblood", "item")[:1], (pn.DOWN,))
+        self.assertEqual(pn.guess("Motes of Unstable Magic are now soulbound.", "Motes of Unstable Magic", "item")[0], pn.NONE)
+
+    def test_bonus_item_and_its_sources(self):
+        text = "High-level herbs (Gromsblood, Dreamfoil, and Black Lotus) have a 1-3% chance to also contain 1 bonus Black Lotus."
+        self.assertEqual(pn.guess(text, "Black Lotus", "item", "Herb")[:1], (pn.DOWN,))
+        self.assertEqual(pn.guess(text, "Dreamfoil", "item", "Herb")[::2], (pn.DOWN, "low"))
+        self.assertEqual(pn.guess("Hats have a chance to contain a bonus Black Lotus.", "Hats", "item", "Other")[0], pn.NONE)
+
+    def test_recipe_lines_map_dishes_to_their_recipes(self):
+        idx = pn.name_index(ITEMS)
+        got = dict(pn.match_items("The following recipes can now be learned by all cooks: Dirge's Kickin' Chimaerok Chops.", idx))
+        self.assertEqual(got.get("Recipe: Dirge's Kickin' Chimaerok Chops"), "recipe")
+
+    def test_products_follow_their_reagents(self):
+        recipes = {"recipes": {"1": ["Flask of the Titans", "Alchemy", 13510, 1, [[8846, 30], [8925, 1]]],
+                               "2": ["Elixir of the Sages", "Alchemy", 13447, 1, [[13463, 1], [8925, 50]]]}}
+        prices = {8846: 100, 8925: 5, 13463: 100}
+        out = pn.downstream({8846: (pn.DOWN, "Gromsblood"), 13463: (pn.DOWN, "Dreamfoil")}, recipes, prices.get)
+        self.assertEqual(out, {13510: (pn.DOWN, "Made from Gromsblood: cheaper to craft")})  # vials are most of the Elixir's cost
+
+
 class Outcome(unittest.TestCase):
     def entry(self, d0, prices):
         return {"d": [[d0 + i, p, p, 10, 24] for i, p in enumerate(prices)], "h": []}
@@ -224,6 +270,19 @@ class Build(unittest.TestCase):
         # Items never priced on these houses (Motes here) are left off the note.
         motes = next(n for n in out["notes"] if n["text"].startswith("Motes"))
         self.assertEqual(motes["items"], [])
+
+    def test_build_adds_groups_and_products(self):
+        art = {"url": "u", "title": "t", "published": None,
+               "notes": [{"d": "2026-12-17", "cat": "Items", "sub": "", "text": "Herbs now yield twice as many herbs when gathered."}]}
+        d = day("2026-12-17")
+        history = {i: {} for i in range(64)}
+        for iid in (8846, 13510, 8925):
+            history[iid % 64][str(iid)] = {"114": {"d": [[d - 3 + i, 100, 100, 10, 24] for i in range(7)], "h": []}}
+        recipes = {"recipes": {"1": ["Flask of the Titans", "Alchemy", 13510, 1, [[8846, 30], [8925, 1]]]}}
+        hits = {h["name"]: h for h in pn.build([art], ITEMS, history, 64, [114], d + 10, 1, recipes)["notes"][0]["items"]}
+        self.assertEqual((hits["Gromsblood"]["role"], hits["Gromsblood"]["dir"]), ("group", pn.DOWN))
+        self.assertEqual((hits["Flask of the Titans"]["role"], hits["Flask of the Titans"]["dir"], hits["Flask of the Titans"]["conf"]),
+                         ("product", pn.DOWN, "low"))
 
     def test_net_move(self):
         self.assertAlmostEqual(pn.net_move(0.0, -0.1), round(1 / 0.9 - 1, 4))

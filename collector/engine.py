@@ -20,6 +20,7 @@ fall back to the market value.
 
 from __future__ import annotations
 
+import datetime
 import json
 import math
 from pathlib import Path
@@ -42,6 +43,19 @@ BUY_MIN_UNITS = 20     # average units listed over the last 24 hours
 BUY_MIN_LEAVE = 20     # units leaving the book per day (sold, cancelled or expired), last 7 days
 BUY_MIN_PRICE = 100    # copper: 1s or more
 BUY_MAX = 300          # rows kept per house
+
+# Supply shocks: a hotfix or patch note the rules (patchnotes.py) call as changing an item's supply or
+# demand. For SHOCK_DAYS after it, the engine reads that item (and what is crafted from it) only from
+# the hours after the change, makes no buy calls until units listed settle, and widens its ranges.
+# Dec 17 2026 is why: "more herbs" crashed herbs 30-50% in a day while the 7-day inputs still called
+# them cheap and the engine listed Swiftthistle, Dreamfoil and Rosecap as buys.
+SHOCK_DAYS = 7
+SHOCK_SETTLE = 48      # hours before buy calls can come back
+SHOCK_STILL = 0.15     # ...and then only once units listed moved under 15% and price under 5% in 24 hours
+SHOCK_STILL_PRICE = 0.05
+SHOCK_WIDEN = 0.20     # ranges widen by up to 20% each side, shrinking to nothing over SHOCK_DAYS
+SHOCK_ROLES = ("item", "material", "group", "recipe")
+SHOCK_BLANK = ("dev24", "dev7d", "bb7d", "bb20h", "rsi_h", "mom7d")
 
 LABELS = {
     "dev24": "vs its 24h typical", "dev7d": "vs its 7-day typical", "bb7d": "7-day Bollinger",
@@ -164,15 +178,16 @@ def _rsi(lx: list, n: int = 14):
 
 # ---------------------------------------------------------------- features
 
-def series(entry: dict, now_hour: int, window: int = WINDOW):
-    """Dense hourly lists ending at now_hour: smoothed log price lx, log lowest, log1p units, raw units."""
+def series(entry: dict, now_hour: int, window: int = WINDOW, since: int | None = None):
+    """Dense hourly lists ending at now_hour: smoothed log price lx, log lowest, log1p units, raw units.
+    since: ignore points before this hour (a hotfix changed supply then; the old prices are another market)."""
     start = now_hour - window + 1
     P = [None] * window
     MN = [None] * window
     Q = [None] * window
     for p in entry.get("h") or ():
         i = p[0] - start
-        if 0 <= i < window:
+        if 0 <= i < window and (since is None or p[0] >= since):
             ref = p[4] if len(p) > 4 and p[4] else p[2]
             if ref and ref > 0 and p[1] and p[1] > 0:
                 P[i], MN[i], Q[i] = ref, p[1], p[3]
@@ -186,15 +201,18 @@ def series(entry: dict, now_hour: int, window: int = WINDOW):
     return lx, lmin, lq, Qf
 
 
-def base_features(lx, lmin, lq, Qf) -> dict | None:
+def base_features(lx, lmin, lq, Qf, post: int | None = None) -> dict | None:
+    """post: hours of history since a supply shock. The 7-day inputs then use what there is
+    (12 hours at least), so "typical" means typical since the change."""
     t = len(lx) - 1
     if lx[t] is None:
         return None
+    m7 = 72 if post is None else max(12, min(72, post // 2))
     f = {}
     f["dev24"] = _sub(lx[t], _rmed(lx, t, 24, 12))
-    med7 = _rmed(lx, t, 168, 72)
+    med7 = _rmed(lx, t, 168, m7)
     f["dev7d"] = _sub(lx[t], med7)
-    m, s = _rmean_std(lx, t, 168, 84)
+    m, s = _rmean_std(lx, t, 168, 84 if post is None else m7)
     f["bb7d"] = (lx[t] - m) / (2 * s) if s and s > 1e-4 else None
     m, s = _rmean_std(lx, t, 20, 10)
     f["bb20h"] = (lx[t] - m) / (2 * s) if s and s > 1e-4 else None
@@ -203,7 +221,7 @@ def base_features(lx, lmin, lq, Qf) -> dict | None:
     f["mom72"] = _sub(lx[t], lx[t - 72])
     f["mom7d"] = _sub(med7, _rmed(lx, t - 72, 168, 72))
     f["min_gap"] = _sub(lmin[t], lx[t])
-    f["supply"] = _sub(lq[t], _rmed(lq, t, 168, 72))
+    f["supply"] = _sub(lq[t], _rmed(lq, t, 168, m7))
     f["supply24"] = _sub(lq[t], lq[t - 24])
     leave = [None] + [None if (Qf[i - 1] is None or Qf[i] is None) else max(0, Qf[i - 1] - Qf[i]) for i in range(1, len(Qf))]
     lv = _win(leave, t, 24)
@@ -213,7 +231,7 @@ def base_features(lx, lmin, lq, Qf) -> dict | None:
     f["lqty"] = lq[t]
     d = [None if (lx[i] is None or lx[i - 1] is None) else lx[i] - lx[i - 1] for i in range(1, len(lx))]
     dv = _win(d, len(d) - 1, 168)
-    if len(dv) >= 72:
+    if len(dv) >= m7:
         dm = sum(dv) / len(dv)
         f["vol7d"] = math.sqrt(sum((x - dm) ** 2 for x in dv) / (len(dv) - 1))
     else:
@@ -261,11 +279,66 @@ def _why(contrib: list, n: int = 3) -> list:
     return [[i, round(contrib[i], 2)] for i in top if abs(contrib[i]) >= 0.01]
 
 
+# ---------------------------------------------------------------- supply shocks
+
+def note_hour(note: dict) -> int:
+    """When a note took effect, in epoch hours: when the collector first saw it, else the start of
+    the next day (Blizzard dates hotfixes by the US day; Dec 17's went live at 01:00 UTC Dec 18)."""
+    if note.get("seen"):
+        return int(note["seen"])
+    y, m, d = (int(x) for x in note["d"][:10].split("-"))
+    return (datetime.date(y, m, d) - datetime.date(1970, 1, 1)).days * 24 + 24
+
+
+def shocks(patch: dict | None, recipes: dict | None, now_hour: int, price=None, days: int | None = SHOCK_DAYS) -> dict:
+    """{item id (str): [hour, dir, why, source]} for items a recent note changes. source "note" for
+    items the note calls (medium confidence, or any product call), "product" for items crafted
+    from them (patchnotes.downstream, no cap). The latest note wins when two touch one item.
+    days=None returns every note's shocks, for dropping them from training (tools/engine_fit/final.py)."""
+    out: dict[str, list] = {}
+    for n in (patch or {}).get("notes") or ():
+        try:
+            h = note_hour(n)
+        except (KeyError, ValueError):
+            continue
+        if h > now_hour or (days is not None and h <= now_hour - days * 24):
+            continue
+        calls = {}
+        for it in n.get("items") or ():
+            if not it.get("dir"):
+                continue
+            if (it.get("conf") == "medium" and it.get("role") in SHOCK_ROLES) or it.get("role") == "product":
+                k = str(it["id"])
+                if k not in out or out[k][0] < h:
+                    out[k] = [h, it["dir"], it.get("why", ""), "product" if it.get("role") == "product" else "note"]
+                if it.get("role") != "product":
+                    calls[int(it["id"])] = (it["dir"], it.get("name", ""))
+        if calls and recipes:
+            try:
+                from patchnotes import downstream
+            except Exception:  # pragma: no cover
+                continue
+            for pid, (d, why) in downstream(calls, recipes, price or (lambda i: None)).items():
+                k = str(pid)
+                if k not in out or out[k][0] < h:
+                    out[k] = [h, d, why, "product"]
+    return out
+
+
+def _settled(f: dict, post: int) -> bool:
+    s24, m24 = f.get("supply24"), f.get("mom24")
+    return (post >= SHOCK_SETTLE and s24 is not None and m24 is not None
+            and abs(s24) < SHOCK_STILL and abs(m24) < SHOCK_STILL_PRICE)
+
+
 # ---------------------------------------------------------------- run
 
 def build(history: dict, shards: int, houses: list, now_hour: int, items: dict, vendor: dict,
-          cuts: dict, spec: set | None = None, model: dict | None = None) -> dict:
-    """houses: [(hid, name)]. Returns engine.json: per item and house the forecasts, plus engine buys."""
+          cuts: dict, spec: set | None = None, model: dict | None = None, shock: dict | None = None) -> dict:
+    """houses: [(hid, name)]. Returns engine.json: per item and house the forecasts, plus engine buys.
+    shock: shocks() output; those items are read from the change on, get no buy calls until they
+    settle, wider ranges, and stay out of their item type's sector inputs."""
+    shock = shock or {}
     model = model or load_model()
     feats = model["features"]
     M = model["models"]
@@ -281,12 +354,21 @@ def build(history: dict, shards: int, houses: list, now_hour: int, items: dict, 
                 e = per.get(str(hid))
                 if not e:
                     continue
-                ser = series(e, now_hour)
+                sh = shock.get(key)
+                post = now_hour - sh[0] + 1 if sh else None
+                ser = series(e, now_hour, since=sh[0] if sh else None)
                 if not ser:
                     continue
-                f = base_features(*ser)
+                f = base_features(*ser, post=post)
                 if f is None:
                     continue
+                f["_post"] = post
+                f["_settled"] = post is None or _settled(f, post)
+                if not f["_settled"]:
+                    # Mid-slide there is no "typical" price to revert to: hours after the change are
+                    # still moving. Leave those inputs blank (the trees' missing-value path) until it settles.
+                    for nm in SHOCK_BLANK:
+                        f[nm] = None
                 rows[(key, hid)] = f
                 lxs.setdefault(key, {})[hid] = f["lprice"]
     # type-level moves per house, and cross-house gap
@@ -296,7 +378,8 @@ def build(history: dict, shards: int, houses: list, now_hour: int, items: dict, 
         c = cats.get(key)
         if c is None:
             c = cats[key] = category(items.get(key), int(key), spec)
-        by.setdefault((hid, c), []).append(f)
+        if key not in shock:  # a hotfix crash in herbs would drag every material's sector inputs
+            by.setdefault((hid, c), []).append(f)
     sec = {}
     for k, fs in by.items():
         sec[k] = {}
@@ -306,6 +389,7 @@ def build(history: dict, shards: int, houses: list, now_hour: int, items: dict, 
     hod = now_hour % 24
     since = (now_hour - RESET_HOUR) % 168
     out = {}
+    paused: dict[str, list] = {}
     buys = {str(h): [] for h in hids}
     for (key, hid), f in rows.items():
         info = items.get(key) or []
@@ -314,8 +398,8 @@ def build(history: dict, shards: int, houses: list, now_hour: int, items: dict, 
         vend = vendor.get(key) or 0
         f["vs_vendor"] = max(-1.0, min(8.0, f["lprice"] - math.log(vend))) if vend > 0 else None
         f["xhouse"] = f["lprice"] - sum(others) / len(others) if others else None
-        f["sec_mom24"] = sec[(hid, c)]["mom24"]
-        f["sec_dev7d"] = sec[(hid, c)]["dev7d"]
+        f["sec_mom24"] = sec.get((hid, c), {}).get("mom24")
+        f["sec_dev7d"] = sec.get((hid, c), {}).get("dev7d")
         f["quality"] = QUALITY.get(info[1]) if len(info) > 1 else None
         f["ilvl"] = info[5] if len(info) > 5 and info[5] else None
         f["hod"], f["since_reset"] = hod, since
@@ -330,12 +414,19 @@ def build(history: dict, shards: int, houses: list, now_hour: int, items: dict, 
         lo24, hi24 = sorted((price(q["q20_24"]), price(q["q80_24"])))
         lo72, hi72 = sorted((price(q["q20_72"]), price(q["q80_72"])))
         fair, f72 = price(p24), price(p72)
+        post = f["_post"]
+        if post is not None:
+            w = math.exp(SHOCK_WIDEN * max(0.0, 1 - post / (SHOCK_DAYS * 24)))
+            lo24, lo72 = int(lo24 / w), int(lo72 / w)
+            hi24, hi72 = int(round(hi24 * w)), int(round(hi72 * w))
+            if not f["_settled"]:
+                paused.setdefault(key, []).append(hid)
         rec = [fair, min(lo24, fair), max(hi24, fair), f72, min(lo72, f72), max(hi72, f72),
                round(p72, 3), _why(c72)]
         out.setdefault(key, {})[str(hid)] = rec
         # engine buy: the backtested rule
         low = int(round(math.exp(lmin))) if (lmin := _lmin_now(f, lx)) is not None else None
-        if (low and low >= BUY_MIN_PRICE and c != "gear" and f["_units24"] >= BUY_MIN_UNITS
+        if (low and low >= BUY_MIN_PRICE and c != "gear" and hid not in paused.get(key, ()) and f["_units24"] >= BUY_MIN_UNITS
                 and f["_leave_day"] >= BUY_MIN_LEAVE):
             name = next((n for h, n in houses if h == hid), "")
             cut = cuts.get(name, 0.05)
@@ -353,7 +444,9 @@ def build(history: dict, shards: int, houses: list, now_hour: int, items: dict, 
             "buyFields": ["item", "low", "fair", "lo24", "net", "grade", "leavePerDay"],
             "rule": {"margin": BUY_MARGIN, "minUnits": BUY_MIN_UNITS, "minLeavePerDay": BUY_MIN_LEAVE,
                      "minPrice": BUY_MIN_PRICE, "deposit": DEPOSIT},
-            "items": out, "buys": buys}
+            "items": out, "buys": buys,
+            "shockFields": ["since", "dir", "why", "source", "pausedHouses"],
+            "shocks": {k: v + [paused.get(k, [])] for k, v in shock.items() if k in out}}
 
 
 def _lmin_now(f: dict, lx: float):
