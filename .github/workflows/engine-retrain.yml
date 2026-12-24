@@ -1,0 +1,79 @@
+name: Retrain pricing engine
+
+# Weekly: archive the site's hourly points to the hourly-data branch, fit a new engine on the Forever AH export
+# plus that archive, and replace collector/engine_model.json only if the new model beats the live one on the
+# last 3 days, which neither was trained on (tools/engine_fit/retrain.py). The hourly job uses it from its next run.
+
+on:
+  schedule:
+    - cron: "15 9 * * 3"   # Wednesdays 09:15 UTC, the day after the weekly reset
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: read
+
+concurrency:
+  group: engine-retrain
+  cancel-in-progress: false
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: pages
+        uses: actions/configure-pages@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install fitting libraries
+        run: pip install -q numpy pandas lightgbm
+
+      - name: Get the hourly-data branch
+        run: |
+          git fetch -q --depth=1 origin hourly-data
+          mkdir -p hourly-data
+          git archive FETCH_HEAD | tar -x -C hourly-data
+
+      - id: fit
+        name: Archive, fit, test on unseen days
+        run: |
+          python tools/engine_fit/retrain.py --hourly-data hourly-data --site "${{ steps.pages.outputs.base_url }}" --work "$RUNNER_TEMP/engine"
+          cp collector/engine_model.json tools/engine_fit/retrain-log.json "$RUNNER_TEMP/"
+
+      - name: Save the archive to the hourly-data branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp -r hourly-data/dash "$RUNNER_TEMP/dash"
+          for attempt in 1 2 3 4 5; do
+            git fetch -q origin hourly-data
+            git checkout -q -f -B hourly-data FETCH_HEAD
+            mkdir -p dash && cp -rn "$RUNNER_TEMP/dash/." dash/
+            git add -A dash
+            git diff --cached --quiet && break
+            git commit -q -m "Dashboard hourly archive $(date -u +%F)"
+            git push -q origin hourly-data && break
+            sleep $((attempt * 7))
+          done
+          git checkout -q -f "${{ github.sha }}"
+
+      - name: Commit the model or the log to main
+        run: |
+          for attempt in 1 2 3 4 5; do
+            git fetch -q origin main
+            git checkout -q -f -B main FETCH_HEAD
+            cp "$RUNNER_TEMP/retrain-log.json" tools/engine_fit/retrain-log.json
+            if [ "${{ steps.fit.outputs.shipped }}" = "true" ]; then cp "$RUNNER_TEMP/engine_model.json" collector/engine_model.json; fi
+            git add tools/engine_fit/retrain-log.json collector/engine_model.json
+            git diff --cached --quiet && exit 0
+            git commit -q -m "Weekly engine retrain: ${{ steps.fit.outputs.shipped == 'true' && 'new model' || 'kept the live model' }}"
+            git push -q origin main && exit 0
+            sleep $((attempt * 7))
+          done
+          exit 1

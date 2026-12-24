@@ -7,8 +7,9 @@ for p10, min, median price (copper) and quantity. Gaps of up to 4 hours are forw
 import csv, gzip, glob, os, json
 import numpy as np
 
-ROOT = '/home/user/hdsrc'
-CACHE = '/home/user/engine/cache'
+# ENGINE_DATA: the export in hourly-data layout (<house>/part-*.csv.gz, items.csv); ENGINE_WORK: scratch folder.
+ROOT = os.environ.get('ENGINE_DATA', '/home/user/hdsrc')
+CACHE = os.path.join(os.environ.get('ENGINE_WORK', '/home/user/engine'), 'cache')
 HOUSES = {114: 'Horde', 111: 'Alliance', 117: 'Blackwater'}
 
 
@@ -59,7 +60,7 @@ def items(house):
 
 
 SPEC = {}
-for it in json.load(open('/home/user/wow-forever-dashboard/collector/invest_notes.json'))['items']:
+for it in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'collector', 'invest_notes.json')))['items']:
     SPEC[it['id']] = it.get('group')
 
 

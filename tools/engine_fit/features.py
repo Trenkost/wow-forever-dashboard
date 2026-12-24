@@ -4,7 +4,8 @@ Every feature uses only data up to hour t. Targets are forward: where the price 
 (median p10 over the 24h window ending t+h) relative to the current smoothed p10.
 """
 import numpy as np, pandas as pd, csv, sys, os
-sys.path.insert(0, '/home/user/engine')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+WORK = os.environ.get('ENGINE_WORK', '/home/user/engine')
 import load
 
 HOUSES = [114, 111, 117]
@@ -19,7 +20,11 @@ def rsi(lx, n=14):
     return 100 - 100 / (1 + (ag + cush) / (al + cush))
 
 def util_table():
-    u = pd.read_csv('/mnt/project-files/item-utility/item-utility.csv')
+    # item-utility inputs were tried and dropped (no gain); kept for the old experiments when the file is there.
+    f = '/mnt/project-files/item-utility/item-utility.csv'
+    if not os.path.exists(f):
+        return pd.DataFrame()
+    u = pd.read_csv(f)
     u = u.drop_duplicates('item_id').set_index('item_id')
     return u[['share_of_classes_who_can_use', 'demand_index_now_day40', 'demand_index_day130', 'projection_score_next_3_months']]
 
@@ -122,7 +127,7 @@ def build(step=STEP, tmin=None):
 
 if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == 'hourly':
-        D = build(1, 20788 * 24); D.to_pickle('/home/user/engine/hourly_test.pkl'); print(D.shape); sys.exit()
+        D = build(1, 20788 * 24); D.to_pickle(f'{WORK}/hourly_test.pkl'); print(D.shape); sys.exit()
     D = build()
-    D.to_pickle('/home/user/engine/table.pkl')
+    D.to_pickle(f'{WORK}/table.pkl')
     print(D.shape); print(D.describe().T.to_string())

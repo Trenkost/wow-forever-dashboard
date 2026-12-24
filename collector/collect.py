@@ -361,6 +361,11 @@ def load_published(base_url: str | None) -> dict:
         if e.status != 404:
             raise
         state["variants"], state["vhistory"] = {}, {i: {} for i in range(SHARDS)}
+    try:  # pricing engine's forecast snapshots for its bias self-correction (engine.track), added later
+        state["engine_track"] = fetch("engine_track.json")
+    except HTTPError as e:
+        if e.status != 404:
+            raise
     try:  # market bulletin editions (bulletin.py), added later: a site without them starts empty
         state["bulletin"] = fetch("bulletin.json")
     except HTTPError as e:
@@ -1337,9 +1342,16 @@ def main() -> int:
             sh = history.get(iid % SHARDS) or history.get(str(iid % SHARDS)) or {}
             return patchnotes._last_price(sh.get(str(iid)), house_ids)
         shock = engine.shocks(patch, recipe_book, hour, last_price)
+        trk = state.get("engine_track")
+        eb = engine.bias(trk, history, SHARDS, hour)
+        raw = {}
         eng = engine.build(history, SHARDS, houses, hour, items, vendor_mod.with_seed(state.get("vendor")),
-                           {h["name"]: h.get("cut", 0.05) for h in meta.get("houses", [])}, shock=shock)
+                           {h["name"]: h.get("cut", 0.05) for h in meta.get("houses", [])}, shock=shock,
+                           bias=eb, raw_out=raw)
         write_json(out / "engine.json", eng)
+        write_json(out / "engine_track.json", engine.track(trk, raw, hour))
+        print(f"Engine bias correction ({'on' if engine.BIAS_ON else 'off'}): 1 day {eb['24']}, 3 days {eb['72']} "
+              f"from {eb['snaps']} snapshots.")
         print(f"Engine: {len(eng['items'])} items, {len(eng['shocks'])} reset by a hotfix, buys "
               + ", ".join(f"{h} {len(b)}" for h, b in eng["buys"].items())
               + f" ({time.monotonic() - t_eng:.0f} s).")
