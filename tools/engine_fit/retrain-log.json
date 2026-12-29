@@ -1,0 +1,41 @@
+[
+ {
+  "ran": "2026-12-24T08:22Z",
+  "data": [
+   498572,
+   499467
+  ],
+  "holdoutFrom": 499325,
+  "result": {
+   "live": {
+    "24": {
+     "medErr": 0.0563,
+     "ic": 0.64,
+     "bigRight": 0.876
+    },
+    "72": {
+     "medErr": 0.1054,
+     "ic": 0.601,
+     "bigRight": 0.808
+    }
+   },
+   "candidate": {
+    "24": {
+     "medErr": 0.0556,
+     "ic": 0.644,
+     "bigRight": 0.876
+    },
+    "72": {
+     "medErr": 0.1052,
+     "ic": 0.6,
+     "bigRight": 0.807
+    }
+   },
+   "n24": 25000,
+   "n72": 25000
+  },
+  "shipped": true,
+  "liveTrained": "Forever AH hourly snapshots, Nov 13 - Dec 16 2026",
+  "trained": "Forever AH export + dashboard history, Nov 16 2026 - Dec 24 2026 (weekly retrain)"
+ }
+]

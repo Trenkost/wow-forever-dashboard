@@ -89,6 +89,56 @@ class BuildTest(unittest.TestCase):
         self.assertLess(b[1], b[0])
         self.assertGreater((b[2] - b[1]) / b[0], (a[2] - a[1]) / a[0])
 
+    def test_shock_three_day_call_stays_put(self):
+        now, hist = self.history(cheap_now=False)
+        items = {"7": ["Thing", "COMMON", "Trade Goods", "Herb", "", 20]}
+        args = (hist, 1, [(114, "Horde")], now, items, {"7": 10}, {"Horde": 0.05})
+        out = engine.build(*args, spec=set(), shock={"7": [now - 100, -1, "More herbs", "note"]})
+        rec = out["items"]["7"]["114"]
+        self.assertEqual(rec[6], 0.0)                     # 3-day move: none
+        self.assertTrue(rec[4] <= rec[3] <= rec[5])
+
+    def test_crates_bought_only_at_grade_a(self):
+        now, hist = self.history(cheap_now=True)
+        args = (hist, 1, [(114, "Horde"), (111, "Alliance")], now)
+        rest = ({"7": 10}, {"Horde": 0.05, "Alliance": 0.05})
+        herb = engine.build(*args, {"7": ["Thing", "COMMON", "Trade Goods", "Herb", "", 20]}, *rest, spec=set())
+        crate = engine.build(*args, {"7": ["Waylaid Crate: Thing", "COMMON", "Trade Goods", "Herb", "", 20]}, *rest, spec=set())
+        grade = herb["buys"]["114"][0][5]
+        self.assertEqual(len(crate["buys"]["114"]), 1 if grade == "A" else 0)
+        b = crate["items"]["7"]["114"]
+        h = herb["items"]["7"]["114"]
+        self.assertGreaterEqual(b[5] - b[4], h[5] - h[4])  # wider 3-day range for crates
+
+    def test_tomorrow_sits_between_now_and_fair(self):
+        now, hist = self.history(cheap_now=False)
+        out = engine.build(hist, 1, [(114, "Horde")], now, {"7": ["Thing", "COMMON", "Trade Goods", "", "", 20]},
+                           {"7": 10}, {"Horde": 0.05}, spec=set())
+        rec = out["items"]["7"]["114"]
+        lx = engine.series(hist[0]["7"]["114"], now)[0][-1]
+        lo, hi = sorted((math.exp(lx), rec[0]))
+        self.assertTrue(lo - 1 <= rec[8] <= hi + 1)
+
+    def test_bias_track_and_correction(self):
+        now, hist = self.history(cheap_now=False)
+        args = (hist, 1, [(114, "Horde")], now, {"7": ["Thing", "COMMON", "Trade Goods", "", "", 20]}, {"7": 10}, {"Horde": 0.05})
+        raw = {}
+        base = engine.build(*args, spec=set(), raw_out=raw)
+        self.assertIn(("7", 114), raw)
+        trk = engine.track(None, raw, now)
+        self.assertEqual(len(trk["snaps"]), 1)
+        self.assertEqual(len(engine.track(trk, raw, now + 5)["snaps"]), 1)    # too soon for another
+        self.assertEqual(len(engine.track(trk, raw, now + 24)["snaps"]), 2)
+        # a forecast that came in 10% high, across enough items and snapshots, is pulled down by the 3% cap
+        snaps = [{"h": now - 30 - 24 * k, "p": {"114": {str(i): [0.0, 0.0, math.log(1100)] for i in range(150)}}} for k in range(3)]
+        flat = {0: {str(i): {"114": {"h": [[h, 1000, 1000, 50, 1000] for h in range(now - 200, now + 1)]}} for i in range(150)}}
+        b = engine.bias({"snaps": snaps}, flat, 1, now)
+        self.assertEqual(b["24"]["114"], engine.BIAS_CAP)
+        self.assertEqual(b["snaps"], 3)
+        out = engine.build(*args, spec=set(), bias=b)
+        self.assertAlmostEqual(out["items"]["7"]["114"][0] / base["items"]["7"]["114"][0], math.exp(-engine.BIAS_CAP), places=2)
+        self.assertEqual(engine.bias(None, flat, 1, now)["24"], {})
+
     def test_shock_reads_only_hours_after_the_change(self):
         now = 500000
         pts = [[h, 2000 if h < now - 30 else 1000, 2000, 100, 2000 if h < now - 30 else 1000] for h in range(now - 240, now + 1)]

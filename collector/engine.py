@@ -23,6 +23,7 @@ from __future__ import annotations
 import datetime
 import json
 import math
+import os
 from pathlib import Path
 
 MODEL_PATH = Path(__file__).with_name("engine_model.json")
@@ -56,6 +57,21 @@ SHOCK_STILL_PRICE = 0.05
 SHOCK_WIDEN = 0.20     # ranges widen by up to 20% each side, shrinking to nothing over SHOCK_DAYS
 SHOCK_ROLES = ("item", "material", "group", "recipe")
 SHOCK_BLANK = ("dev24", "dev7d", "bb7d", "bb20h", "rsi_h", "mom7d")
+SHOCK_P24 = 0.5        # after a hotfix the next-day call runs at half strength, and the 3-day call is
+                       # "stays put" (live week Dec 17-23: 3-day error 27.1% for stays put vs 28.1% for the model)
+GRADE_A_ONLY = ("crates & writs",)   # types bought only at grade A (live week: 72% won at any grade)
+RANGE_STRETCH72 = {"crates & writs": 1.35}  # 3-day range stretch: 48% of outcomes landed inside, vs ~60%
+TOMORROW_W = 0.35      # "tomorrow" (display only): the next-day move at 35% strength. The full move ranks
+                       # items well but overshoots the level (live week: error 5.2% vs 5.8% at full strength)
+# Bias self-correction from the engine's own recent misses (track() / bias()). ENGINE_BIAS=0 turns it off.
+BIAS_ON = os.environ.get("ENGINE_BIAS", "1") != "0"
+BIAS_CAP = 0.03        # at most a 3% shift
+BIAS_DAYS = 7          # snapshots of the last 7 days
+BIAS_MIN_SNAPS = 2
+BIAS_MIN_ITEMS = 100   # per snapshot and house
+TRACK_EVERY = 24       # hours between snapshots
+TRACK_KEEP = 11 * 24   # long enough for 72-hour outcomes of 7 days of snapshots
+TRACK_ITEMS = 1000     # most-listed items per house in a snapshot
 
 LABELS = {
     "dev24": "vs its 24h typical", "dev7d": "vs its 7-day typical", "bb7d": "7-day Bollinger",
@@ -334,11 +350,15 @@ def _settled(f: dict, post: int) -> bool:
 # ---------------------------------------------------------------- run
 
 def build(history: dict, shards: int, houses: list, now_hour: int, items: dict, vendor: dict,
-          cuts: dict, spec: set | None = None, model: dict | None = None, shock: dict | None = None) -> dict:
+          cuts: dict, spec: set | None = None, model: dict | None = None, shock: dict | None = None,
+          bias: dict | None = None, raw_out: dict | None = None) -> dict:
     """houses: [(hid, name)]. Returns engine.json: per item and house the forecasts, plus engine buys.
     shock: shocks() output; those items are read from the change on, get no buy calls until they
-    settle, wider ranges, and stay out of their item type's sector inputs."""
+    settle, wider ranges, and stay out of their item type's sector inputs.
+    bias: bias() output, {"24": {hid: b}, "72": {hid: b}} in log units, taken off every forecast.
+    raw_out: filled with {(item, hid): (p24, p72, lx, units)} raw model moves of liquid, unshocked items, for track()."""
     shock = shock or {}
+    bias = bias if BIAS_ON else None
     model = model or load_model()
     feats = model["features"]
     M = model["models"]
@@ -410,11 +430,25 @@ def build(history: dict, shards: int, houses: list, now_hour: int, items: dict, 
         p24 = predict(M["p_24"], x)
         p72 = predict(M["p_72"], x, c72)
         q = {k: predict(M[k], x) for k in ("q20_24", "q80_24", "q20_72", "q80_72")}
-        price = lambda r: int(round(math.exp(lx + r)))
-        lo24, hi24 = sorted((price(q["q20_24"]), price(q["q80_24"])))
-        lo72, hi72 = sorted((price(q["q20_72"]), price(q["q80_72"])))
-        fair, f72 = price(p24), price(p72)
+        if raw_out is not None and key not in shock and f["_units24"] >= BUY_MIN_UNITS:
+            raw_out[(key, hid)] = (p24, p72, lx, f["_units24"])
         post = f["_post"]
+        b24 = ((bias or {}).get("24") or {}).get(str(hid), 0.0)
+        b72 = ((bias or {}).get("72") or {}).get(str(hid), 0.0)
+        if post is not None:
+            # After a hotfix: half-strength next-day call; for 3 days assume it stays put.
+            d24, d72 = p24 * SHOCK_P24 - p24, -p72
+        else:
+            d24 = d72 = 0.0
+        d24 -= b24
+        d72 -= b72
+        price = lambda r: int(round(math.exp(lx + r)))
+        lo24, hi24 = sorted((price(q["q20_24"] + d24), price(q["q80_24"] + d24)))
+        c72r = p72 + d72
+        k72 = RANGE_STRETCH72.get(c, 1.0)
+        lo72, hi72 = sorted((price(c72r + (q["q20_72"] - p72) * k72), price(c72r + (q["q80_72"] - p72) * k72)))
+        fair, f72 = price(p24 + d24), price(c72r)
+        tomorrow = price((p24 + d24) * TOMORROW_W)
         if post is not None:
             w = math.exp(SHOCK_WIDEN * max(0.0, 1 - post / (SHOCK_DAYS * 24)))
             lo24, lo72 = int(lo24 / w), int(lo72 / w)
@@ -422,7 +456,7 @@ def build(history: dict, shards: int, houses: list, now_hour: int, items: dict, 
             if not f["_settled"]:
                 paused.setdefault(key, []).append(hid)
         rec = [fair, min(lo24, fair), max(hi24, fair), f72, min(lo72, f72), max(hi72, f72),
-               round(p72, 3), _why(c72)]
+               round(c72r, 3), _why(c72), tomorrow]
         out.setdefault(key, {})[str(hid)] = rec
         # engine buy: the backtested rule
         low = int(round(math.exp(lmin))) if (lmin := _lmin_now(f, lx)) is not None else None
@@ -432,18 +466,19 @@ def build(history: dict, shards: int, houses: list, now_hour: int, items: dict, 
             cut = cuts.get(name, 0.05)
             dep = (DEPOSIT["neutral"] if cut >= 0.1 else DEPOSIT["faction"]) * vend
             net = (fair * (1 - cut) - dep - low) / low
-            if net >= BUY_MARGIN:
-                safe = (lo24 * (1 - cut) - dep - low) / low >= 0
+            safe = (lo24 * (1 - cut) - dep - low) / low >= 0
+            if net >= BUY_MARGIN and (safe or c not in GRADE_A_ONLY):
                 buys[str(hid)].append([int(key), low, fair, lo24, round(net, 3), "A" if safe else "B",
                                        int(round(f["_leave_day"]))])
     for h in buys:
         buys[h].sort(key=lambda r: -(r[2] - r[1]))
         buys[h] = buys[h][:BUY_MAX]
     return {"hour": now_hour, "features": feats, "labels": [LABELS.get(n, n) for n in feats],
-            "fields": ["fair", "lo24", "hi24", "f72", "lo72", "hi72", "r72", "why72"],
+            "fields": ["fair", "lo24", "hi24", "f72", "lo72", "hi72", "r72", "why72", "tomorrow"],
             "buyFields": ["item", "low", "fair", "lo24", "net", "grade", "leavePerDay"],
             "rule": {"margin": BUY_MARGIN, "minUnits": BUY_MIN_UNITS, "minLeavePerDay": BUY_MIN_LEAVE,
-                     "minPrice": BUY_MIN_PRICE, "deposit": DEPOSIT},
+                     "minPrice": BUY_MIN_PRICE, "deposit": DEPOSIT, "gradeAOnly": list(GRADE_A_ONLY)},
+            "bias": {"on": BIAS_ON, **({k: v for k, v in bias.items() if k in ("24", "72", "snaps")} if bias else {})},
             "items": out, "buys": buys,
             "shockFields": ["since", "dir", "why", "source", "pausedHouses"],
             "shocks": {k: v + [paused.get(k, [])] for k, v in shock.items() if k in out}}
@@ -460,4 +495,60 @@ def fair_prices(eng: dict) -> dict:
     for key, per in (eng.get("items") or {}).items():
         for hid, rec in per.items():
             out.setdefault(int(hid), {})[int(key)] = rec[0]
+    return out
+
+
+# ---------------------------------------------------------------- bias self-correction
+# engine_track.json keeps a daily snapshot of the raw forecasts (before any correction) for the
+# most-listed items per house. Once a snapshot's day (or third day) has passed, its misses against
+# where the price actually settled give the engine's recent bias per house, which build() takes off.
+
+def track(prev: dict | None, raw: dict, now_hour: int) -> dict:
+    """Add this run's raw forecasts (build's raw_out) as a snapshot when the last one is TRACK_EVERY hours
+    old; drop old ones. {"snaps": [{"h": hour, "p": {hid: {item: [p24, p72, lx]}}}]}."""
+    snaps = [s for s in (prev or {}).get("snaps") or () if s.get("h", 0) > now_hour - TRACK_KEEP]
+    if raw and (not snaps or now_hour - max(s["h"] for s in snaps) >= TRACK_EVERY):
+        per: dict[str, list] = {}
+        for (key, hid), (p24, p72, lx, units) in raw.items():
+            per.setdefault(str(hid), []).append((units, key, p24, p72, lx))
+        snap = {"h": now_hour, "p": {}}
+        for hid, rows in per.items():
+            rows.sort(key=lambda r: -r[0])
+            snap["p"][hid] = {k: [round(a, 3), round(b, 3), round(c, 3)] for _, k, a, b, c in rows[:TRACK_ITEMS]}
+        snaps.append(snap)
+    return {"snaps": snaps}
+
+
+def _settle(entry: dict | None, a: int, b: int):
+    """log of the median 10th-percentile price over hours a..b, or None with under 12 points."""
+    v = sorted(p[4] for p in (entry or {}).get("h") or () if a <= p[0] <= b and len(p) > 4 and p[4])
+    return math.log(v[len(v) // 2]) if len(v) >= 12 else None
+
+
+def bias(trk: dict | None, history: dict, shards: int, now_hour: int) -> dict:
+    """{"24": {hid: b}, "72": {hid: b}, "snaps": n}: mean over recent snapshots of the median
+    (forecast - settled) per house, in log units, capped at +-BIAS_CAP. 0 without enough evidence."""
+    out = {"24": {}, "72": {}, "snaps": 0}
+    by = {"24": {}, "72": {}}
+    used = set()
+    for s in (trk or {}).get("snaps") or ():
+        h0 = s["h"]
+        for hz, a, b, i in (("24", 1, 24, 0), ("72", 49, 72, 1)):
+            if h0 + b > now_hour or h0 < now_hour - BIAS_DAYS * 24 - b:
+                continue
+            for hid, items in s["p"].items():
+                errs = []
+                for key, rec in items.items():
+                    sh = history.get(int(key) % shards) or history.get(str(int(key) % shards)) or {}
+                    act = _settle((sh.get(key) or {}).get(hid), h0 + a, h0 + b)
+                    if act is not None:
+                        errs.append(rec[2] + rec[i] - act)
+                if len(errs) >= BIAS_MIN_ITEMS:
+                    by[hz].setdefault(hid, []).append(_median(errs))
+                    used.add(h0)
+    for hz in by:
+        for hid, v in by[hz].items():
+            if len(v) >= BIAS_MIN_SNAPS:
+                out[hz][hid] = round(max(-BIAS_CAP, min(BIAS_CAP, sum(v) / len(v))), 4)
+    out["snaps"] = len(used)
     return out
