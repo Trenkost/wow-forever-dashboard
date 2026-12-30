@@ -37,5 +37,43 @@
   "shipped": true,
   "liveTrained": "Forever AH hourly snapshots, Nov 13 - Dec 16 2026",
   "trained": "Forever AH export + dashboard history, Nov 16 2026 - Dec 24 2026 (weekly retrain)"
+ },
+ {
+  "ran": "2026-12-30T17:02Z",
+  "data": [
+   498572,
+   499622
+  ],
+  "holdoutFrom": 499480,
+  "result": {
+   "live": {
+    "24": {
+     "medErr": 0.0576,
+     "ic": 0.648,
+     "bigRight": 0.878
+    },
+    "72": {
+     "medErr": 0.1049,
+     "ic": 0.626,
+     "bigRight": 0.822
+    }
+   },
+   "candidate": {
+    "24": {
+     "medErr": 0.0571,
+     "ic": 0.65,
+     "bigRight": 0.878
+    },
+    "72": {
+     "medErr": 0.1059,
+     "ic": 0.627,
+     "bigRight": 0.821
+    }
+   },
+   "n24": 25000,
+   "n72": 25000
+  },
+  "shipped": false,
+  "liveTrained": "Forever AH export + dashboard history, Nov 16 2026 - Dec 24 2026 (weekly retrain)"
  }
 ]
